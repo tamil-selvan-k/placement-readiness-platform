@@ -148,7 +148,7 @@ A raw git hook at `.git/hooks/pre-commit` runs quality gates on every commit. It
 
 If no service files are staged, the hook passes silently. If any check fails, the commit is blocked and the failing check is printed.
 
-The hook also enforces that `progress.json` is staged with every commit (see Progress tracking below).
+The hook also enforces that `progress.md` is staged with every commit (see Progress tracking below).
 
 Emergency bypass: `git commit --no-verify` -- but this is strongly discouraged. Fix the issues instead.
 
@@ -170,7 +170,7 @@ To bump the version:
 
 ## Progress tracking
 
-`progress.json` is a shared context file that tracks all activity across the codebase. It must be updated with every commit -- the pre-commit hook enforces this by blocking commits that do not include `progress.json` in the staged files.
+`progress.md` is a shared context file that tracks all activity across the codebase. It must be updated with every commit -- the pre-commit hook enforces this by blocking commits that do not include `progress.md` in the staged files.
 
 Fields to update on each commit:
 - `last_updated` -- ISO 8601 timestamp of the change
@@ -179,4 +179,4 @@ Fields to update on each commit:
 - The relevant service's `pending` -- remove completed items, add new ones as needed
 - `activity_log` -- append a new entry with the date and a short description of the action
 
-Agents must update `progress.json` before staging their changes. To skip enforcement in an emergency: `git commit --no-verify` (discouraged).
+Agents must update `progress.md` before staging their changes. To skip enforcement in an emergency: `git commit --no-verify` (discouraged).
