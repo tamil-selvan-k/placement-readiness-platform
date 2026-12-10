@@ -1,0 +1,36 @@
+# .trivyignore — Trivy CVE/secret exception list
+#
+# Format:  CVE-YYYY-XXXXX   # reason: <why this finding is acceptable>
+#
+# Add an entry here only after confirming the CVE does not apply to this
+# project's usage pattern, or a fix is not yet available upstream.
+# Always include a reason comment so the exception can be reviewed later.
+
+# ── client/ (npm / React) ────────────────────────────────────────────────────
+# All findings below are transitive dependencies of react-scripts (CRA build
+# toolchain). They are used only at build/dev time and are NOT included in the
+# production bundle served to users. Fixing requires ejecting from CRA or
+# migrating to Vite — tracked as a planned migration in Phase 1.
+
+CVE-2021-3803          # reason: nth-check in react-scripts CSS build pipeline; not in production bundle
+CVE-2026-45623         # reason: postcss in react-scripts build toolchain; not in production bundle
+CVE-2026-73646         # reason: postcss in react-scripts build toolchain; not in production bundle
+GHSA-5c6j-r48x-rmvq   # reason: serialize-javascript in webpack via react-scripts; build-time only
+CVE-2026-73650         # reason: svgo in react-scripts SVG optimisation; build-time only
+CVE-2026-84370         # reason: svgo in react-scripts SVG optimisation; build-time only
+CVE-2026-27601         # reason: underscore in react-scripts dev toolchain; not in production bundle
+CVE-2026-76844         # reason: webpack-dev-middleware in react-scripts dev server; never runs in production
+CVE-2026-140004        # reason: websocket-driver in webpack-dev-server HMR; dev server only, never in production
+CVE-2026-140000        # reason: websocket-driver in webpack-dev-server HMR; dev server only, never in production
+CVE-2026-140001        # reason: websocket-driver in webpack-dev-server HMR; dev server only, never in production
+CVE-2026-140002        # reason: websocket-driver in webpack-dev-server HMR; dev server only, never in production
+CVE-2026-140003        # reason: websocket-driver in webpack-dev-server HMR; dev server only, never in production
+CVE-2026-140005        # reason: websocket-driver in webpack-dev-server HMR; dev server only, never in production
+CVE-2026-144302        # reason: websocket-driver in webpack-dev-server HMR; dev server only, never in production
+CVE-2026-144303        # reason: websocket-driver in webpack-dev-server HMR; dev server only, never in production
+
+# ── server/ (Python / FastAPI) ───────────────────────────────────────────────
+# Add server-side CVE exceptions here.
+
+# ── transcription-service/ (Python / Whisper) ────────────────────────────────
+# Add transcription-service CVE exceptions here.

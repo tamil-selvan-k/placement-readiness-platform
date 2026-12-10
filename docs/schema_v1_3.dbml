@@ -1,0 +1,1714 @@
+Project ai_placement_readiness_compact {
+  database_type: 'PostgreSQL'
+  Note: 'SRS v1.3 compact schema. Variable candidate/JD/rubric/transcript structures use JSONB where they have no independent relational lifecycle; transactional entities, scored dimensions and interview evidence remain relational.'
+}
+
+// Revised AI Placement Readiness & Interview Platform schema — 61 tables.
+// Reduction: 29 tables from the prior 90-table baseline; no ledger, consent, membership or interview evidence facts moved into audit_log.
+// PostgreSQL implementation still requires the documented partial indexes and cross-row tenant checks.
+// Requires pgcrypto for gen_random_uuid() and pgvector for vector columns.
+
+Enum user_role_code {
+  SUPER_ADMIN
+  ADMIN
+  STUDENT
+}
+
+Enum account_status {
+  PENDING
+  ACTIVE
+  SUSPENDED
+  DISABLED
+}
+
+Enum profile_status {
+  ACTIVE
+  INACTIVE
+  SUSPENDED
+}
+
+Enum institution_status {
+  ACTIVE
+  INACTIVE
+  SUSPENDED
+}
+
+Enum membership_status {
+  PENDING
+  ACTIVE
+  ENDED
+  REVOKED
+}
+
+Enum key_status {
+  ACTIVE
+  REVOKED
+  EXPIRED
+  EXHAUSTED
+}
+
+Enum redemption_context {
+  INITIAL_REGISTRATION
+  EXISTING_ACCOUNT
+}
+
+Enum access_status {
+  SCHEDULED
+  ACTIVE
+  EXPIRED
+  REVOKED
+}
+
+Enum entitlement_type {
+  PLATFORM_ACCESS
+  INTERVIEW_ACCESS
+  REPORT_ACCESS
+}
+
+Enum schedule_type {
+  CLASS
+  PRACTICE
+  ASSESSMENT
+}
+
+Enum schedule_status {
+  SCHEDULED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+Enum attendance_status {
+  EXPECTED
+  PRESENT
+  LATE
+  ABSENT
+  EXCUSED
+}
+
+Enum job_target_status {
+  ACTIVE
+  ARCHIVED
+}
+
+Enum configuration_scope {
+  GLOBAL
+  INSTITUTION
+  SESSION
+}
+
+Enum configuration_status {
+  DRAFT
+  ACTIVE
+  ARCHIVED
+}
+
+Enum difficulty_level {
+  BEGINNER
+  EASY
+  MEDIUM
+  HARD
+  EXPERT
+}
+
+Enum question_status {
+  DRAFT
+  PUBLISHED
+  RETIRED
+}
+
+Enum question_type {
+  FUNDAMENTAL
+  SCENARIO
+  DEBUGGING
+  TRADE_OFF
+  CODING
+  SYSTEM_DESIGN
+  BEHAVIOURAL
+  INTRODUCTION
+  PROJECT
+  EXPERIENCE
+}
+
+Enum bank_status {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+Enum credit_batch_source {
+  INITIAL_ALLOWANCE
+  TRAINER_GRANT
+  SUPER_ADMIN_GRANT
+  GROUP_GRANT
+  TRANSFER_ADJUSTMENT
+}
+
+Enum credit_batch_status {
+  PENDING
+  PROCESSING
+  COMPLETED
+  PARTIALLY_FAILED
+  FAILED
+}
+
+Enum credit_transaction_type {
+  INITIAL_GRANT
+  GRANT
+  INTERVIEW_DEBIT
+  PLATFORM_FAILURE_REFUND
+  MANUAL_ADJUSTMENT
+  TRANSFER_ADJUSTMENT
+  REVERSAL
+}
+
+Enum credit_request_status {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+Enum assignment_status {
+  ASSIGNED
+  SCHEDULED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+  EXPIRED
+}
+
+Enum funding_source {
+  SELF_SERVICE
+  INSTITUTION
+}
+
+Enum attempt_status {
+  CREATED
+  READY
+  IN_PROGRESS
+  PAUSED
+  COMPLETED
+  FAILED
+  CANCELLED
+  EXPIRED
+}
+
+Enum failure_category {
+  PLATFORM_INTERNAL
+  LLM_PROVIDER
+  TRANSCRIPTION_PROVIDER
+  CODING_PROVIDER
+  STUDENT_NETWORK
+  CANDIDATE_ABANDONMENT
+  UNKNOWN
+}
+
+Enum interview_question_source {
+  QUESTION_BANK
+  AI_GENERATED
+  SYSTEM_GENERATED
+}
+
+Enum interview_question_status {
+  PLANNED
+  DELIVERED
+  ANSWERED
+  SKIPPED
+  CANCELLED
+}
+
+Enum response_input_mode {
+  TEXT
+  VOICE
+}
+
+Enum interview_event_category {
+  WORKFLOW
+  INTEGRITY
+  CONVERSATION
+  SYSTEM
+}
+
+Enum prompt_status {
+  DRAFT
+  ACTIVE
+  ARCHIVED
+}
+
+Enum llm_operation_type {
+  RESUME_EXTRACTION
+  JOB_DESCRIPTION_ANALYSIS
+  INTERVIEW_PLAN
+  INTERVIEW_TURN
+  FOLLOW_UP
+  EVALUATION
+  RECOMMENDATION
+  REPORT_GENERATION
+}
+
+Enum async_status {
+  QUEUED
+  RUNNING
+  SUCCEEDED
+  FAILED
+  CANCELLED
+}
+
+Enum llm_provider {
+  DEEPSEEK
+  OPENAI
+  ANTHROPIC
+  OTHER
+}
+
+Enum transcription_provider {
+  WHISPER
+  OTHER
+}
+
+Enum transcription_status {
+  QUEUED
+  RUNNING
+  SUCCEEDED
+  FAILED
+}
+
+Enum resume_extraction_status {
+  QUEUED
+  RUNNING
+  SUCCEEDED
+  FAILED
+}
+
+Enum coding_submission_status {
+  CREATED
+  SUBMITTED
+  RUNNING
+  SUCCEEDED
+  FAILED
+  CANCELLED
+}
+
+Enum coding_execution_status {
+  QUEUED
+  RUNNING
+  ACCEPTED
+  WRONG_ANSWER
+  COMPILE_ERROR
+  RUNTIME_ERROR
+  TIME_LIMIT_EXCEEDED
+  MEMORY_LIMIT_EXCEEDED
+  SYSTEM_ERROR
+}
+
+Enum coding_event_status {
+  RECEIVED
+  PROCESSED
+  FAILED
+  IGNORED
+}
+
+Enum rubric_status {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+Enum evaluation_type {
+  TECHNICAL
+  COMMUNICATION
+  BEHAVIOURAL
+}
+
+Enum evaluation_status {
+  QUEUED
+  IN_PROGRESS
+  COMPLETED
+  INSUFFICIENT_EVIDENCE
+  FAILED
+}
+
+Enum evidence_type {
+  CANDIDATE_RESPONSE
+  TRANSCRIPT_SEGMENT
+  CODING_EXECUTION
+  INTERVIEW_EVENT
+  FILE_ARTIFACT
+}
+
+Enum recommendation_status {
+  ACTIVE
+  ACCEPTED
+  DISMISSED
+  COMPLETED
+  EXPIRED
+}
+
+Enum resource_type {
+  ARTICLE
+  VIDEO
+  COURSE
+  DOCUMENTATION
+  PRACTICE
+  OTHER
+}
+
+Enum report_status {
+  PENDING
+  GENERATING
+  READY
+  FAILED
+  ARCHIVED
+}
+
+Enum report_snapshot_status {
+  DRAFT
+  FINAL
+  SUPERSEDED
+}
+
+Enum export_format {
+  XLSX
+  PDF
+}
+
+Enum export_scope {
+  INDIVIDUAL
+  GROUP
+  INSTITUTION
+}
+
+Enum export_status {
+  QUEUED
+  GENERATING
+  COMPLETED
+  FAILED
+  EXPIRED
+}
+
+Enum consent_status {
+  GRANTED
+  REVOKED
+  EXPIRED
+}
+
+Enum import_status {
+  UPLOADED
+  VALIDATING
+  PROCESSING
+  COMPLETED
+  PARTIALLY_FAILED
+  FAILED
+}
+
+Enum transfer_status {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+Enum file_scan_status {
+  PENDING
+  CLEAN
+  QUARANTINED
+  FAILED
+}
+
+Enum question_relevance {
+  PRIMARY
+  SECONDARY
+  CONTEXTUAL
+}
+
+Enum session_status {
+  DRAFT
+  ACTIVE
+  COMPLETED
+  ARCHIVED
+  CANCELLED
+}
+
+Enum group_status {
+  ACTIVE
+  INACTIVE
+  ARCHIVED
+}
+
+Enum membership_source {
+  REGISTRATION
+  APPROVED_TRANSFER
+  SUPER_ADMIN_ADJUSTMENT
+}
+
+Enum question_bank_scope {
+  GLOBAL
+  INSTITUTION
+}
+
+Enum consent_scope {
+  VIEW
+  VIEW_AND_EXPORT
+}
+
+Enum trainer_scope_type {
+  INSTITUTION
+  SESSION
+  GROUP
+}
+
+Enum trainer_scope_role {
+  INSTITUTION_MEMBER
+  VIEW
+  MANAGE
+  OWNER
+  LEAD
+  SUPPORTING
+  OBSERVER
+}
+
+Enum question_classification_type {
+  COMPETENCY
+  TECHNOLOGY
+}
+
+Table app_user {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  email varchar(320) [not null]
+  password_hash text [not null]
+  display_name varchar(160) [not null]
+  account_status account_status [not null, default: 'ACTIVE']
+  email_verified_at timestamptz
+  last_login_at timestamptz
+  created_at timestamptz [not null, default: `now()`]
+  updated_at timestamptz [not null, default: `now()`]
+
+  indexes {
+    (email) [unique]
+  }
+}
+
+Table user_role {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  user_id uuid [not null, ref: > app_user.id]
+  role_code user_role_code [not null]
+  assigned_by_user_id uuid [ref: > app_user.id]
+  assigned_at timestamptz [not null, default: `now()`]
+  revoked_at timestamptz
+
+  indexes {
+    (user_id, role_code, assigned_at) [unique]
+    (user_id, revoked_at)
+  }
+}
+
+Table student_profile {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  user_id uuid [not null, ref: > app_user.id]
+  phone_number varchar(32)
+  profile_status profile_status [not null, default: 'ACTIVE']
+  created_at timestamptz [not null, default: `now()`]
+  updated_at timestamptz [not null, default: `now()`]
+  resume_file_asset_id uuid [ref: > file_asset.id]
+  resume_data jsonb
+  resume_schema_version int [not null, default: 1]
+  resume_extraction_status resume_extraction_status
+  resume_extraction_revision int [not null, default: 0]
+  resume_extraction_provider varchar(80)
+  resume_extraction_model_version varchar(120)
+  resume_extraction_error text
+  resume_extracted_at timestamptz
+  resume_embedding vector
+  resume_embedding_model varchar(120)
+  indexes {
+    (user_id) [unique]
+    (resume_file_asset_id)
+  }
+}
+
+Table trainer_profile {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  user_id uuid [not null, ref: > app_user.id]
+  phone_number varchar(32)
+  profile_status profile_status [not null, default: 'ACTIVE']
+  created_at timestamptz [not null, default: `now()`]
+  updated_at timestamptz [not null, default: `now()`]
+
+  indexes {
+    (user_id) [unique]
+  }
+}
+
+Table institution {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  name varchar(180) [not null]
+  slug varchar(120) [not null]
+  institution_type varchar(80)
+  institution_status institution_status [not null, default: 'ACTIVE']
+  created_at timestamptz [not null, default: `now()`]
+  updated_at timestamptz [not null, default: `now()`]
+
+  indexes {
+    (slug) [unique]
+  }
+}
+
+Table student_institution_membership {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  student_profile_id uuid [not null, ref: > student_profile.id]
+  institution_id uuid [not null, ref: > institution.id]
+  student_number varchar(80)
+  starts_at timestamptz [not null]
+  ends_at timestamptz
+  membership_status membership_status [not null, default: 'ACTIVE']
+  membership_source membership_source [not null, default: 'REGISTRATION']
+  created_at timestamptz [not null, default: `now()`]
+
+  indexes {
+    (student_profile_id, institution_id, starts_at) [unique]
+    (institution_id, student_number) [unique]
+    (institution_id, membership_status)
+  }
+}
+
+Table institution_transfer_request {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  from_membership_id uuid [not null, ref: > student_institution_membership.id]
+  target_institution_id uuid [not null, ref: > institution.id]
+  reason text [not null]
+  transfer_status transfer_status [not null, default: 'PENDING']
+  submitted_at timestamptz [not null, default: `now()`]
+  reviewed_by_user_id uuid [ref: > app_user.id]
+  reviewed_at timestamptz
+  decision_note text
+  resulting_membership_id uuid [ref: > student_institution_membership.id]
+  updated_at timestamptz [not null, default: `now()`]
+
+  indexes {
+    (from_membership_id, submitted_at)
+    (resulting_membership_id) [unique]
+    (target_institution_id, transfer_status)
+  }
+}
+
+Table transfer_evidence {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  transfer_request_id uuid [not null, ref: > institution_transfer_request.id]
+  file_asset_id uuid [not null, ref: > file_asset.id]
+  evidence_label varchar(120)
+  uploaded_at timestamptz [not null, default: `now()`]
+
+  indexes {
+    (transfer_request_id, file_asset_id) [unique]
+    (file_asset_id)
+  }
+}
+
+Table file_asset {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  uploaded_by_user_id uuid [ref: > app_user.id]
+  storage_provider varchar(60) [not null]
+  bucket_name varchar(180) [not null]
+  object_key text [not null]
+  original_filename varchar(255) [not null]
+  mime_type varchar(160) [not null]
+  size_bytes bigint [not null]
+  checksum_sha256 char(64)
+  scan_status file_scan_status [not null, default: 'PENDING']
+  created_at timestamptz [not null, default: `now()`]
+
+  indexes {
+    (bucket_name, object_key) [unique]
+    (checksum_sha256)
+    (uploaded_by_user_id)
+  }
+}
+
+Table training_session {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  institution_id uuid [not null, ref: > institution.id]
+  name varchar(180) [not null]
+  description text
+  starts_at timestamptz
+  ends_at timestamptz
+  session_status session_status [not null, default: 'ACTIVE']
+  timezone varchar(80) [not null, default: 'Asia/Kolkata']
+  created_at timestamptz [not null, default: `now()`]
+  updated_at timestamptz [not null, default: `now()`]
+
+  indexes {
+    (institution_id, session_status)
+    (institution_id, name)
+  }
+}
+
+Table student_group {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  training_session_id uuid [not null, ref: > training_session.id]
+  name varchar(160) [not null]
+  description text
+  group_status group_status [not null, default: 'ACTIVE']
+  created_at timestamptz [not null, default: `now()`]
+  deactivated_at timestamptz
+  access_starts_at timestamptz
+  access_ends_at timestamptz
+  access_status access_status [not null, default: 'SCHEDULED']
+
+  indexes {
+    (training_session_id, name) [unique]
+    (training_session_id, group_status)
+    (id, training_session_id) [unique]
+  }
+}
+
+Table session_enrollment {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  training_session_id uuid [not null, ref: > training_session.id]
+  student_institution_membership_id uuid [not null, ref: > student_institution_membership.id]
+  membership_status membership_status [not null, default: 'ACTIVE']
+  enrolled_at timestamptz [not null, default: `now()`]
+  ended_at timestamptz
+  created_at timestamptz [not null, default: `now()`]
+  source_import_job_id uuid [ref: > student_import_job.id]
+  source_row_number int
+
+  indexes {
+    (training_session_id, student_institution_membership_id, enrolled_at) [unique]
+    (training_session_id, membership_status)
+    (student_institution_membership_id)
+    (id, training_session_id) [unique]
+    (source_import_job_id, source_row_number) [unique]
+  }
+}
+
+Table group_membership {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  student_group_id uuid [not null, ref: > student_group.id]
+  session_enrollment_id uuid [not null, ref: > session_enrollment.id]
+  membership_status membership_status [not null, default: 'ACTIVE']
+  joined_at timestamptz [not null, default: `now()`]
+  left_at timestamptz
+  created_at timestamptz [not null, default: `now()`]
+  access_override_starts_at timestamptz
+  access_override_ends_at timestamptz
+  access_override_status access_status
+  joined_via_key_id uuid [ref: > temporary_group_key.id]
+  redemption_context redemption_context
+  redemption_idempotency_key varchar(160) [unique]
+  redeemed_at timestamptz
+
+  indexes {
+    (student_group_id, session_enrollment_id, joined_at) [unique]
+    (session_enrollment_id, membership_status)
+    (id, student_group_id) [unique]
+    (id, session_enrollment_id) [unique]
+  }
+}
+
+Table temporary_group_key {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  student_group_id uuid [not null, ref: > student_group.id]
+  issued_by_trainer_id uuid [not null, ref: > trainer_profile.id]
+  key_hash varchar(180) [not null, unique]
+  key_label varchar(80)
+  valid_from timestamptz [not null]
+  expires_at timestamptz [not null]
+  redemption_limit int
+  redemption_count int [not null, default: 0]
+  key_status key_status [not null, default: 'ACTIVE']
+  revoked_at timestamptz
+  created_at timestamptz [not null, default: `now()`]
+
+  indexes {
+    (student_group_id, key_status, expires_at)
+    (issued_by_trainer_id, key_status)
+    (id, student_group_id) [unique]
+  }
+}
+
+Table student_account_entitlement {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  student_profile_id uuid [not null, ref: > student_profile.id]
+  entitlement_type entitlement_type [not null]
+  starts_at timestamptz [not null]
+  ends_at timestamptz
+  access_status access_status [not null, default: 'ACTIVE']
+  created_at timestamptz [not null, default: `now()`]
+
+  indexes {
+    (student_profile_id, entitlement_type, starts_at) [unique]
+    (student_profile_id, access_status, ends_at)
+    (id, student_profile_id, entitlement_type) [unique]
+  }
+}
+
+Table session_schedule {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  training_session_id uuid [not null, ref: > training_session.id]
+  student_group_id uuid [ref: > student_group.id]
+  title varchar(180) [not null]
+  schedule_type schedule_type [not null]
+  starts_at timestamptz [not null]
+  ends_at timestamptz [not null]
+  schedule_status schedule_status [not null, default: 'SCHEDULED']
+  created_at timestamptz [not null, default: `now()`]
+
+  indexes {
+    (training_session_id, starts_at)
+    (student_group_id, starts_at)
+  }
+}
+
+Table schedule_attendee {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  session_schedule_id uuid [not null, ref: > session_schedule.id]
+  session_enrollment_id uuid [not null, ref: > session_enrollment.id]
+  attendance_status attendance_status [not null, default: 'EXPECTED']
+  joined_at timestamptz
+  marked_at timestamptz
+  marked_by_user_id uuid [ref: > app_user.id]
+  notes text
+
+  indexes {
+    (session_schedule_id, session_enrollment_id) [unique]
+    (session_enrollment_id, attendance_status)
+  }
+}
+
+Table job_role {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  role_key varchar(100) [not null, unique]
+  display_name varchar(160) [not null]
+  description text
+  seniority_level varchar(60)
+  is_active boolean [not null, default: true]
+  created_at timestamptz [not null, default: `now()`]
+}
+
+Table interview_configuration {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  name varchar(160) [not null]
+  scope_type configuration_scope [not null]
+  institution_id uuid [ref: > institution.id]
+  training_session_id uuid [ref: > training_session.id]
+  parent_configuration_id uuid [ref: > interview_configuration.id]
+  configuration_status configuration_status [not null, default: 'ACTIVE']
+  created_by_user_id uuid [ref: > app_user.id]
+  created_at timestamptz [not null, default: `now()`]
+  updated_at timestamptz [not null, default: `now()`]
+  revision_number int [not null, default: 1]
+  default_duration_minutes int [not null, default: 30]
+  difficulty_level difficulty_level [not null, default: 'MEDIUM']
+  technical_enabled boolean [not null, default: true]
+  communication_enabled boolean [not null, default: true]
+  coding_enabled boolean [not null, default: true]
+  system_design_enabled boolean [not null, default: true]
+  behavioural_enabled boolean [not null, default: true]
+  core_concepts_enabled boolean [not null, default: true]
+  max_followups_per_question int [not null, default: 2]
+  max_followups_per_section int [not null, default: 4]
+  evaluation_rubric_id uuid [not null, ref: > evaluation_rubric.id]
+  technical_weight numeric(5,4) [not null, default: 0.98]
+  communication_weight numeric(5,4) [not null, default: 0.02]
+  behavioural_in_overall boolean [not null, default: false]
+  scoring_formula_version varchar(80) [not null, default: 'TECH_98_COMM_02_V1']
+  question_distribution jsonb
+  additional_settings jsonb
+  schema_version int [not null, default: 1]
+  published_at timestamptz
+
+  indexes {
+    (scope_type, institution_id, training_session_id)
+    (institution_id)
+    (training_session_id)
+    (parent_configuration_id)
+  }
+}
+
+Table student_job_target {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  student_profile_id uuid [not null, ref: > student_profile.id]
+  job_role_id uuid [not null, ref: > job_role.id]
+  job_description_id uuid [ref: > job_description.id]
+  target_status job_target_status [not null, default: 'ACTIVE']
+  is_primary boolean [not null, default: false]
+  created_at timestamptz [not null, default: `now()`]
+  archived_at timestamptz
+
+  indexes {
+    (student_profile_id, created_at)
+    (student_profile_id, job_role_id, created_at)
+    (job_description_id)
+    (job_role_id)
+  }
+}
+
+Table job_description {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  uploaded_by_user_id uuid [ref: > app_user.id]
+  file_asset_id uuid [ref: > file_asset.id]
+  title varchar(220)
+  company_name varchar(180)
+  source_url text
+  raw_text text [not null]
+  created_at timestamptz [not null, default: `now()`]
+  analysis_version int [not null, default: 0]
+  analysis_status async_status
+  analysis_provider varchar(80)
+  analysis_model_version varchar(120)
+  analysis_error_message text
+  analysis_started_at timestamptz
+  analysis_completed_at timestamptz
+  analysis_result jsonb
+
+  indexes {
+    (file_asset_id)
+    (uploaded_by_user_id)
+  }
+}
+
+Table technology {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  technology_key varchar(140) [not null, unique]
+  display_name varchar(160) [not null]
+  category varchar(80)
+  parent_technology_id uuid [ref: > technology.id]
+  is_active boolean [not null, default: true]
+  created_at timestamptz [not null, default: `now()`]
+
+  indexes {
+    (parent_technology_id)
+  }
+}
+
+Table competency_framework {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  job_role_id uuid [not null, ref: > job_role.id]
+  name varchar(180) [not null]
+  version_number int [not null]
+  description text
+  is_active boolean [not null, default: true]
+  created_at timestamptz [not null, default: `now()`]
+
+  indexes {
+    (job_role_id, name, version_number) [unique]
+  }
+}
+
+Table competency {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  competency_framework_id uuid [not null, ref: > competency_framework.id]
+  parent_competency_id uuid [ref: > competency.id]
+  competency_code varchar(100) [not null]
+  name varchar(180) [not null]
+  description text
+  category varchar(80)
+  sort_order int [not null, default: 0]
+
+  indexes {
+    (competency_framework_id, competency_code) [unique]
+    (id, competency_framework_id) [unique]
+    (parent_competency_id)
+  }
+}
+
+Table competency_technology {
+  competency_id uuid [pk, not null, ref: > competency.id]
+  technology_id uuid [pk, not null, ref: > technology.id]
+  relevance_weight numeric(5,2) [not null, default: 1.0]
+
+  indexes {
+    (technology_id)
+  }
+}
+
+Table question_bank {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  name varchar(180) [not null]
+  description text
+  job_role_id uuid [ref: > job_role.id]
+  scope_type question_bank_scope [not null, default: 'GLOBAL']
+  institution_id uuid [ref: > institution.id]
+  created_by_user_id uuid [ref: > app_user.id]
+  bank_status bank_status [not null, default: 'DRAFT']
+  created_at timestamptz [not null, default: `now()`]
+  updated_at timestamptz [not null, default: `now()`]
+  bank_key uuid [not null]
+  version_number int [not null, default: 1]
+  published_at timestamptz
+
+  indexes {
+    (institution_id, bank_status)
+    (name, scope_type)
+    (job_role_id)
+    (bank_key, version_number) [unique]
+  }
+}
+
+Table question {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  question_key varchar(140) [not null]
+  question_status question_status [not null, default: 'DRAFT']
+  created_by_user_id uuid [ref: > app_user.id]
+  created_at timestamptz [not null, default: `now()`]
+  version_number int [not null, default: 1]
+  question_type question_type [not null]
+  question_text text [not null]
+  difficulty_level difficulty_level [not null]
+  expected_answer_criteria jsonb
+  common_misconceptions jsonb
+  reference_answer text
+  estimated_duration_seconds int
+  embedding vector
+  embedding_model varchar(120)
+  published_at timestamptz
+
+  indexes {
+    (question_key, version_number) [unique]
+    (question_type, difficulty_level)
+  }
+}
+
+Table question_bank_item {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  question_bank_id uuid [not null, ref: > question_bank.id]
+  question_id uuid [not null, ref: > question.id]
+  sort_order int [not null]
+  is_mandatory boolean [not null, default: false]
+  selection_weight numeric(7,4) [not null, default: 1.0]
+
+  indexes {
+    (question_bank_id, question_id) [unique]
+    (question_bank_id, sort_order) [unique]
+    (question_id)
+  }
+}
+
+Table student_credit_wallet {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  student_profile_id uuid [not null, unique, ref: > student_profile.id]
+  balance_credits int [not null, default: 0]
+  ledger_version bigint [not null, default: 0]
+  created_at timestamptz [not null, default: `now()`]
+  updated_at timestamptz [not null, default: `now()`]
+}
+
+Table credit_policy_version {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  version_number int [not null]
+  initial_self_service_credits int [not null, default: 5]
+  effective_from timestamptz [not null]
+  effective_until timestamptz
+  created_by_user_id uuid [not null, ref: > app_user.id]
+  change_reason text
+  created_at timestamptz [not null, default: `now()`]
+
+  indexes {
+    (version_number) [unique]
+    (effective_from, effective_until)
+  }
+}
+
+Table credit_allocation_batch {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  target_institution_id uuid [ref: > institution.id]
+  target_student_profile_id uuid [ref: > student_profile.id]
+  student_group_id uuid [ref: > student_group.id]
+  credit_policy_version_id uuid [ref: > credit_policy_version.id]
+  batch_source credit_batch_source [not null]
+  allocated_by_user_id uuid [not null, ref: > app_user.id]
+  credits_per_student int [not null]
+  target_count int [not null]
+  batch_status credit_batch_status [not null, default: 'PENDING']
+  idempotency_key varchar(160) [not null, unique]
+  created_at timestamptz [not null, default: `now()`]
+  completed_at timestamptz
+
+  indexes {
+    (target_institution_id, created_at)
+    (target_student_profile_id, created_at)
+    (student_group_id, created_at)
+    (credit_policy_version_id)
+  }
+}
+
+Table credit_transaction {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  wallet_id uuid [not null, ref: > student_credit_wallet.id]
+  allocation_batch_id uuid [ref: > credit_allocation_batch.id]
+  credit_request_id uuid [ref: > credit_request.id]
+  interview_attempt_id uuid [ref: > interview_attempt.id]
+  reversal_of_transaction_id uuid [ref: > credit_transaction.id]
+  transaction_type credit_transaction_type [not null]
+  credit_delta int [not null]
+  balance_after int [not null]
+  originating_institution_id uuid [ref: > institution.id]
+  idempotency_key varchar(180) [not null, unique]
+  created_by_user_id uuid [ref: > app_user.id]
+  created_at timestamptz [not null, default: `now()`]
+
+  indexes {
+    (wallet_id, created_at)
+    (interview_attempt_id, transaction_type)
+    (allocation_batch_id)
+    (credit_request_id)
+    (reversal_of_transaction_id)
+    (originating_institution_id, created_at)
+    (id, wallet_id) [unique]
+  }
+}
+
+Table credit_request {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  student_institution_membership_id uuid [not null, ref: > student_institution_membership.id]
+  requested_credits int [not null]
+  reason text
+  request_status credit_request_status [not null, default: 'PENDING']
+  reviewed_by_trainer_id uuid [ref: > trainer_profile.id]
+  reviewed_at timestamptz
+  decision_note text
+  idempotency_key varchar(160) [not null, unique]
+  submitted_at timestamptz [not null, default: `now()`]
+
+  indexes {
+    (student_institution_membership_id, request_status, submitted_at)
+    (reviewed_by_trainer_id, request_status)
+  }
+}
+
+Table interview_assignment {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  session_enrollment_id uuid [not null, ref: > session_enrollment.id]
+  student_profile_id uuid [not null, ref: > student_profile.id]
+  group_membership_id uuid [ref: > group_membership.id]
+  assigned_by_trainer_id uuid [not null, ref: > trainer_profile.id]
+  configuration_overrides jsonb
+  assignment_status assignment_status [not null, default: 'ASSIGNED']
+  scheduled_start_at timestamptz
+  scheduled_end_at timestamptz
+  available_until timestamptz
+  idempotency_key varchar(160) [not null, unique]
+  created_at timestamptz [not null, default: `now()`]
+  updated_at timestamptz [not null, default: `now()`]
+
+  indexes {
+    (session_enrollment_id, assignment_status)
+    (group_membership_id)
+    (assigned_by_trainer_id, created_at)
+    (id, student_profile_id) [unique]
+  }
+}
+
+Table interview_attempt {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  student_profile_id uuid [not null, ref: > student_profile.id]
+  interview_assignment_id uuid [ref: > interview_assignment.id]
+  student_job_target_id uuid [ref: > student_job_target.id]
+  interview_configuration_id uuid [not null, ref: > interview_configuration.id]
+  resolved_configuration_snapshot jsonb [not null]
+  funding_source funding_source [not null]
+  attempt_number int [not null, default: 1]
+  attempt_status attempt_status [not null, default: 'CREATED']
+  started_at timestamptz
+  first_question_delivered_at timestamptz
+  completed_at timestamptz
+  failure_category failure_category
+  failure_confirmed_at timestamptz
+  plan_schema_version int [not null, default: 1]
+  plan_generated_at timestamptz
+  created_at timestamptz [not null, default: `now()`]
+  configuration_revision int [not null, default: 1]
+  interview_plan_snapshot jsonb
+  candidate_context_snapshot jsonb [not null]
+  resume_file_asset_id uuid [ref: > file_asset.id]
+
+  indexes {
+    (interview_assignment_id, attempt_number) [unique]
+    (student_profile_id, created_at)
+    (student_job_target_id)
+    (interview_configuration_id)
+    (attempt_status, started_at)
+  }
+}
+
+Table interview_question {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  interview_attempt_id uuid [not null, ref: > interview_attempt.id]
+  question_id uuid [ref: > question.id]
+  question_bank_id uuid [ref: > question_bank.id]
+  parent_interview_question_id uuid [ref: > interview_question.id]
+  source_type interview_question_source [not null]
+  question_text_snapshot text [not null]
+  difficulty_level difficulty_level [not null, default: 'MEDIUM']
+  sequence_number int [not null]
+  follow_up_index int [not null, default: 0]
+  is_mandatory boolean [not null, default: false]
+  question_status interview_question_status [not null, default: 'PLANNED']
+  generated_by_llm_run_id uuid [ref: > llm_run.id]
+  delivered_at timestamptz
+  answered_at timestamptz
+  created_at timestamptz [not null, default: `now()`]
+  section_code varchar(80) [not null]
+  coding_provider_problem_id varchar(180)
+  coding_problem_snapshot jsonb
+  coding_language_snapshot jsonb
+  coding_provider_request_id varchar(180)
+
+  indexes {
+    (interview_attempt_id, sequence_number) [unique]
+    (parent_interview_question_id)
+    (question_id)
+    (question_bank_id)
+    (generated_by_llm_run_id)
+    (id, interview_attempt_id) [unique]
+  }
+}
+
+Table candidate_response {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  interview_question_id uuid [not null, ref: > interview_question.id]
+  revision_number int [not null, default: 1]
+  input_mode response_input_mode [not null]
+  response_text text
+  audio_asset_id uuid [ref: > file_asset.id]
+  response_language varchar(32)
+  is_final boolean [not null, default: false]
+  supersedes_response_id uuid [ref: > candidate_response.id]
+  idempotency_key varchar(180) [not null, unique]
+  submitted_at timestamptz [not null, default: `now()`]
+  created_at timestamptz [not null, default: `now()`]
+
+  indexes {
+    (interview_question_id, revision_number) [unique]
+    (interview_question_id, is_final)
+    (audio_asset_id)
+    (supersedes_response_id)
+    (id, interview_question_id) [unique]
+  }
+}
+
+Table interview_event {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  interview_attempt_id uuid [not null, ref: > interview_attempt.id]
+  event_category interview_event_category [not null]
+  event_type varchar(100) [not null]
+  actor_user_id uuid [ref: > app_user.id]
+  occurred_at timestamptz [not null]
+  idempotency_key varchar(180) [unique]
+  event_metadata jsonb
+  created_at timestamptz [not null, default: `now()`]
+  coding_submission_id uuid [ref: > coding_submission.id]
+  coding_interview_question_id uuid [ref: > interview_question.id]
+  provider_event_status coding_event_status
+  provider_processed_at timestamptz
+  provider_error_message text
+
+  indexes {
+    (interview_attempt_id, occurred_at)
+    (event_category, event_type, occurred_at)
+  }
+}
+
+Table prompt_template {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  template_key varchar(120) [not null]
+  name varchar(180) [not null]
+  operation_type llm_operation_type [not null]
+  prompt_status prompt_status [not null, default: 'DRAFT']
+  created_by_user_id uuid [ref: > app_user.id]
+  created_at timestamptz [not null, default: `now()`]
+  updated_at timestamptz [not null, default: `now()`]
+  version_number int [not null, default: 1]
+  system_prompt text [not null]
+  user_prompt_template text [not null]
+  variable_schema jsonb
+  output_schema jsonb
+  published_at timestamptz
+
+  indexes {
+    (template_key, version_number) [unique]
+  }
+}
+
+Table llm_run {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  prompt_template_id uuid [not null, ref: > prompt_template.id]
+  operation_type llm_operation_type [not null]
+  interview_attempt_id uuid [ref: > interview_attempt.id]
+  candidate_response_id uuid [ref: > candidate_response.id]
+  student_profile_id uuid [ref: > student_profile.id]
+  job_description_id uuid [ref: > job_description.id]
+  run_status async_status [not null, default: 'QUEUED']
+  requested_at timestamptz [not null, default: `now()`]
+  completed_at timestamptz
+  result_summary jsonb
+  error_code varchar(80)
+  error_message text
+
+  indexes {
+    (interview_attempt_id, operation_type, requested_at)
+    (candidate_response_id, operation_type, requested_at)
+    (student_profile_id, operation_type, requested_at)
+    (job_description_id, operation_type, requested_at)
+    (prompt_template_id)
+    (run_status, requested_at)
+  }
+}
+
+Table llm_call_attempt {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  llm_run_id uuid [not null, ref: > llm_run.id]
+  attempt_number int [not null]
+  provider llm_provider [not null]
+  model_name varchar(160) [not null]
+  provider_request_id varchar(180)
+  attempt_status async_status [not null, default: 'QUEUED']
+  input_tokens bigint
+  output_tokens bigint
+  cached_input_tokens bigint
+  input_price_per_million numeric(16,8)
+  output_price_per_million numeric(16,8)
+  total_cost numeric(16,8)
+  latency_ms int
+  error_code varchar(80)
+  error_message text
+  started_at timestamptz
+  completed_at timestamptz
+  created_at timestamptz [not null, default: `now()`]
+  request_payload_json jsonb
+  response_payload_json jsonb
+  diagnostic_payload_json jsonb
+  request_file_asset_id uuid [ref: > file_asset.id]
+  response_file_asset_id uuid [ref: > file_asset.id]
+  request_sha256 char(64)
+  response_sha256 char(64)
+  redaction_version varchar(80)
+
+  indexes {
+    (llm_run_id, attempt_number) [unique]
+    (provider, provider_request_id) [unique]
+  }
+}
+
+Table transcription_job {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  candidate_response_id uuid [not null, ref: > candidate_response.id]
+  provider transcription_provider [not null, default: 'WHISPER']
+  model_name varchar(120) [not null, default: 'whisper-large-v3']
+  transcription_status transcription_status [not null, default: 'QUEUED']
+  transcript_text text
+  detected_language varchar(32)
+  overall_confidence numeric(6,5)
+  error_code varchar(80)
+  error_message text
+  started_at timestamptz
+  completed_at timestamptz
+  created_at timestamptz [not null, default: `now()`]
+  speech_analysis_version int [not null, default: 1]
+  speech_analysis_status async_status
+  speaking_rate_wpm numeric(7,2)
+  long_pause_count int
+  filler_word_count int
+  clarity_score numeric(5,2)
+  relevance_score numeric(5,2)
+  transcription_completeness numeric(5,2)
+  speech_feedback jsonb
+  speech_analysis_model_version varchar(120)
+  speech_analysed_at timestamptz
+
+  indexes {
+    (candidate_response_id) [unique]
+    (transcription_status, created_at)
+  }
+}
+
+Table transcription_attempt {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  transcription_job_id uuid [not null, ref: > transcription_job.id]
+  attempt_number int [not null]
+  provider_request_id varchar(180)
+  attempt_status transcription_status [not null]
+  error_code varchar(80)
+  error_message text
+  started_at timestamptz
+  completed_at timestamptz
+  created_at timestamptz [not null, default: `now()`]
+
+  indexes {
+    (transcription_job_id, attempt_number) [unique]
+  }
+}
+
+Table coding_submission {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  interview_question_id uuid [not null, ref: > interview_question.id]
+  revision_number int [not null]
+  programming_language varchar(80) [not null]
+  source_code text [not null]
+  submission_status coding_submission_status [not null, default: 'CREATED']
+  external_submission_id varchar(180)
+  idempotency_key varchar(180) [not null, unique]
+  submitted_at timestamptz
+  accepted_at timestamptz
+  created_at timestamptz [not null, default: `now()`]
+
+  indexes {
+    (interview_question_id, revision_number) [unique]
+    (external_submission_id) [unique]
+    (id, interview_question_id) [unique]
+  }
+}
+
+Table coding_execution_result {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  coding_submission_id uuid [not null, ref: > coding_submission.id]
+  execution_number int [not null]
+  execution_status coding_execution_status [not null]
+  passed_test_cases int
+  total_test_cases int
+  runtime_ms int
+  memory_kb bigint
+  compile_error text
+  output_summary text
+  raw_result jsonb
+  provider_result_id varchar(180)
+  received_at timestamptz [not null, default: `now()`]
+
+  indexes {
+    (coding_submission_id, execution_number) [unique]
+    (execution_status, received_at)
+  }
+}
+
+Table evaluation_rubric {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  name varchar(180) [not null]
+  job_role_id uuid [ref: > job_role.id]
+  institution_id uuid [ref: > institution.id]
+  rubric_status rubric_status [not null, default: 'DRAFT']
+  created_by_user_id uuid [ref: > app_user.id]
+  created_at timestamptz [not null, default: `now()`]
+  updated_at timestamptz [not null, default: `now()`]
+  revision_number int [not null, default: 1]
+  evaluation_logic_version varchar(80) [not null, default: 'RUBRIC_LOGIC_V1']
+  published_at timestamptz
+  dimensions jsonb [not null]
+
+  indexes {
+    (job_role_id, rubric_status)
+    (institution_id, rubric_status)
+  }
+}
+
+Table evaluation_result {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  interview_attempt_id uuid [not null, ref: > interview_attempt.id]
+  evaluation_type evaluation_type [not null]
+  evaluation_rubric_id uuid [not null, ref: > evaluation_rubric.id]
+  revision_number int [not null, default: 1]
+  score numeric(5,2)
+  evaluation_status evaluation_status [not null, default: 'QUEUED']
+  confidence numeric(5,4)
+  insufficiency_reason text
+  evaluated_at timestamptz
+  created_at timestamptz [not null, default: `now()`]
+  rubric_revision_number int [not null, default: 1]
+  rubric_snapshot jsonb [not null]
+
+  indexes {
+    (interview_attempt_id, evaluation_type, revision_number) [unique]
+    (evaluation_status, created_at)
+    (evaluation_rubric_id)
+  }
+}
+
+Table evaluation_dimension_result {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  evaluation_result_id uuid [not null, ref: > evaluation_result.id]
+  score numeric(5,2)
+  max_score numeric(5,2) [not null, default: 100]
+  confidence numeric(5,4)
+  evaluation_status evaluation_status [not null]
+  rationale text
+  insufficiency_reason text
+  created_at timestamptz [not null, default: `now()`]
+  dimension_code_snapshot varchar(100) [not null]
+
+  indexes {
+    (evaluation_result_id, dimension_code_snapshot) [unique]
+  }
+}
+
+Table evaluation_evidence {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  evaluation_dimension_result_id uuid [not null, ref: > evaluation_dimension_result.id]
+  candidate_response_id uuid [ref: > candidate_response.id]
+  transcription_job_id uuid [ref: > transcription_job.id]
+  coding_execution_result_id uuid [ref: > coding_execution_result.id]
+  interview_event_id uuid [ref: > interview_event.id]
+  file_asset_id uuid [ref: > file_asset.id]
+  evidence_type evidence_type [not null]
+  excerpt text
+  start_offset_ms int
+  end_offset_ms int
+  created_at timestamptz [not null, default: `now()`]
+
+  indexes {
+    (evaluation_dimension_result_id, created_at)
+    (candidate_response_id)
+    (transcription_job_id)
+    (coding_execution_result_id)
+    (interview_event_id)
+    (file_asset_id)
+  }
+}
+
+Table learning_resource {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  title varchar(240) [not null]
+  description text
+  resource_type resource_type [not null]
+  provider_name varchar(140)
+  resource_url text [not null]
+  difficulty_level difficulty_level
+  estimated_minutes int
+  is_active boolean [not null, default: true]
+  embedding vector
+  embedding_model varchar(120)
+  created_at timestamptz [not null, default: `now()`]
+  updated_at timestamptz [not null, default: `now()`]
+
+  indexes {
+    (resource_type, difficulty_level, is_active)
+  }
+}
+
+Table learning_resource_competency {
+  learning_resource_id uuid [pk, not null, ref: > learning_resource.id]
+  competency_id uuid [pk, not null, ref: > competency.id]
+  relevance_weight numeric(5,2) [not null, default: 1.0]
+
+  indexes {
+    (competency_id)
+  }
+}
+
+Table student_recommendation {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  student_profile_id uuid [not null, ref: > student_profile.id]
+  source_evaluation_result_id uuid [ref: > evaluation_result.id]
+  competency_id uuid [ref: > competency.id]
+  recommendation_text text [not null]
+  rationale text
+  priority int [not null, default: 3]
+  recommendation_status recommendation_status [not null, default: 'ACTIVE']
+  created_at timestamptz [not null, default: `now()`]
+  target_date date
+  dismissed_at timestamptz
+  completed_at timestamptz
+
+  indexes {
+    (student_profile_id, recommendation_status, priority)
+    (source_evaluation_result_id)
+    (competency_id)
+  }
+}
+
+Table recommendation_resource {
+  student_recommendation_id uuid [pk, not null, ref: > student_recommendation.id]
+  learning_resource_id uuid [pk, not null, ref: > learning_resource.id]
+  relevance_rank int [not null, default: 1]
+
+  indexes {
+    (student_recommendation_id, relevance_rank) [unique]
+    (learning_resource_id)
+  }
+}
+
+Table interview_report {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  interview_attempt_id uuid [not null, ref: > interview_attempt.id]
+  report_status report_status [not null, default: 'PENDING']
+  created_at timestamptz [not null, default: `now()`]
+  finalized_at timestamptz
+  archived_at timestamptz
+  version_number int [not null, default: 1]
+  snapshot_status report_snapshot_status [not null, default: 'DRAFT']
+  report_payload jsonb
+  generated_by_llm_run_id uuid [ref: > llm_run.id]
+  content_sha256 char(64)
+  generated_at timestamptz
+
+  indexes {
+    (report_status, created_at)
+    (interview_attempt_id, version_number) [unique]
+    (generated_by_llm_run_id)
+  }
+}
+
+Table report_export {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  requested_by_user_id uuid [not null, ref: > app_user.id]
+  export_scope export_scope [not null]
+  interview_report_id uuid [ref: > interview_report.id]
+  student_group_id uuid [ref: > student_group.id]
+  institution_id uuid [ref: > institution.id]
+  period_start timestamptz
+  period_end timestamptz
+  export_format export_format [not null]
+  export_status export_status [not null, default: 'QUEUED']
+  file_asset_id uuid [ref: > file_asset.id]
+  requested_at timestamptz [not null, default: `now()`]
+  completed_at timestamptz
+  expires_at timestamptz
+  error_message text
+
+  indexes {
+    (requested_by_user_id, requested_at)
+    (interview_report_id)
+    (student_group_id, requested_at)
+    (institution_id, requested_at)
+    (file_asset_id)
+    (export_scope, export_status)
+  }
+}
+
+Table report_share_consent {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  interview_report_id uuid [not null, ref: > interview_report.id]
+  granted_by_user_id uuid [not null, ref: > app_user.id]
+  trainer_profile_id uuid [not null, ref: > trainer_profile.id]
+  consent_status consent_status [not null, default: 'GRANTED']
+  granted_at timestamptz [not null, default: `now()`]
+  revoked_at timestamptz
+  expires_at timestamptz
+  consent_scope consent_scope [not null, default: 'VIEW']
+
+  indexes {
+    (interview_report_id, trainer_profile_id, granted_at) [unique]
+    (granted_by_user_id, consent_status)
+    (trainer_profile_id, consent_status)
+  }
+}
+
+Table student_import_job {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  training_session_id uuid [not null, ref: > training_session.id]
+  student_group_id uuid [ref: > student_group.id]
+  uploaded_file_asset_id uuid [not null, ref: > file_asset.id]
+  created_by_trainer_id uuid [not null, ref: > trainer_profile.id]
+  import_status import_status [not null, default: 'UPLOADED']
+  idempotency_key varchar(160) [not null, unique]
+  total_rows int [not null, default: 0]
+  succeeded_rows int [not null, default: 0]
+  failed_rows int [not null, default: 0]
+  started_at timestamptz
+  completed_at timestamptz
+  created_at timestamptz [not null, default: `now()`]
+  error_report_file_asset_id uuid [ref: > file_asset.id]
+  result_summary jsonb
+
+  indexes {
+    (training_session_id, created_at)
+    (student_group_id, created_at)
+    (uploaded_file_asset_id)
+    (created_by_trainer_id, created_at)
+    (import_status, created_at)
+  }
+}
+
+Table audit_log {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  actor_user_id uuid [ref: > app_user.id]
+  institution_id uuid [ref: > institution.id]
+  event_name varchar(140) [not null]
+  entity_type varchar(100) [not null]
+  entity_id uuid
+  request_id varchar(160)
+  before_values jsonb
+  after_values jsonb
+  metadata jsonb
+  actor_ip inet
+  occurred_at timestamptz [not null, default: `now()`]
+
+  indexes {
+    (institution_id, occurred_at)
+    (entity_type, entity_id, occurred_at)
+    (actor_user_id, occurred_at)
+  }
+}
+
+Table outbox_event {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  aggregate_type varchar(100) [not null]
+  aggregate_id uuid [not null]
+  event_type varchar(140) [not null]
+  payload jsonb [not null]
+  occurred_at timestamptz [not null, default: `now()`]
+  published_at timestamptz
+  attempt_count int [not null, default: 0]
+  next_attempt_at timestamptz
+  last_error text
+  idempotency_key varchar(180) [not null, unique]
+
+  indexes {
+    (published_at, next_attempt_at)
+    (aggregate_type, aggregate_id, occurred_at)
+  }
+}
+
+Table trainer_scope_grant {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  trainer_profile_id uuid [not null, ref: > trainer_profile.id]
+  scope_type trainer_scope_type [not null]
+  institution_id uuid [ref: > institution.id]
+  training_session_id uuid [ref: > training_session.id]
+  student_group_id uuid [ref: > student_group.id]
+  scope_role trainer_scope_role [not null]
+  staff_number varchar(80)
+  assigned_by_user_id uuid [ref: > app_user.id]
+  starts_at timestamptz [not null, default: `now()`]
+  ends_at timestamptz
+  revoked_at timestamptz
+  grant_status membership_status [not null, default: 'ACTIVE']
+  created_at timestamptz [not null, default: `now()`]
+
+  indexes {
+    (trainer_profile_id, institution_id, starts_at) [unique]
+    (trainer_profile_id, training_session_id, starts_at) [unique]
+    (trainer_profile_id, student_group_id, starts_at) [unique]
+    (institution_id, grant_status)
+    (training_session_id, grant_status)
+    (student_group_id, grant_status)
+    (trainer_profile_id, grant_status)
+  }
+}
+
+Table question_classification {
+  id uuid [pk, not null, default: `gen_random_uuid()`]
+  question_id uuid [not null, ref: > question.id]
+  classification_type question_classification_type [not null]
+  competency_id uuid [ref: > competency.id]
+  technology_id uuid [ref: > technology.id]
+  coverage_weight numeric(5,2)
+  relevance question_relevance
+
+  indexes {
+    (question_id, competency_id) [unique]
+    (question_id, technology_id) [unique]
+    (competency_id)
+    (technology_id)
+  }
+}
+
+Ref: group_membership.(joined_via_key_id, student_group_id) > temporary_group_key.(id, student_group_id)
+Ref: interview_assignment.(group_membership_id, session_enrollment_id) > group_membership.(id, session_enrollment_id)
+Ref: interview_attempt.(interview_assignment_id, student_profile_id) > interview_assignment.(id, student_profile_id)
+Ref: interview_question.(question_bank_id, question_id) > question_bank_item.(question_bank_id, question_id)
+Ref: interview_event.(coding_interview_question_id, interview_attempt_id) > interview_question.(id, interview_attempt_id)
+Ref: interview_event.(coding_submission_id, coding_interview_question_id) > coding_submission.(id, interview_question_id)
+Ref: interview_question.(parent_interview_question_id, interview_attempt_id) > interview_question.(id, interview_attempt_id)
+Ref: candidate_response.(supersedes_response_id, interview_question_id) > candidate_response.(id, interview_question_id)
+Ref: credit_transaction.(reversal_of_transaction_id, wallet_id) > credit_transaction.(id, wallet_id)
+Ref: session_schedule.(student_group_id, training_session_id) > student_group.(id, training_session_id)

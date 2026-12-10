@@ -1,0 +1,28 @@
+# ============================================================================
+# NOTE: This project does NOT use the "pre-commit" framework (https://pre-commit.com).
+# We use a raw git hook at .git/hooks/pre-commit instead.
+#
+# This file exists only as documentation of what the hook checks.
+# Installing the "pre-commit" Python package is NOT required.
+# ============================================================================
+
+# The raw git hook (.git/hooks/pre-commit) detects which services have
+# staged changes and runs the following checks per service:
+#
+# client/:
+#   - npx tsc --noEmit          (TypeScript type-check)
+#   - npx eslint src/           (lint)
+#   - npm test -- --watchAll=false  (Jest tests, single run)
+#
+# server/:
+#   - ruff check .              (lint)
+#   - mypy .                    (type-check)
+#   - python -m pytest tests/ -v  (tests)
+#
+# transcription-service/:
+#   - ruff check .              (lint)
+#   - mypy .                    (type-check)
+#   - python -m pytest tests/ -v  (tests)
+#
+# Only services with staged file changes are checked.
+# To skip in an emergency: git commit --no-verify

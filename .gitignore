@@ -1,0 +1,31 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+*.egg
+
+# Node
+node_modules/
+build/
+.env
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Testing/Linting caches
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.eslintcache
+coverage/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Trivy
+.trivycache/
