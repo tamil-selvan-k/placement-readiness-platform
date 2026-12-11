@@ -1,7 +1,9 @@
+"""Tests for the main application entry points."""
+
 import pytest
 from httpx import ASGITransport, AsyncClient
 
-from main import app
+from app.main import app
 
 
 @pytest.fixture

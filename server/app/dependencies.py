@@ -1,0 +1,151 @@
+"""FastAPI dependency factories."""
+
+import uuid
+from collections.abc import AsyncGenerator, Callable
+from typing import Any
+
+from fastapi import Depends, Header
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.database import get_async_session
+from app.exceptions import ForbiddenError, UnauthorizedError
+
+
+async def get_db() -> AsyncGenerator[AsyncSession, None]:
+    """Yield a database session for request lifetime."""
+    async for session in get_async_session():
+        yield session
+
+
+async def get_current_user(
+    authorization: str | None = Header(default=None),
+    db: AsyncSession = Depends(get_db),
+) -> Any:
+    """Extract and validate JWT from Authorization header, return user."""
+    if not authorization or not authorization.startswith("Bearer "):
+        raise UnauthorizedError("Missing or invalid Authorization header")
+
+    token = authorization.removeprefix("Bearer ")
+
+    from app.services.auth import decode_token
+
+    try:
+        payload = decode_token(token)
+    except Exception as exc:
+        raise UnauthorizedError("Invalid or expired token") from exc
+
+    user_id = payload.get("sub")
+    if not user_id:
+        raise UnauthorizedError("Invalid token payload")
+
+    from app.models.identity import AppUser
+
+    result = await db.execute(select(AppUser).where(AppUser.id == user_id))
+    user = result.scalar_one_or_none()
+
+    if user is None:
+        raise UnauthorizedError("User not found")
+
+    return user
+
+
+def require_role(*roles: str) -> Callable[..., Any]:
+    """Dependency factory that checks the current user has one of the required roles."""
+
+    async def _check_role(
+        current_user: Any = Depends(get_current_user),
+        db: AsyncSession = Depends(get_db),
+    ) -> Any:
+        from app.models.identity import UserRole
+
+        result = await db.execute(
+            select(UserRole).where(
+                UserRole.user_id == current_user.id,
+                UserRole.revoked_at.is_(None),
+            )
+        )
+        user_roles = result.scalars().all()
+        user_role_codes = {r.role_code.value for r in user_roles}
+
+        if not user_role_codes.intersection(roles):
+            raise ForbiddenError("Insufficient role permissions")
+
+        return current_user
+
+    return _check_role
+
+
+async def require_active_user(
+    current_user: Any = Depends(get_current_user),
+) -> Any:
+    """Check that the current user's account_status is ACTIVE."""
+    from app.models.enums import AccountStatus
+
+    if current_user.account_status != AccountStatus.ACTIVE:
+        raise ForbiddenError("Account is not active")
+    return current_user
+
+
+def require_scope(scope_type: str, entity_id: uuid.UUID) -> Callable[..., Any]:
+    """Dependency factory that checks the current user has an active
+    ``trainer_scope_grant`` matching the given *scope_type* and *entity_id*.
+
+    Super Admin users bypass the check entirely.
+    """
+
+    async def _check_scope(
+        current_user: Any = Depends(get_current_user),
+        db: AsyncSession = Depends(get_db),
+    ) -> Any:
+        from app.models.enums import MembershipStatus, TrainerScopeType, UserRoleCode
+        from app.models.identity import TrainerProfile, UserRole
+        from app.models.institution import TrainerScopeGrant
+
+        # --- Super Admin bypass ---
+        role_result = await db.execute(
+            select(UserRole).where(
+                UserRole.user_id == current_user.id,
+                UserRole.revoked_at.is_(None),
+            )
+        )
+        user_roles = role_result.scalars().all()
+        user_role_codes = {r.role_code for r in user_roles}
+        if UserRoleCode.SUPER_ADMIN in user_role_codes:
+            return current_user
+
+        # --- Resolve trainer_profile ---
+        tp_result = await db.execute(
+            select(TrainerProfile).where(TrainerProfile.user_id == current_user.id)
+        )
+        trainer_profile = tp_result.scalar_one_or_none()
+        if trainer_profile is None:
+            raise ForbiddenError("No trainer profile found for the current user")
+
+        # --- Map scope_type string to the appropriate column ---
+        scope_enum = TrainerScopeType(scope_type)
+        entity_col_map = {
+            TrainerScopeType.INSTITUTION: TrainerScopeGrant.institution_id,
+            TrainerScopeType.SESSION: TrainerScopeGrant.training_session_id,
+            TrainerScopeType.GROUP: TrainerScopeGrant.student_group_id,
+        }
+        entity_col = entity_col_map.get(scope_enum)
+        if entity_col is None:
+            raise ForbiddenError(f"Unknown scope type: {scope_type}")
+
+        grant_result = await db.execute(
+            select(TrainerScopeGrant).where(
+                TrainerScopeGrant.trainer_profile_id == trainer_profile.id,
+                TrainerScopeGrant.scope_type == scope_enum,
+                entity_col == entity_id,
+                TrainerScopeGrant.grant_status == MembershipStatus.ACTIVE,
+                TrainerScopeGrant.revoked_at.is_(None),
+            )
+        )
+        grant = grant_result.scalar_one_or_none()
+        if grant is None:
+            raise ForbiddenError("No active scope grant matches the requested resource")
+
+        return current_user
+
+    return _check_scope
