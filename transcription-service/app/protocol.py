@@ -30,6 +30,13 @@ class TranscriptionRequest(BaseModel):
     initial_prompt: str | None = None
 
 
+class PartialTranscriptEvent(BaseModel):
+    type: str = "partial"
+    text: str
+    is_final: bool = False
+    segment_id: int | None = None
+
+
 class TranscriptionHandler(Protocol):
     def transcribe_audio(
         self,

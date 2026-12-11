@@ -1,12 +1,16 @@
 from __future__ import annotations
 
+import logging
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 
-from app.dependencies import get_config, get_transcription_service
+from app.audio import AudioValidator
+from app.dependencies import get_config, get_model_manager, get_transcription_service
 from app.protocol import TranscriptionRequest, TranscriptionResult
-from app.transcriber import TranscriptionService
+from app.transcriber import InferenceCapacityError, TranscriptionService
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
@@ -25,8 +29,41 @@ async def root() -> dict[str, str]:
 
 
 @router.get("/health")
-async def health() -> dict[str, str]:
-    return {"status": "healthy"}
+async def health() -> dict[str, Any]:
+    config = get_config()
+    service = get_transcription_service()
+    manager = get_model_manager()
+
+    # Check if the default model is loaded
+    model_loaded: str | None = None
+    with manager._lock:
+        wrapper = manager._models.get(config.model_id)
+        if wrapper is not None and wrapper.model is not None:
+            model_loaded = config.model_id
+
+    return {
+        "status": "healthy",
+        "ready": model_loaded is not None,
+        "model_loaded": model_loaded,
+        "active_inferences": service.active_inferences,
+        "queued_inferences": service.queued_inferences,
+    }
+
+
+@router.get("/health/ready")
+async def health_ready() -> dict[str, Any]:
+    """Kubernetes readiness probe. Returns 200 if model is loaded, 503 if not."""
+    config = get_config()
+    manager = get_model_manager()
+
+    with manager._lock:
+        wrapper = manager._models.get(config.model_id)
+        is_ready = wrapper is not None and wrapper.model is not None
+
+    if not is_ready:
+        raise HTTPException(status_code=503, detail="Model not loaded")
+
+    return {"status": "ready", "model": config.model_id}
 
 
 @router.post("/transcribe", response_model=TranscriptionResult)
@@ -43,8 +80,20 @@ async def transcribe(
     if not content:
         raise HTTPException(status_code=400, detail="Empty audio file")
 
+    # P0-1: Validate audio format before transcription
+    config = get_config()
+    try:
+        fmt = AudioValidator.validate_format(content)
+        if fmt not in config.audio_accepted_formats:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Unsupported audio format: {fmt}",
+            )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
     request = TranscriptionRequest(
-        model_id=model or get_config().model_id,
+        model_id=model or config.model_id,
         language=language,
         temperature=temperature,
         vad_filter=vad_filter,
@@ -52,7 +101,9 @@ async def transcribe(
     )
 
     try:
-        return service.transcribe_audio(content, request)
+        return await service.transcribe_audio_async(content, request)
+    except InferenceCapacityError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(
             status_code=500, detail=f"Transcription failed: {exc}"

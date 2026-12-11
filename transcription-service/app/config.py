@@ -40,3 +40,22 @@ class TranscriptionConfig(BaseSettings):
 
     ws_max_audio_bytes: int = Field(default=50 * 1024 * 1024)
     ws_idle_timeout_seconds: float = Field(default=300.0)
+
+    # P0-1: Standard audio protocol
+    audio_sample_rate: int = Field(default=16000)
+    audio_channels: int = Field(default=1)
+    audio_bit_depth: int = Field(default=16)
+    audio_encoding: str = Field(default="pcm_s16le")
+    audio_accepted_formats: list[str] = Field(
+        default=["wav", "webm", "ogg", "mp3", "flac", "raw"]
+    )
+
+    # P0-3: Service authentication
+    service_auth_token: str | None = Field(default=None)
+
+    # P1-2: Bounded inference concurrency
+    max_concurrent_inferences: int = Field(default=4)
+    inference_queue_size: int = Field(default=8)
+
+    # P2-1: Model warm-up
+    warmup_on_startup: bool = Field(default=False)

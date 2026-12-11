@@ -1,6 +1,6 @@
 [project]
 name = "placement-readiness-transcription-service"
-version = "0.2.0"
+version = "0.3.0"
 
 [tool.ruff]
 target-version = "py312"

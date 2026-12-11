@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from httpx import ASGITransport, AsyncClient
@@ -31,7 +31,11 @@ def _mock_transcription_result(
 @pytest.fixture
 def mock_transcription_service() -> MagicMock:
     mock = MagicMock(spec=TranscriptionService)
-    mock.transcribe_audio.return_value = _mock_transcription_result()
+    result = _mock_transcription_result()
+    mock.transcribe_audio.return_value = result
+    mock.transcribe_audio_async = AsyncMock(return_value=result)
+    mock.active_inferences = 0
+    mock.queued_inferences = 0
     return mock
 
 

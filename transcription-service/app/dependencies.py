@@ -22,4 +22,9 @@ def get_model_manager() -> WhisperModelManager:
 def get_transcription_service() -> TranscriptionService:
     config = get_config()
     manager = get_model_manager()
-    return TranscriptionService(model_manager=manager, default_model_id=config.model_id)
+    return TranscriptionService(
+        model_manager=manager,
+        default_model_id=config.model_id,
+        max_concurrent=config.max_concurrent_inferences,
+        queue_size=config.inference_queue_size,
+    )

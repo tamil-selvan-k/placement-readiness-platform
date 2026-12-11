@@ -1,19 +1,27 @@
 from __future__ import annotations
 
+import asyncio
 import logging
+import threading
 import time
 from typing import TYPE_CHECKING
 
 from faster_whisper import BatchedInferencePipeline
 
 from app.audio import Audio
-from app.protocol import SegmentResult, TranscriptionResult
+from app.protocol import PartialTranscriptEvent, SegmentResult, TranscriptionResult
 
 if TYPE_CHECKING:
+    from collections.abc import Generator
+
     from app.protocol import TranscriptionRequest
     from app.whisper_manager import WhisperModelManager
 
 logger = logging.getLogger(__name__)
+
+
+class InferenceCapacityError(Exception):
+    """Raised when inference queue is full and cannot accept new jobs."""
 
 
 class TranscriptionService:
@@ -23,11 +31,61 @@ class TranscriptionService:
     and BatchedInferencePipeline for efficient batched transcription.
     """
 
-    def __init__(self, model_manager: WhisperModelManager, default_model_id: str) -> None:
+    def __init__(
+        self,
+        model_manager: WhisperModelManager,
+        default_model_id: str,
+        max_concurrent: int = 4,
+        queue_size: int = 8,
+    ) -> None:
         self._manager = model_manager
         self._default_model_id = default_model_id
+        self._max_concurrent = max_concurrent
+        self._queue_size = queue_size
+        self._semaphore = threading.Semaphore(max_concurrent)
+        self._async_semaphore: asyncio.Semaphore | None = None
+        self._active_count = 0
+        self._queued_count = 0
+        self._count_lock = threading.Lock()
+
+    def _get_async_semaphore(self) -> asyncio.Semaphore:
+        if self._async_semaphore is None:
+            self._async_semaphore = asyncio.Semaphore(
+                self._max_concurrent + self._queue_size
+            )
+        return self._async_semaphore
+
+    @property
+    def active_inferences(self) -> int:
+        return self._active_count
+
+    @property
+    def queued_inferences(self) -> int:
+        return self._queued_count
 
     def transcribe_audio(
+        self,
+        audio_bytes: bytes,
+        request: TranscriptionRequest,
+    ) -> TranscriptionResult:
+        with self._count_lock:
+            if self._active_count >= self._max_concurrent + self._queue_size:
+                raise InferenceCapacityError("Inference queue is full")
+            self._queued_count += 1
+
+        self._semaphore.acquire()
+        with self._count_lock:
+            self._queued_count -= 1
+            self._active_count += 1
+
+        try:
+            return self._do_transcribe(audio_bytes, request)
+        finally:
+            self._semaphore.release()
+            with self._count_lock:
+                self._active_count -= 1
+
+    def _do_transcribe(
         self,
         audio_bytes: bytes,
         request: TranscriptionRequest,
@@ -80,3 +138,96 @@ class TranscriptionService:
                 for s in segments
             ],
         )
+
+    def transcribe_stream(
+        self,
+        audio_bytes: bytes,
+        request: TranscriptionRequest,
+    ) -> Generator[PartialTranscriptEvent, None, None]:
+        """Yield partial transcript events for each segment as it completes.
+
+        Falls back to full transcription if streaming is not possible.
+        The last event has is_final=True.
+        """
+        with self._count_lock:
+            if self._active_count >= self._max_concurrent + self._queue_size:
+                raise InferenceCapacityError("Inference queue is full")
+            self._queued_count += 1
+
+        self._semaphore.acquire()
+        with self._count_lock:
+            self._queued_count -= 1
+            self._active_count += 1
+
+        try:
+            yield from self._do_transcribe_stream(audio_bytes, request)
+        finally:
+            self._semaphore.release()
+            with self._count_lock:
+                self._active_count -= 1
+
+    def _do_transcribe_stream(
+        self,
+        audio_bytes: bytes,
+        request: TranscriptionRequest,
+    ) -> Generator[PartialTranscriptEvent, None, None]:
+        model_id = request.model_id or self._default_model_id
+        audio = Audio.from_file(audio_bytes, sample_rate=16000)
+
+        if audio.is_empty:
+            yield PartialTranscriptEvent(text="", is_final=True, segment_id=None)
+            return
+
+        try:
+            with self._manager.get_model(model_id) as whisper:
+                pipeline = BatchedInferencePipeline(model=whisper)
+                segments_iter, _info = pipeline.transcribe(
+                    audio.data,
+                    language=request.language,
+                    initial_prompt=request.initial_prompt,
+                    temperature=request.temperature,
+                    word_timestamps=request.word_timestamps,
+                    vad_filter=request.vad_filter,
+                    without_timestamps=False,
+                )
+                last_segment = None
+                for segment in segments_iter:
+                    if last_segment is not None:
+                        yield PartialTranscriptEvent(
+                            text=last_segment.text,
+                            is_final=False,
+                            segment_id=last_segment.id,
+                        )
+                    last_segment = segment
+
+                if last_segment is not None:
+                    yield PartialTranscriptEvent(
+                        text=last_segment.text,
+                        is_final=True,
+                        segment_id=last_segment.id,
+                    )
+                else:
+                    yield PartialTranscriptEvent(text="", is_final=True, segment_id=None)
+        except Exception:
+            # Fall back to full transcription
+            logger.warning("Streaming failed, falling back to full transcription")
+            result = self._do_transcribe(audio_bytes, request)
+            yield PartialTranscriptEvent(
+                text=result.text,
+                is_final=True,
+                segment_id=None,
+            )
+
+    async def transcribe_audio_async(
+        self,
+        audio_bytes: bytes,
+        request: TranscriptionRequest,
+    ) -> TranscriptionResult:
+        """Async wrapper that handles semaphore and runs inference in a thread."""
+        sem = self._get_async_semaphore()
+        if sem.locked():
+            raise InferenceCapacityError("Inference queue is full")
+        async with sem:
+            return await asyncio.to_thread(
+                self.transcribe_audio, audio_bytes, request
+            )

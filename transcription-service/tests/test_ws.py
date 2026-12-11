@@ -1,17 +1,37 @@
 from __future__ import annotations
 
+import io
+import struct
 from typing import TYPE_CHECKING
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
+import numpy as np
 import pytest
 from starlette.testclient import TestClient
 
 from app.dependencies import get_config, get_model_manager, get_transcription_service
-from app.protocol import SegmentResult, TranscriptionResult
+from app.protocol import PartialTranscriptEvent, SegmentResult, TranscriptionResult
 from app.transcriber import TranscriptionService
 
 if TYPE_CHECKING:
     from collections.abc import Generator
+
+
+def _make_wav_bytes(duration: float = 0.05, sample_rate: int = 16000) -> bytes:
+    n_samples = int(sample_rate * duration)
+    t = np.linspace(0, duration, n_samples, endpoint=False)
+    raw = (np.sin(2 * np.pi * 440 * t) * 16000).astype(np.int16)
+    buf = io.BytesIO()
+    data_size = n_samples * 2
+    buf.write(b"RIFF")
+    buf.write(struct.pack("<I", 36 + data_size))
+    buf.write(b"WAVE")
+    buf.write(b"fmt ")
+    buf.write(struct.pack("<IHHIIHH", 16, 1, 1, sample_rate, sample_rate * 2, 2, 16))
+    buf.write(b"data")
+    buf.write(struct.pack("<I", data_size))
+    buf.write(raw.tobytes())
+    return buf.getvalue()
 
 
 def _mock_result(text: str = "hello world") -> TranscriptionResult:
@@ -26,7 +46,14 @@ def _mock_result(text: str = "hello world") -> TranscriptionResult:
 @pytest.fixture
 def ws_service() -> MagicMock:
     mock = MagicMock(spec=TranscriptionService)
-    mock.transcribe_audio.return_value = _mock_result()
+    result = _mock_result()
+    mock.transcribe_audio.return_value = result
+    mock.transcribe_audio_async = AsyncMock(return_value=result)
+    mock.transcribe_stream.return_value = [
+        PartialTranscriptEvent(text="hello world", is_final=True, segment_id=0),
+    ]
+    mock.active_inferences = 0
+    mock.queued_inferences = 0
     return mock
 
 
@@ -51,15 +78,16 @@ def ws_client(ws_service: MagicMock) -> Generator[TestClient, None, None]:
 
 
 def test_ws_end_transcription(ws_client: TestClient, ws_service: MagicMock) -> None:
+    wav_data = _make_wav_bytes()
     with ws_client.websocket_connect("/ws/transcribe") as ws:
-        ws.send_bytes(b"\x00\x01" * 100)
+        ws.send_bytes(wav_data)
         ws.send_text("END")
         data = ws.receive_json()
         assert data["type"] == "transcription"
         assert data["text"] == "hello world"
         assert data["language"] == "en"
         assert len(data["segments"]) == 1
-    ws_service.transcribe_audio.assert_called_once()
+    ws_service.transcribe_audio_async.assert_called_once()
 
 
 def test_ws_end_no_audio(ws_client: TestClient) -> None:
@@ -71,8 +99,9 @@ def test_ws_end_no_audio(ws_client: TestClient) -> None:
 
 
 def test_ws_reset(ws_client: TestClient, ws_service: MagicMock) -> None:
+    wav_data = _make_wav_bytes()
     with ws_client.websocket_connect("/ws/transcribe") as ws:
-        ws.send_bytes(b"\x00\x01" * 100)
+        ws.send_bytes(wav_data)
         ws.send_text("RESET")
         data = ws.receive_json()
         assert data["type"] == "reset"
@@ -81,7 +110,7 @@ def test_ws_reset(ws_client: TestClient, ws_service: MagicMock) -> None:
         data = ws.receive_json()
         assert data["type"] == "error"
         assert "no audio" in data["detail"]
-    ws_service.transcribe_audio.assert_not_called()
+    ws_service.transcribe_audio_async.assert_not_called()
 
 
 def test_ws_ping(ws_client: TestClient) -> None:
@@ -111,18 +140,83 @@ def test_ws_invalid_config(ws_client: TestClient) -> None:
 def test_ws_multiple_transcriptions(
     ws_client: TestClient, ws_service: MagicMock
 ) -> None:
-    ws_service.transcribe_audio.side_effect = [
-        _mock_result("first"),
-        _mock_result("second"),
-    ]
+    ws_service.transcribe_audio_async = AsyncMock(
+        side_effect=[_mock_result("first"), _mock_result("second")]
+    )
+    wav_data = _make_wav_bytes()
     with ws_client.websocket_connect("/ws/transcribe") as ws:
-        ws.send_bytes(b"\x00\x01" * 50)
+        ws.send_bytes(wav_data)
         ws.send_text("END")
         data1 = ws.receive_json()
         assert data1["text"] == "first"
 
-        ws.send_bytes(b"\x00\x01" * 50)
+        ws.send_bytes(wav_data)
         ws.send_text("END")
         data2 = ws.receive_json()
         assert data2["text"] == "second"
-    assert ws_service.transcribe_audio.call_count == 2
+    assert ws_service.transcribe_audio_async.call_count == 2
+
+
+# --- P0-1: WS audio validation tests ---
+
+
+def test_ws_end_unsupported_format(ws_client: TestClient) -> None:
+    """Sending unsupported audio format via WS returns error on END."""
+    with ws_client.websocket_connect("/ws/transcribe") as ws:
+        ws.send_bytes(b"\x00\x00\x00\x00\x00\x00\x00\x00")
+        ws.send_text("END")
+        data = ws.receive_json()
+        assert data["type"] == "error"
+        assert "Unsupported" in data["detail"]
+
+
+# --- P0-2: STREAM_END tests ---
+
+
+def test_ws_stream_end_sends_partials(ws_client: TestClient, ws_service: MagicMock) -> None:
+    """STREAM_END sends partial transcript events then a final transcription."""
+    ws_service.transcribe_stream.return_value = [
+        PartialTranscriptEvent(text="hello", is_final=False, segment_id=0),
+        PartialTranscriptEvent(text="world", is_final=True, segment_id=1),
+    ]
+    wav_data = _make_wav_bytes()
+    with ws_client.websocket_connect("/ws/transcribe") as ws:
+        ws.send_bytes(wav_data)
+        ws.send_text("STREAM_END")
+
+        # First partial
+        data1 = ws.receive_json()
+        assert data1["type"] == "partial"
+        assert data1["text"] == "hello"
+        assert data1["is_final"] is False
+
+        # Second partial (final segment)
+        data2 = ws.receive_json()
+        assert data2["type"] == "partial"
+        assert data2["text"] == "world"
+        assert data2["is_final"] is True
+
+        # Final complete transcription
+        data3 = ws.receive_json()
+        assert data3["type"] == "transcription"
+        assert "hello" in data3["text"]
+        assert "world" in data3["text"]
+
+
+def test_ws_stream_end_no_audio(ws_client: TestClient) -> None:
+    """STREAM_END with no audio returns error."""
+    with ws_client.websocket_connect("/ws/transcribe") as ws:
+        ws.send_text("STREAM_END")
+        data = ws.receive_json()
+        assert data["type"] == "error"
+        assert "no audio" in data["detail"]
+
+
+def test_ws_stream_end_unsupported_format(ws_client: TestClient) -> None:
+    """STREAM_END with unsupported format returns error."""
+    with ws_client.websocket_connect("/ws/transcribe") as ws:
+        ws.send_bytes(b"\x00\x00\x00\x00\x00\x00\x00\x00")
+        ws.send_text("STREAM_END")
+        data = ws.receive_json()
+        assert data["type"] == "error"
+        assert "Unsupported" in data["detail"]

@@ -92,6 +92,58 @@ class Audio:
         return cls(cast("NDArray[np.float32]", data), sample_rate=sample_rate)
 
 
+class AudioValidator:
+    """Validates incoming audio frames by sniffing magic bytes and checking alignment."""
+
+    # Magic byte signatures for supported formats
+    _SIGNATURES: list[tuple[bytes, int, str]] = [
+        (b"RIFF", 0, "wav"),
+        (b"OggS", 0, "ogg"),
+        (b"fLaC", 0, "flac"),
+        (b"ID3", 0, "mp3"),
+        (b"\x1a\x45\xdf\xa3", 0, "webm"),
+    ]
+
+    @staticmethod
+    def validate_format(file_bytes: bytes) -> str:
+        """Sniff the audio format from magic bytes.
+
+        Returns the format name or raises ValueError for unsupported formats.
+        """
+        if len(file_bytes) < 4:
+            raise ValueError("Audio data too short to identify format")
+
+        for signature, offset, fmt in AudioValidator._SIGNATURES:
+            end = offset + len(signature)
+            if len(file_bytes) >= end and file_bytes[offset:end] == signature:
+                return fmt
+
+        # MP3 frame sync: 0xFF 0xFB/0xFA/0xF3/0xF2/0xE0-0xFF (sync word)
+        if file_bytes[0] == 0xFF and (file_bytes[1] & 0xE0) == 0xE0:
+            return "mp3"
+
+        raise ValueError(
+            f"Unsupported audio format (magic bytes: {file_bytes[:4].hex()})"
+        )
+
+    @staticmethod
+    def validate_raw_pcm(
+        raw_bytes: bytes,
+        bit_depth: int = 16,
+        channels: int = 1,
+    ) -> None:
+        """Check that raw PCM byte length is a multiple of (bit_depth // 8 * channels).
+
+        Raises ValueError if not aligned.
+        """
+        frame_size = (bit_depth // 8) * channels
+        if len(raw_bytes) % frame_size != 0:
+            raise ValueError(
+                f"Raw PCM data length {len(raw_bytes)} is not a multiple of "
+                f"frame size {frame_size} (bit_depth={bit_depth}, channels={channels})"
+            )
+
+
 class AudioBuffer:
     """Accumulates streaming audio chunks for WebSocket transcription."""
 

@@ -7,13 +7,35 @@ import logging
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from starlette.websockets import WebSocketState
 
-from app.audio import AudioBuffer
+from app.audio import AudioBuffer, AudioValidator
 from app.dependencies import get_config, get_transcription_service
-from app.protocol import TranscriptionRequest
+from app.protocol import PartialTranscriptEvent, TranscriptionRequest
+from app.transcriber import InferenceCapacityError, TranscriptionService
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
+
+
+def _run_stream(
+    service: TranscriptionService,
+    audio_bytes: bytes,
+    request: TranscriptionRequest,
+) -> list[PartialTranscriptEvent]:
+    """Run streaming transcription in a thread. Avoids B023 lambda-in-loop."""
+    return list(service.transcribe_stream(audio_bytes, request))
+
+
+def _validate_audio_buffer(audio_bytes: bytes) -> str | None:
+    """Validate accumulated audio buffer. Returns error message or None if valid."""
+    config = get_config()
+    try:
+        fmt = AudioValidator.validate_format(audio_bytes)
+        if fmt not in config.audio_accepted_formats:
+            return f"Unsupported audio format: {fmt}"
+    except ValueError as exc:
+        return str(exc)
+    return None
 
 
 @router.websocket("/ws/transcribe")
@@ -28,10 +50,11 @@ async def ws_transcribe(websocket: WebSocket) -> None:
       5. Repeat from step 2 for next utterance, or close.
 
     Control messages (text frames):
-      - "END"       -> transcribe accumulated audio and respond
-      - "RESET"     -> discard accumulated audio without transcribing
-      - "PING"      -> server responds with {"type": "pong"}
-      - JSON object -> override transcription params for this session
+      - "END"        -> transcribe accumulated audio and respond
+      - "STREAM_END" -> streaming transcription with partial events
+      - "RESET"      -> discard accumulated audio without transcribing
+      - "PING"       -> server responds with {"type": "pong"}
+      - JSON object  -> override transcription params for this session
     """
     config = get_config()
     service = get_transcription_service()
@@ -76,11 +99,27 @@ async def ws_transcribe(websocket: WebSocket) -> None:
                         continue
 
                     audio_bytes = buffer.consume()
-                    result = await asyncio.to_thread(
-                        service.transcribe_audio,
-                        audio_bytes,
-                        request,
-                    )
+
+                    # P0-1: Validate audio format
+                    validation_error = _validate_audio_buffer(audio_bytes)
+                    if validation_error:
+                        await _send_json(
+                            websocket,
+                            {"type": "error", "detail": validation_error},
+                        )
+                        continue
+
+                    try:
+                        result = await service.transcribe_audio_async(
+                            audio_bytes, request
+                        )
+                    except InferenceCapacityError:
+                        await _send_json(
+                            websocket,
+                            {"type": "error", "detail": "Service busy, try again later"},
+                        )
+                        continue
+
                     await _send_json(
                         websocket,
                         {
@@ -89,6 +128,55 @@ async def ws_transcribe(websocket: WebSocket) -> None:
                             "language": result.language,
                             "duration": result.duration,
                             "segments": [s.model_dump() for s in result.segments],
+                        },
+                    )
+
+                elif text == "STREAM_END":
+                    if buffer.is_empty:
+                        await _send_json(
+                            websocket,
+                            {"type": "error", "detail": "no audio received"},
+                        )
+                        continue
+
+                    audio_bytes = buffer.consume()
+
+                    # P0-1: Validate audio format
+                    validation_error = _validate_audio_buffer(audio_bytes)
+                    if validation_error:
+                        await _send_json(
+                            websocket,
+                            {"type": "error", "detail": validation_error},
+                        )
+                        continue
+
+                    try:
+                        events = await asyncio.to_thread(
+                            _run_stream, service, audio_bytes, request
+                        )
+                    except InferenceCapacityError:
+                        await _send_json(
+                            websocket,
+                            {"type": "error", "detail": "Service busy, try again later"},
+                        )
+                        continue
+
+                    for event in events:
+                        await _send_json(
+                            websocket,
+                            event.model_dump(),
+                        )
+
+                    # Send final complete transcription result
+                    full_text = " ".join(e.text for e in events).strip()
+                    await _send_json(
+                        websocket,
+                        {
+                            "type": "transcription",
+                            "text": full_text,
+                            "language": request.language,
+                            "duration": None,
+                            "segments": [],
                         },
                     )
 

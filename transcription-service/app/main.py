@@ -8,6 +8,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.dependencies import get_config, get_model_manager
+from app.middleware import ServiceAuthMiddleware
 from app.routers.http import router as http_router
 from app.routers.ws import router as ws_router
 
@@ -19,7 +20,16 @@ logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
+    config = get_config()
     logger.info("Transcription service starting")
+
+    if config.warmup_on_startup:
+        logger.info("Warming up model %s", config.model_id)
+        manager = get_model_manager()
+        wrapper = manager.get_model(config.model_id)
+        with wrapper:
+            logger.info("Model %s warmed up successfully", config.model_id)
+
     yield
     logger.info("Transcription service shutting down — unloading models")
     get_model_manager().unload_all()
@@ -39,6 +49,9 @@ def create_app() -> FastAPI:
         version="0.1.0",
         lifespan=lifespan,
     )
+
+    # P0-3: Service auth middleware (before CORS so auth is checked first)
+    app.add_middleware(ServiceAuthMiddleware, auth_token=config.service_auth_token)
 
     app.add_middleware(
         CORSMiddleware,
