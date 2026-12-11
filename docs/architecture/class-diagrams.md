@@ -351,6 +351,82 @@ job_role "1" --> "0..*" evaluation_rubric : role rubric
 
 ---
 
+## 4. Credits & Interview Assignment
+
+```mermaid
+classDiagram
+direction LR
+
+class student_credit_wallet {
+  +UUID id
+  +UUID student_profile_id
+  +int balance_credits
+  +bigint ledger_version
+}
+
+class credit_policy_version {
+  +UUID id
+  +int version_number
+  +int initial_self_service_credits
+  +timestamptz effective_from
+  +timestamptz effective_until
+}
+
+class credit_allocation_batch {
+  +UUID id
+  +UUID target_institution_id
+  +UUID target_student_profile_id
+  +UUID student_group_id
+  +UUID credit_policy_version_id
+  +credit_batch_source batch_source
+  +credit_batch_status batch_status
+  +int credits_per_student
+}
+
+class credit_transaction {
+  +UUID id
+  +UUID wallet_id
+  +UUID allocation_batch_id
+  +UUID credit_request_id
+  +UUID interview_attempt_id
+  +credit_transaction_type transaction_type
+  +int credit_delta
+  +int balance_after
+  +varchar idempotency_key
+}
+
+class credit_request {
+  +UUID id
+  +UUID student_institution_membership_id
+  +int requested_credits
+  +credit_request_status request_status
+  +UUID reviewed_by_trainer_id
+}
+
+class interview_assignment {
+  +UUID id
+  +UUID session_enrollment_id
+  +UUID student_profile_id
+  +UUID group_membership_id
+  +UUID assigned_by_trainer_id
+  +jsonb configuration_overrides
+  +assignment_status assignment_status
+  +varchar idempotency_key
+}
+
+student_profile "1" --> "1" student_credit_wallet : wallet
+credit_policy_version "1" --> "0..*" credit_allocation_batch : policy used
+credit_allocation_batch "1" --> "0..*" credit_transaction : ledger entries
+student_credit_wallet "1" --> "0..*" credit_transaction : transactions
+credit_request "1" --> "0..*" credit_transaction : fulfilled by
+student_institution_membership "1" --> "0..*" credit_request : requests
+session_enrollment "1" --> "0..*" interview_assignment : assignments
+student_profile "1" --> "0..*" interview_assignment : assigned student
+group_membership "1" --> "0..*" interview_assignment : group context
+```
+
+---
+
 ## 5. Interview Questions, Answers & Attempts
 
 ```mermaid
@@ -504,6 +580,132 @@ candidate_response "1" --> "0..*" transcription_job : transcription
 transcription_job "1" --> "0..*" transcription_attempt : retries
 interview_question "1" --> "0..*" coding_submission : submissions
 coding_submission "1" --> "0..*" coding_execution_result : executions
+```
+
+---
+
+## 7. Evaluations & Learning Recommendations
+
+```mermaid
+classDiagram
+direction LR
+
+class evaluation_result {
+  +UUID id
+  +UUID interview_attempt_id
+  +UUID evaluation_rubric_id
+  +varchar evaluation_type
+  +int revision_number
+  +numeric score
+  +varchar evaluation_status
+  +numeric confidence
+  +jsonb rubric_snapshot
+}
+
+class evaluation_dimension_result {
+  +UUID id
+  +UUID evaluation_result_id
+  +varchar dimension_code_snapshot
+  +numeric score
+  +numeric max_score
+  +numeric confidence
+  +text rationale
+}
+
+class evaluation_evidence {
+  +UUID id
+  +UUID evaluation_dimension_result_id
+  +UUID candidate_response_id
+  +UUID transcription_job_id
+  +UUID coding_execution_result_id
+  +UUID interview_event_id
+  +UUID file_asset_id
+  +varchar evidence_type
+  +text excerpt
+}
+
+class learning_resource {
+  +UUID id
+  +varchar title
+  +varchar resource_type
+  +varchar provider_name
+  +varchar resource_url
+  +vector embedding
+  +varchar embedding_model
+}
+
+class learning_resource_competency {
+  +UUID learning_resource_id
+  +UUID competency_id
+  +numeric relevance_weight
+}
+
+class student_recommendation {
+  +UUID id
+  +UUID student_profile_id
+  +UUID source_evaluation_result_id
+  +UUID competency_id
+  +text recommendation_text
+  +varchar priority
+  +varchar recommendation_status
+}
+
+class recommendation_resource {
+  +UUID student_recommendation_id
+  +UUID learning_resource_id
+  +int relevance_rank
+}
+
+class interview_report {
+  +UUID id
+  +UUID interview_attempt_id
+  +varchar report_status
+  +int version_number
+  +jsonb report_payload
+  +varchar content_sha256
+}
+
+class report_export {
+  +UUID id
+  +UUID requested_by_user_id
+  +UUID interview_report_id
+  +UUID student_group_id
+  +UUID institution_id
+  +varchar export_format
+  +varchar export_status
+  +UUID file_asset_id
+}
+
+class report_share_consent {
+  +UUID id
+  +UUID interview_report_id
+  +UUID granted_by_user_id
+  +UUID trainer_profile_id
+  +varchar consent_status
+  +varchar consent_scope
+  +timestamptz granted_at
+  +timestamptz revoked_at
+}
+
+interview_attempt "1" --> "0..*" evaluation_result : evaluations
+evaluation_rubric "0..1" --> "0..*" evaluation_result : rubric
+evaluation_result "1" --> "0..*" evaluation_dimension_result : dimensions
+evaluation_dimension_result "1" --> "0..*" evaluation_evidence : evidence
+candidate_response "0..1" --> "0..*" evaluation_evidence : response evidence
+transcription_job "0..1" --> "0..*" evaluation_evidence : speech evidence
+coding_execution_result "0..1" --> "0..*" evaluation_evidence : coding evidence
+interview_event "0..1" --> "0..*" evaluation_evidence : event evidence
+file_asset "0..1" --> "0..*" evaluation_evidence : file evidence
+learning_resource "1" --> "0..*" learning_resource_competency : competency mapping
+competency "1" --> "0..*" learning_resource_competency : resources
+student_profile "1" --> "0..*" student_recommendation : recommendations
+evaluation_result "0..1" --> "0..*" student_recommendation : source evaluation
+competency "0..1" --> "0..*" student_recommendation : competency gap
+student_recommendation "1" --> "0..*" recommendation_resource : resources
+learning_resource "1" --> "0..*" recommendation_resource : recommended resource
+interview_attempt "1" --> "0..*" interview_report : reports
+interview_report "1" --> "0..*" report_export : exports
+interview_report "1" --> "0..*" report_share_consent : consent records
 ```
 
 ---
@@ -779,12 +981,84 @@ flowchart LR
 
 ---
 
-## Diagrams Not Decoded
+## 9. Sequence Diagram — Interview Flow
 
-The following diagrams had encoding truncation in the pasted URLs and could not be decoded:
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Student
+    participant React
+    participant API as FastAPI
+    participant Redis
+    participant DB as PostgreSQL
+    participant DG as Deepgram
+    participant LLM as DeepSeek
+    participant CP as Coding Platform
+    participant RQ as RQ Worker
 
-- **4. Credits & Interview** — covers credit_wallet, credit_transaction, interview_assignment, and their relationships
-- **7. Evaluations & Learning Recommendations** — covers attempt_evaluation, dimension_score, response_evaluation, learning_recommendation, and report entities
-- **Sequence Diagram** — shows the full interview flow from student login through interview completion
+    Student->>React: Start interview
+    React->>API: POST /interviews/start
+    API->>DB: Validate eligibility and load configuration
+    API->>DB: Create interview_attempt and first interview_question
+    API->>Redis: Initialize attempt state
+    API-->>React: Return attempt_id
+    React->>API: Connect WebSocket
+    API-->>React: Connection ready
 
-These should be re-exported and added when the original Mermaid source is available.
+    API-->>React: Deliver first question
+    React-->>Student: Display question
+    Student->>React: Acknowledge question delivery
+    React->>API: QUESTION_DELIVERED
+    API->>DB: Mark attempt IN_PROGRESS
+    opt Self-service attempt
+        API->>DB: Debit wallet and insert credit_transaction
+    end
+
+    loop Each interview question
+        Student->>React: Submit text, voice or code
+        React->>API: Send answer over WebSocket
+
+        alt Voice answer
+            API->>DB: Save candidate_response and transcription_job
+            API->>DG: Stream audio
+            DG-->>API: Final transcript
+            API->>DB: Save transcript and finalize response
+        else Text answer
+            API->>DB: Save candidate_response
+        else Coding answer
+            API->>DB: Save coding_submission
+            API->>CP: Execute code
+            CP-->>API: Execution result
+            API->>DB: Save coding_execution_result
+        end
+
+        opt Text or voice answer
+            API->>DB: Retrieve current-attempt context
+            API->>LLM: Evaluate answer and generate follow-up if needed
+            LLM-->>API: Structured turn result
+            API->>DB: Save llm_run, llm_call_attempt and response context
+        end
+
+        API->>DB: Save next interview_question
+        API->>Redis: Update live state
+        API-->>React: Deliver next question or section transition
+        React-->>Student: Display question
+    end
+
+    Student->>React: Complete interview
+    React->>API: INTERVIEW_COMPLETE
+    API->>DB: Mark attempt COMPLETED
+    API->>Redis: Clear live state
+    API-->>React: Interview ended
+
+    API->>RQ: Schedule final evaluation
+    RQ->>DB: Load attempt data
+    RQ->>LLM: Evaluate full attempt
+    LLM-->>RQ: Structured evaluation
+    RQ->>DB: Save evaluation_result and dimension scores
+    RQ->>DB: Generate student_recommendation entries
+    RQ->>DB: Build and save interview_report
+    RQ-->>Student: Report available notification
+```
+
+> **Note:** The sequence diagram was partially reconstructed from a corrupted pako-encoded URL. The interview loop and core flow were fully decoded; the post-interview evaluation pipeline ending was reconstructed to match the architecture described in CLAUDE.md and the entity model.
