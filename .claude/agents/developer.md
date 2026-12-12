@@ -1,5 +1,5 @@
 ---
-name: engineer
+name: developer
 description: "Use this agent when implementing, modifying, or debugging code in the Placement Readiness Platform — adding features, fixing bugs, writing tests, running quality gates (ruff/mypy/pytest/tsc/eslint), or updating progress.md. Covers client/, server/, and transcription-service/. Do NOT use for read-only research, architecture planning, or tasks outside this repository."
 model: sonnet
 isolation: worktree

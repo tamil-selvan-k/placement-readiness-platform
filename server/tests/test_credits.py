@@ -132,6 +132,11 @@ def _mock_db() -> AsyncMock:
     db.flush = AsyncMock()
     db.refresh = AsyncMock()
     db.add = MagicMock()
+    # Support begin_nested() as an async context manager (for savepoint tests)
+    nested_ctx = AsyncMock()
+    nested_ctx.__aenter__ = AsyncMock(return_value=nested_ctx)
+    nested_ctx.__aexit__ = AsyncMock(return_value=False)
+    db.begin_nested = MagicMock(return_value=nested_ctx)
     return db
 
 
@@ -165,7 +170,13 @@ class TestWalletInitialization:
         db = _mock_db()
         policy = MagicMock()
         policy.initial_self_service_credits = 10
-        db.execute = AsyncMock(return_value=_mock_execute_result(policy))
+        # Bug 1 fix: first execute is the existence check (returns None), second is policy lookup
+        db.execute = AsyncMock(
+            side_effect=[
+                _mock_execute_result(None),    # no existing wallet
+                _mock_execute_result(policy),  # active credit policy
+            ]
+        )
 
         sp_id = uuid.uuid4()
         await initialize_wallet(db, sp_id)
@@ -270,6 +281,8 @@ class TestDebitIdempotently:
         db = _mock_db()
         attempt = _make_attempt(first_question_delivered_at=datetime.now(UTC))
         wallet = _make_wallet(balance=0)
+        # Bug 2 fix: attempt must share the wallet's student_profile_id
+        attempt.student_profile_id = wallet.student_profile_id
 
         db.execute = AsyncMock(
             side_effect=[
@@ -291,6 +304,8 @@ class TestDebitIdempotently:
         db = _mock_db()
         attempt = _make_attempt(first_question_delivered_at=datetime.now(UTC))
         wallet = _make_wallet(balance=5)
+        # Bug 2 fix: attempt must share the wallet's student_profile_id
+        attempt.student_profile_id = wallet.student_profile_id
 
         db.execute = AsyncMock(
             side_effect=[
@@ -312,6 +327,8 @@ class TestDebitIdempotently:
         db = _mock_db()
         attempt = _make_attempt(first_question_delivered_at=datetime.now(UTC))
         wallet = _make_wallet(balance=5, version=1)
+        # Bug 2 fix: attempt must share the wallet's student_profile_id
+        attempt.student_profile_id = wallet.student_profile_id
 
         db.execute = AsyncMock(
             side_effect=[
@@ -339,7 +356,7 @@ class TestRefundConfirmedFailure:
         db.execute = AsyncMock(return_value=_mock_execute_result(None))
 
         with pytest.raises(NotFoundError):
-            await refund_confirmed_failure(db, uuid.uuid4(), uuid.uuid4())
+            await refund_confirmed_failure(db, uuid.uuid4(), uuid.uuid4(), "idem-1")
 
     @pytest.mark.asyncio
     async def test_refund_non_failed_attempt_raises(self) -> None:
@@ -353,13 +370,14 @@ class TestRefundConfirmedFailure:
 
         db.execute = AsyncMock(
             side_effect=[
+                _mock_execute_result(None),          # idempotency check: no existing
                 _mock_execute_result(original_txn),  # original debit found
                 _mock_execute_result(attempt),  # attempt found (not FAILED)
             ]
         )
 
         with pytest.raises(AppValidationError, match="confirmed platform failures"):
-            await refund_confirmed_failure(db, uuid.uuid4(), attempt.id)
+            await refund_confirmed_failure(db, uuid.uuid4(), attempt.id, "idem-2")
 
     @pytest.mark.asyncio
     async def test_refund_duplicate_raises(self) -> None:
@@ -375,14 +393,15 @@ class TestRefundConfirmedFailure:
 
         db.execute = AsyncMock(
             side_effect=[
-                _mock_execute_result(original_txn),  # original debit found
+                _mock_execute_result(None),           # idempotency check: no existing
+                _mock_execute_result(original_txn),   # original debit found
                 _mock_execute_result(attempt),  # attempt FAILED
                 _mock_execute_result(existing_refund),  # duplicate refund found
             ]
         )
 
         with pytest.raises(ConflictError, match="Refund already processed"):
-            await refund_confirmed_failure(db, wallet_id, attempt.id)
+            await refund_confirmed_failure(db, wallet_id, attempt.id, "idem-3")
 
     @pytest.mark.asyncio
     async def test_refund_success(self) -> None:
@@ -397,6 +416,7 @@ class TestRefundConfirmedFailure:
 
         db.execute = AsyncMock(
             side_effect=[
+                _mock_execute_result(None),          # idempotency check: no existing
                 _mock_execute_result(original_txn),  # original debit found
                 _mock_execute_result(attempt),  # attempt FAILED
                 _mock_execute_result(None),  # no duplicate refund
@@ -405,7 +425,7 @@ class TestRefundConfirmedFailure:
             ]
         )
 
-        await refund_confirmed_failure(db, wallet_id, attempt.id)
+        await refund_confirmed_failure(db, wallet_id, attempt.id, "idem-4")
 
         assert db.add.call_count == 1  # refund transaction added
         assert db.flush.call_count == 1
@@ -888,13 +908,14 @@ class TestKeyInvariants:
             attempt = _make_attempt(attempt_status=status)
             db.execute = AsyncMock(
                 side_effect=[
+                    _mock_execute_result(None),         # idempotency check: no existing
                     _mock_execute_result(original_txn),
                     _mock_execute_result(attempt),
                 ]
             )
 
             with pytest.raises(AppValidationError, match="confirmed platform failures"):
-                await refund_confirmed_failure(db, uuid.uuid4(), attempt.id)
+                await refund_confirmed_failure(db, uuid.uuid4(), attempt.id, "idem-5")
 
 
 # ---------------------------------------------------------------------------
