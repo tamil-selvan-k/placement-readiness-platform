@@ -2,6 +2,9 @@
 
 import subprocess
 import sys
+from pathlib import Path
+
+SERVER_DIR = Path(__file__).parent.parent  # tests/ -> server/
 
 import pytest
 
@@ -117,7 +120,7 @@ def test_alembic_offline_sql_generation() -> None:
         [sys.executable, "-m", "alembic", "upgrade", "head", "--sql"],
         capture_output=True,
         text=True,
-        cwd="/workshop/placement-readiness-platform/server",
+        cwd=SERVER_DIR,
     )
     # The command should succeed (exit code 0)
     assert result.returncode == 0, (
