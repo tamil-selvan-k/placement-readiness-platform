@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Detect which services have staged changes
+STAGED=$(git diff --cached --name-only)
+
+CLIENT_CHANGED=false
+SERVER_CHANGED=false
+TRANSCRIPTION_CHANGED=false
+
+echo "$STAGED" | grep -q "^client/" && CLIENT_CHANGED=true || true
+echo "$STAGED" | grep -q "^server/" && SERVER_CHANGED=true || true
+echo "$STAGED" | grep -q "^transcription-service/" && TRANSCRIPTION_CHANGED=true || true
+
+# Enforce progress.md is staged with every commit
+if ! echo "$STAGED" | grep -q "^progress\.md$"; then
+  echo "ERROR: progress.md must be staged with every commit."
+  exit 1
+fi
+
+REPO_ROOT="$(git rev-parse --show-toplevel)"
+
+if [ "$CLIENT_CHANGED" = true ]; then
+  echo "==> client: type check"
+  (cd "$REPO_ROOT/client" && node_modules/.bin/tsc --noEmit)
+  echo "==> client: lint"
+  (cd "$REPO_ROOT/client" && node_modules/.bin/eslint src/)
+  echo "==> client: tests"
+  (cd "$REPO_ROOT/client" && npm test -- --watchAll=false)
+fi
+
+if [ "$SERVER_CHANGED" = true ]; then
+  echo "==> server: lint"
+  (cd "$REPO_ROOT/server" && source .venv/bin/activate && ruff check .)
+  echo "==> server: type check"
+  (cd "$REPO_ROOT/server" && source .venv/bin/activate && mypy .)
+  echo "==> server: tests"
+  (cd "$REPO_ROOT/server" && source .venv/bin/activate && python -m pytest tests/ -v)
+fi
+
+if [ "$TRANSCRIPTION_CHANGED" = true ]; then
+  echo "==> transcription-service: lint"
+  (cd "$REPO_ROOT/transcription-service" && source .venv/bin/activate && ruff check app/ tests/ main.py)
+  echo "==> transcription-service: type check"
+  (cd "$REPO_ROOT/transcription-service" && source .venv/bin/activate && mypy app/ main.py)
+  echo "==> transcription-service: tests"
+  (cd "$REPO_ROOT/transcription-service" && source .venv/bin/activate && python -m pytest tests/ -v)
+fi
+
+exit 0

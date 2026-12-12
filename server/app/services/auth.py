@@ -107,6 +107,12 @@ async def register_user(db: AsyncSession, data: RegisterRequest) -> AppUser:
         profile_status=ProfileStatus.ACTIVE,
     )
     db.add(profile)
+    await db.flush()
+
+    # Initialize credit wallet (P5.1)
+    from app.services.credit import initialize_wallet
+
+    await initialize_wallet(db, profile.id)
 
     await db.commit()
     await db.refresh(user)

@@ -138,15 +138,23 @@ Always include a reason comment.
 
 ## Pre-commit hooks
 
-`.git/hooks/pre-commit` runs quality gates per staged service:
+The hook lives at `scripts/pre-commit` (tracked). Install once after cloning:
 
-- **client/**: `npx tsc --noEmit`, `npx eslint src/`, `npm test -- --watchAll=false`
+```bash
+bash scripts/install-hooks.sh
+```
+
+This copies `scripts/pre-commit` → `.git/hooks/pre-commit` and makes it executable.
+
+The hook runs quality gates per staged service:
+
+- **client/**: `tsc --noEmit`, `eslint src/`, `npm test -- --watchAll=false`
 - **server/**: `ruff check .`, `mypy .`, `python -m pytest tests/ -v`
 - **transcription-service/**: `ruff check .`, `mypy .`, `python -m pytest tests/ -v`
 
 No staged service files → hook passes silently. Any failure blocks the commit.
 
-The hook also enforces that `progress.md` is staged with every commit.
+Also enforces that `progress.md` is staged with every commit.
 
 Emergency bypass: `git commit --no-verify` (strongly discouraged).
 

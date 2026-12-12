@@ -185,8 +185,8 @@ async def test_register_user_creates_user(mock_db: AsyncMock) -> None:
     )
 
     await register_user(mock_db, data)
-    # Verify add was called 3 times (user, role, profile)
-    assert mock_db.add.call_count == 3
+    # Verify add was called 5 times (user, role, profile, wallet, initial_grant_txn)
+    assert mock_db.add.call_count == 5
     assert mock_db.commit.called
 
 
@@ -368,8 +368,8 @@ async def test_full_auth_flow() -> None:
             return r
 
         if current_request == 0:
-            # Register: execute(check email dup) -> execute(get roles)
-            db.execute = AsyncMock(side_effect=[no_user_result, _roles_result()])
+            # Register: execute(check email dup) -> execute(get credit policy) -> execute(get roles)
+            db.execute = AsyncMock(side_effect=[no_user_result, no_user_result, _roles_result()])
         elif current_request == 1:
             # Login: execute(find user by email) -> execute(get roles)
             db.execute = AsyncMock(side_effect=[user_found_result, _roles_result()])

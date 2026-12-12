@@ -1,8 +1,8 @@
 # Progress
 
-> **Last updated:** 2026-12-12T00:00:00Z
+> **Last updated:** 2026-12-12T12:00:00Z
 > **Updated by:** claude
-> **Platform version:** 0.1.0 | **SRS:** 1.3 | **Schema:** 1.3 | **Phase:** 4
+> **Platform version:** 0.1.0 | **SRS:** 1.3 | **Schema:** 1.3 | **Phase:** 5
 
 ---
 
@@ -18,12 +18,11 @@
 - Build auth flow
 - Build role-specific dashboards
 
-### server — `0.4.0` — P1-P4 complete
+### server — `0.5.0` — P1-P5 complete
 **Tech:** Python FastAPI + SQLAlchemy 2.0 + Alembic + PyJWT
-**Last change:** P3 verified + P4 implemented — file assets, user/profile mgmt, institutions, memberships, transfers (pre-approval guard), trainer scope grants, training sessions, student groups (unique-name), temporary group keys (hashed, atomic redemption, 3-group limit, institution check, dup check), session enrollment, student account entitlements, session schedules, attendance, CSV import, group membership deactivation guards. 58 tests passing.
+**Last change:** P5 implemented — credit wallet initialization on registration, CreditService (idempotent debit with optimistic locking, refund on confirmed failure, grant credits), credit request workflow (submit/list/approve/reject), batch allocation (individual or group, partial failure tracking), credit policy CRUD (Super Admin), read endpoints (wallet balance, paginated transactions, usage stats). 89 tests passing.
 
 **Pending:**
-- P5: Credit management
 - P6: Interview configuration & question banks
 - Interview orchestration (P7–P9)
 - Evaluation & reporting (P10)
@@ -73,4 +72,7 @@
 | 2026-12-11 | Transcription-service hardened: audio protocol validation, incremental transcription (STREAM_END), service auth middleware, async inference, bounded concurrency + backpressure, e2e audio tests, model warm-up + readiness probes, 77 tests |
 | 2026-12-12 | Server P3 verified: file assets, user/profile mgmt, institutions CRUD, student memberships, institution transfers with pre-approval guard (CREATED/READY/IN_PROGRESS/PAUSED blocks approval), trainer scope grants — all correct |
 | 2026-12-12 | Server P4 implemented and verified: training sessions, student groups (unique name), temporary group keys (SHA-256 hash, atomic redemption, 3-group limit, institution check, dup check), session enrollment auto-creation, student account entitlements, session schedules, attendance upsert, CSV import with preview+execute, group membership deactivation guards (IN_PROGRESS/PAUSED blocks removal) |
+| 2026-12-12 | Server P5 complete: credit wallet init on registration, idempotent debit with optimistic locking, refund on FAILED only, grant credits, credit request workflow, batch allocation (individual+group), credit policy, wallet/transaction/usage endpoints, 31 tests |
+| 2026-12-12 | Moved pre-commit hook to scripts/pre-commit (tracked); added scripts/install-hooks.sh; updated CLAUDE.md setup instructions |
 | 2026-12-12 | Added tests/test_sessions.py — 29 tests covering P3 (institutions, transfer guard) and P4.9 (key redemption paths, 3-group limit, schedule/attendance, deactivation guards). Total: 58 tests passing, ruff+mypy clean |
+| 2026-12-12 | Server P5 implemented: credit wallet init on registration (5.1), CreditService with idempotent debit/optimistic locking/refund/grant (5.2), credit request workflow (5.3), batch allocation with partial failure tracking (5.4), credit policy CRUD (5.5), wallet/transactions/usage read endpoints (5.6), 31 new credit tests (5.7). Updated auth tests for wallet hook. Total: 89 tests passing, ruff+mypy clean |
