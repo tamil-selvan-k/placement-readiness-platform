@@ -2,7 +2,7 @@
 
 > **Last updated:** 2026-12-12T12:00:00Z
 > **Updated by:** claude
-> **Platform version:** 0.1.0 | **SRS:** 1.3 | **Schema:** 1.3 | **Phase:** 5
+> **Platform version:** 0.5.0 | **SRS:** 1.3 | **Schema:** 1.3 | **Phase:** 5
 
 ---
 
