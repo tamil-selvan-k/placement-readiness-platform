@@ -36,8 +36,20 @@ def create_app() -> FastAPI:
 
     # Register routers
     from app.routers.auth import router as auth_router
+    from app.routers.files import router as files_router
+    from app.routers.institutions import router as institutions_router
+    from app.routers.keys import router as keys_router
+    from app.routers.sessions import entitlements_router
+    from app.routers.sessions import router as sessions_router
+    from app.routers.users import router as users_router
 
     application.include_router(auth_router)
+    application.include_router(files_router)
+    application.include_router(users_router)
+    application.include_router(institutions_router)
+    application.include_router(sessions_router)
+    application.include_router(keys_router)
+    application.include_router(entitlements_router)
 
     return application
 

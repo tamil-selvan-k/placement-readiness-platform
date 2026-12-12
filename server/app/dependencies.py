@@ -87,6 +87,33 @@ async def require_active_user(
     return current_user
 
 
+async def get_optional_user(
+    authorization: str | None = Header(default=None),
+    db: AsyncSession = Depends(get_db),
+) -> Any | None:
+    """Return current user if Authorization header is present, else None."""
+    if not authorization or not authorization.startswith("Bearer "):
+        return None
+
+    token = authorization.removeprefix("Bearer ")
+
+    from app.services.auth import decode_token
+
+    try:
+        payload = decode_token(token)
+    except Exception:
+        return None
+
+    user_id = payload.get("sub")
+    if not user_id:
+        return None
+
+    from app.models.identity import AppUser
+
+    result = await db.execute(select(AppUser).where(AppUser.id == user_id))
+    return result.scalar_one_or_none()
+
+
 def require_scope(scope_type: str, entity_id: uuid.UUID) -> Callable[..., Any]:
     """Dependency factory that checks the current user has an active
     ``trainer_scope_grant`` matching the given *scope_type* and *entity_id*.

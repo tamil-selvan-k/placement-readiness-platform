@@ -1,8 +1,8 @@
 # Progress
 
-> **Last updated:** 2026-12-11T12:00:00Z
+> **Last updated:** 2026-12-12T00:00:00Z
 > **Updated by:** claude
-> **Platform version:** 0.1.0 | **SRS:** 1.3 | **Schema:** 1.3 | **Phase:** 2
+> **Platform version:** 0.1.0 | **SRS:** 1.3 | **Schema:** 1.3 | **Phase:** 4
 
 ---
 
@@ -18,16 +18,15 @@
 - Build auth flow
 - Build role-specific dashboards
 
-### server — `0.2.0` — P1-P2 complete
+### server — `0.4.0` — P1-P4 complete
 **Tech:** Python FastAPI + SQLAlchemy 2.0 + Alembic + PyJWT
-**Last change:** P1 (Server Foundation) + P2 (Auth) — 61 SQLAlchemy models, 65 enums, Alembic migrations, JWT auth with RBAC, 29 tests passing
+**Last change:** P3 verified + P4 implemented — file assets, user/profile mgmt, institutions, memberships, transfers (pre-approval guard), trainer scope grants, training sessions, student groups (unique-name), temporary group keys (hashed, atomic redemption, 3-group limit, institution check, dup check), session enrollment, student account entitlements, session schedules, attendance, CSV import, group membership deactivation guards. 58 tests passing.
 
 **Pending:**
-- P3: Identity, institutions & memberships CRUD
-- P4: Sessions, groups, keys & entitlements
 - P5: Credit management
-- Interview orchestration (P6–P9)
-- API routes for remaining domains
+- P6: Interview configuration & question banks
+- Interview orchestration (P7–P9)
+- Evaluation & reporting (P10)
 
 ### transcription-service — `0.3.0` — hardened
 **Tech:** Python FastAPI + faster-whisper (CTranslate2)
@@ -72,3 +71,6 @@
 | 2026-12-11 | Server P1 complete: project structure, 61 SQLAlchemy models, 65 enums, all indexes/FKs/composite refs, Alembic migrations, pydantic-settings config |
 | 2026-12-11 | Server P2 complete: JWT auth (access + refresh tokens), bcrypt password hashing, register/login/refresh/logout endpoints, RBAC (get_current_user, require_role, require_scope), 29 tests |
 | 2026-12-11 | Transcription-service hardened: audio protocol validation, incremental transcription (STREAM_END), service auth middleware, async inference, bounded concurrency + backpressure, e2e audio tests, model warm-up + readiness probes, 77 tests |
+| 2026-12-12 | Server P3 verified: file assets, user/profile mgmt, institutions CRUD, student memberships, institution transfers with pre-approval guard (CREATED/READY/IN_PROGRESS/PAUSED blocks approval), trainer scope grants — all correct |
+| 2026-12-12 | Server P4 implemented and verified: training sessions, student groups (unique name), temporary group keys (SHA-256 hash, atomic redemption, 3-group limit, institution check, dup check), session enrollment auto-creation, student account entitlements, session schedules, attendance upsert, CSV import with preview+execute, group membership deactivation guards (IN_PROGRESS/PAUSED blocks removal) |
+| 2026-12-12 | Added tests/test_sessions.py — 29 tests covering P3 (institutions, transfer guard) and P4.9 (key redemption paths, 3-group limit, schedule/attendance, deactivation guards). Total: 58 tests passing, ruff+mypy clean |

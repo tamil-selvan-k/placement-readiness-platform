@@ -3,10 +3,9 @@ Project ai_placement_readiness_compact {
   Note: 'SRS v1.3 compact schema. Variable candidate/JD/rubric/transcript structures use JSONB where they have no independent relational lifecycle; transactional entities, scored dimensions and interview evidence remain relational.'
 }
 
-// Revised AI Placement Readiness & Interview Platform schema — 61 tables.
-// Reduction: 29 tables from the prior 90-table baseline; no ledger, consent, membership or interview evidence facts moved into audit_log.
-// PostgreSQL implementation still requires the documented partial indexes and cross-row tenant checks.
-// Requires pgcrypto for gen_random_uuid() and pgvector for vector columns.
+// AI Placement Readiness & Interview Platform — 61 tables (reduced from 90-table baseline).
+// PostgreSQL requires documented partial indexes and cross-row tenant checks.
+// Requires pgcrypto (gen_random_uuid()) and pgvector (vector columns).
 
 Enum user_role_code {
   SUPER_ADMIN

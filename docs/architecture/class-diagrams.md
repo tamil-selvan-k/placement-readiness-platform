@@ -1,7 +1,6 @@
 # Class Diagrams — Low-Level Design
 
-> Source: Mermaid class diagrams from the platform's LLD specification.
-> These diagrams define the entity relationships across all 61 tables in the schema.
+> Mermaid class diagrams defining entity relationships across all 61 tables in the schema.
 
 ---
 
@@ -924,7 +923,7 @@ ReactFrontend --> ReportRouter
 ReactFrontend --> CreditRouter
 ```
 
-> **Note:** The original diagram referenced `DeepgramProvider` for transcription. This has been updated to `WhisperTranscriptionProvider` to reflect the architecture decision to use self-hosted faster-whisper (CTranslate2) via the transcription-service on port 8001.
+> **Note:** `DeepgramProvider` updated to `WhisperTranscriptionProvider` — uses self-hosted faster-whisper (CTranslate2) via transcription-service on port 8001.
 
 ---
 
@@ -1061,4 +1060,4 @@ sequenceDiagram
     RQ-->>Student: Report available notification
 ```
 
-> **Note:** The sequence diagram was partially reconstructed from a corrupted pako-encoded URL. The interview loop and core flow were fully decoded; the post-interview evaluation pipeline ending was reconstructed to match the architecture described in CLAUDE.md and the entity model.
+> **Note:** Sequence diagram partially reconstructed from a corrupted pako-encoded URL. Post-interview evaluation pipeline ending was reconstructed to match CLAUDE.md architecture and entity model.
