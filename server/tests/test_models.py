@@ -4,11 +4,11 @@ import subprocess
 import sys
 from pathlib import Path
 
-SERVER_DIR = Path(__file__).parent.parent  # tests/ -> server/
-
 import pytest
 
 from app.database import Base
+
+SERVER_DIR = Path(__file__).parent.parent  # tests/ -> server/
 
 
 def test_all_models_import_without_errors() -> None:
