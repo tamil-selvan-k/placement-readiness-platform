@@ -136,9 +136,11 @@ async def submit_credit_request(
     """Student submits a credit request."""
     sp = await _get_student_profile(db, current_user.id)
     inst_id = await _get_student_institution_id(db, sp.id)
-    return await create_credit_request(
+    result = await create_credit_request(
         db, sp.id, inst_id, data.amount, data.reason, data.idempotency_key
     )
+    await db.commit()
+    return result
 
 
 @router.get("/requests", response_model=list[CreditRequestResponse])
@@ -160,12 +162,15 @@ async def list_requests(
 async def review_request(
     request_id: uuid.UUID,
     data: CreditRequestDecision,
+    institution_id: uuid.UUID | None = Query(default=None),
     current_user: Any = Depends(require_active_user),
     db: AsyncSession = Depends(get_db),
 ) -> Any:
     """Trainer approves or rejects a credit request."""
-    tp, resolved_inst_id = await _resolve_trainer_and_institution(db, current_user)
-    trainer_profile_id = tp.id if tp else uuid.uuid4()
+    tp, resolved_inst_id = await _resolve_trainer_and_institution(
+        db, current_user, institution_id=institution_id
+    )
+    trainer_profile_id = tp.id if tp else None
     result = await review_credit_request(
         db,
         request_id,

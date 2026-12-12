@@ -59,6 +59,16 @@ async def initialize_wallet(
     If *initial_credits* is not provided, the balance is read from the active
     credit policy version (falling back to 5).
     """
+    # Bug 1 fix: idempotency guard — return existing wallet if already created
+    existing_result = await db.execute(
+        select(StudentCreditWallet).where(
+            StudentCreditWallet.student_profile_id == student_profile_id
+        )
+    )
+    existing_wallet = existing_result.scalar_one_or_none()
+    if existing_wallet is not None:
+        return existing_wallet
+
     if initial_credits is None:
         policy = await get_active_credit_policy(db)
         initial_credits = policy.initial_self_service_credits if policy else 5
@@ -129,10 +139,11 @@ async def debit_idempotently(
     * Only after ``first_question_delivered_at`` is set on the attempt.
     * Institution-assigned interviews (funding_source=INSTITUTION) NEVER touch wallets.
     """
-    # Check idempotency
+    # Check idempotency (Bug 3 fix: scope to wallet_id)
     existing = await db.execute(
         select(CreditTransaction).where(
-            CreditTransaction.idempotency_key == idempotency_key
+            CreditTransaction.idempotency_key == idempotency_key,
+            CreditTransaction.wallet_id == wallet_id,
         )
     )
     existing_txn = existing.scalar_one_or_none()
@@ -164,6 +175,12 @@ async def debit_idempotently(
     # Fetch wallet with optimistic locking
     wallet = await _get_wallet(db, wallet_id)
 
+    # Bug 2 fix: verify wallet belongs to the attempt's student
+    if wallet.student_profile_id != attempt.student_profile_id:
+        raise ValidationError(
+            "Wallet does not belong to the student associated with this attempt"
+        )
+
     if wallet.balance_credits < 1:
         raise ValidationError("Insufficient credit balance")
 
@@ -182,6 +199,7 @@ async def debit_idempotently(
             ledger_version=old_version + 1,
             updated_at=datetime.now(UTC),
         )
+        .execution_options(synchronize_session="fetch")
     )
     result = await db.execute(stmt)
     if result.rowcount == 0:  # type: ignore[attr-defined]
@@ -207,12 +225,26 @@ async def refund_confirmed_failure(
     db: AsyncSession,
     wallet_id: uuid.UUID,
     attempt_id: uuid.UUID,
+    idempotency_key: str,
 ) -> CreditTransaction:
     """Refund 1 credit after a confirmed platform failure.
 
     Enforces composite ref: (reversal_of_transaction_id, wallet_id) must match
     an existing credit_transaction.(id, wallet_id) — the original debit.
     """
+    # Bug 5 fix: idempotency check for refund
+    existing_refund = await db.execute(
+        select(CreditTransaction).where(
+            CreditTransaction.idempotency_key == idempotency_key,
+            CreditTransaction.wallet_id == wallet_id,
+            CreditTransaction.transaction_type
+            == CreditTransactionType.PLATFORM_FAILURE_REFUND,
+        )
+    )
+    existing_refund_txn = existing_refund.scalar_one_or_none()
+    if existing_refund_txn is not None:
+        return existing_refund_txn
+
     # Find the original debit transaction for this attempt/wallet
     original_result = await db.execute(
         select(CreditTransaction).where(
@@ -269,6 +301,7 @@ async def refund_confirmed_failure(
             ledger_version=old_version + 1,
             updated_at=datetime.now(UTC),
         )
+        .execution_options(synchronize_session="fetch")
     )
     result = await db.execute(stmt)
     if result.rowcount == 0:  # type: ignore[attr-defined]
@@ -283,7 +316,7 @@ async def refund_confirmed_failure(
         transaction_type=CreditTransactionType.PLATFORM_FAILURE_REFUND,
         credit_delta=1,
         balance_after=new_balance,
-        idempotency_key=f"refund-{original_txn.id}",
+        idempotency_key=idempotency_key,
     )
     db.add(txn)
     await db.flush()
@@ -303,10 +336,11 @@ async def grant_credits(
     originating_institution_id: uuid.UUID | None = None,
 ) -> CreditTransaction:
     """Grant credits to a wallet (trainer/admin grant)."""
-    # Idempotency check
+    # Idempotency check (Bug 6 fix: scope to wallet_id)
     existing = await db.execute(
         select(CreditTransaction).where(
-            CreditTransaction.idempotency_key == idempotency_key
+            CreditTransaction.idempotency_key == idempotency_key,
+            CreditTransaction.wallet_id == wallet_id,
         )
     )
     existing_txn = existing.scalar_one_or_none()
@@ -328,6 +362,7 @@ async def grant_credits(
             ledger_version=old_version + 1,
             updated_at=datetime.now(UTC),
         )
+        .execution_options(synchronize_session="fetch")
     )
     result = await db.execute(stmt)
     if result.rowcount == 0:  # type: ignore[attr-defined]
@@ -366,9 +401,18 @@ async def create_credit_request(
     idempotency_key: str,
 ) -> CreditRequest:
     """Student submits a credit request."""
-    # Idempotency
+    # Idempotency (Bug 7 fix: scope to student_profile_id via membership join)
     existing = await db.execute(
-        select(CreditRequest).where(CreditRequest.idempotency_key == idempotency_key)
+        select(CreditRequest)
+        .join(
+            StudentInstitutionMembership,
+            CreditRequest.student_institution_membership_id
+            == StudentInstitutionMembership.id,
+        )
+        .where(
+            CreditRequest.idempotency_key == idempotency_key,
+            StudentInstitutionMembership.student_profile_id == student_profile_id,
+        )
     )
     existing_req = existing.scalar_one_or_none()
     if existing_req is not None:
@@ -425,7 +469,7 @@ async def review_credit_request(
     db: AsyncSession,
     request_id: uuid.UUID,
     institution_id: uuid.UUID,
-    trainer_profile_id: uuid.UUID,
+    trainer_profile_id: uuid.UUID | None,
     action: str,
     decision_note: str | None,
     reviewer_user_id: uuid.UUID | None = None,
@@ -518,6 +562,12 @@ async def allocate_credits(
     if existing_batch is not None:
         return existing_batch
 
+    # Bug 8 fix: reject when both are provided
+    if student_profile_id is not None and student_group_id is not None:
+        raise ValidationError(
+            "Provide either student_profile_id or student_group_id, not both"
+        )
+
     if student_profile_id is None and student_group_id is None:
         raise ValidationError(
             "Either student_profile_id or student_group_id must be provided"
@@ -573,20 +623,22 @@ async def allocate_credits(
     db.add(batch)
     await db.flush()
 
-    # Process each student
+    # Process each student (Bug 9 fix: use savepoints so a per-row DB error
+    # doesn't corrupt the session state for subsequent rows)
     failures = 0
     for sp_id in target_profiles:
         try:
-            wallet = await _get_wallet_for_student(db, sp_id)
-            await grant_credits(
-                db,
-                wallet.id,
-                credits_per_student,
-                batch_id=batch.id,
-                idempotency_key=f"batch-{batch.id}-student-{sp_id}",
-                created_by_user_id=allocated_by_user_id,
-                originating_institution_id=institution_id,
-            )
+            async with db.begin_nested():
+                wallet = await _get_wallet_for_student(db, sp_id)
+                await grant_credits(
+                    db,
+                    wallet.id,
+                    credits_per_student,
+                    batch_id=batch.id,
+                    idempotency_key=f"batch-{batch.id}-student-{sp_id}",
+                    created_by_user_id=allocated_by_user_id,
+                    originating_institution_id=institution_id,
+                )
         except Exception:
             failures += 1
 
@@ -677,7 +729,9 @@ async def list_transactions(
 ) -> tuple[list[CreditTransaction], int]:
     """Paginated transaction ledger."""
     count_result = await db.execute(
-        select(func.count()).where(CreditTransaction.wallet_id == wallet_id)
+        select(func.count())
+        .select_from(CreditTransaction)
+        .where(CreditTransaction.wallet_id == wallet_id)
     )
     total = count_result.scalar_one()
 

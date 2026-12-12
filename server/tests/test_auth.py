@@ -368,8 +368,9 @@ async def test_full_auth_flow() -> None:
             return r
 
         if current_request == 0:
-            # Register: execute(check email dup) -> execute(get credit policy) -> execute(get roles)
-            db.execute = AsyncMock(side_effect=[no_user_result, no_user_result, _roles_result()])
+            # Register: execute(check email dup) -> execute(wallet existence check) ->
+            #           execute(get credit policy) -> execute(get roles)
+            db.execute = AsyncMock(side_effect=[no_user_result, no_user_result, no_user_result, _roles_result()])
         elif current_request == 1:
             # Login: execute(find user by email) -> execute(get roles)
             db.execute = AsyncMock(side_effect=[user_found_result, _roles_result()])

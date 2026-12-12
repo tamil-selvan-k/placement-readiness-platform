@@ -9,8 +9,7 @@ SCRIPTS_DIR="$REPO_ROOT/scripts"
 
 install_hook() {
   local name="$1"
-  cp "$SCRIPTS_DIR/$name" "$HOOKS_DIR/$name"
-  chmod +x "$HOOKS_DIR/$name"
+  ln -sf "$SCRIPTS_DIR/$name" "$HOOKS_DIR/$name"
   echo "Installed $name"
 }
 

@@ -22,9 +22,9 @@ REPO_ROOT="$(git rev-parse --show-toplevel)"
 
 if [ "$CLIENT_CHANGED" = true ]; then
   echo "==> client: type check"
-  (cd "$REPO_ROOT/client" && node_modules/.bin/tsc --noEmit)
+  (cd "$REPO_ROOT/client" && npx tsc --noEmit)
   echo "==> client: lint"
-  (cd "$REPO_ROOT/client" && node_modules/.bin/eslint src/)
+  (cd "$REPO_ROOT/client" && npx eslint src/)
   echo "==> client: tests"
   (cd "$REPO_ROOT/client" && npm test -- --watchAll=false)
 fi
