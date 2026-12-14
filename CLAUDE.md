@@ -116,7 +116,7 @@ Security headers injected by `SecurityHeadersMiddleware` on every response:
 CORS `allow_headers` is restricted to `["Authorization", "Content-Type", "X-Request-Id"]` — not `*`.
 
 ### Python version notes
-Runtime targets **Python 3.10+**: use `datetime.now(timezone.utc)` not `datetime.now(UTC)` (`datetime.UTC` was added in 3.11). Ruff rule `UP017` is suppressed in `server/pyproject.toml` to prevent auto-rewrite. mypy `python_version` stays `3.11` (needed for `enum.StrEnum` stubs).
+Runtime targets **Python 3.12**. Use `datetime.now(UTC)` (`from datetime import UTC`). `from enum import StrEnum` is native. PEP 695 generic syntax (`def foo[T: BaseModel](...)`) is used in `llm.py`. CI uses `python-version: "3.12"`. Do not reintroduce 3.10/3.11 workarounds.
 
 ### Scoring formula (non-negotiable)
 `Overall = (Technical × 0.98) + (Communication × 0.02)`  
