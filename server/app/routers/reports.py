@@ -1,0 +1,167 @@
+"""Phase 10 — Report and evaluation endpoints."""
+
+import uuid
+from datetime import UTC, datetime
+from typing import Any
+
+from fastapi import APIRouter, Depends
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.dependencies import get_db, require_active_user
+from app.exceptions import ForbiddenError, NotFoundError
+from app.models.enums import ConsentStatus
+from app.models.evaluation import EvaluationDimensionResult, EvaluationResult
+from app.models.identity import AppUser, StudentProfile, TrainerProfile
+from app.models.interview import InterviewAttempt
+from app.models.recommendation import StudentRecommendation
+from app.models.report import InterviewReport, ReportShareConsent
+from app.schemas.evaluation import (
+    ConsentCreateRequest,
+    ConsentResponse,
+    DimensionResultResponse,
+    EvaluationResultResponse,
+    RecommendationResponse,
+    ReportResponse,
+)
+
+router = APIRouter(prefix="/reports", tags=["reports"])
+
+
+async def _get_student_profile(db: AsyncSession, user_id: uuid.UUID) -> StudentProfile:
+    result = await db.execute(
+        select(StudentProfile).where(StudentProfile.user_id == user_id)
+    )
+    sp = result.scalar_one_or_none()
+    if sp is None:
+        raise NotFoundError("StudentProfile", str(user_id))
+    return sp
+
+
+async def _assert_owns_attempt(
+    db: AsyncSession, attempt_id: str, current_user: Any
+) -> InterviewAttempt:
+    attempt = await db.get(InterviewAttempt, attempt_id)
+    if attempt is None:
+        raise NotFoundError("InterviewAttempt", attempt_id)
+    sp = await _get_student_profile(db, current_user.id)
+    if attempt.student_profile_id != str(sp.id):
+        raise ForbiddenError("Not your interview")
+    return attempt
+
+
+@router.get("/{attempt_id}", response_model=ReportResponse)
+async def get_report(
+    attempt_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: AppUser = Depends(require_active_user),
+) -> ReportResponse:
+    await _assert_owns_attempt(db, str(attempt_id), current_user)
+    result = await db.execute(
+        select(InterviewReport).where(
+            InterviewReport.interview_attempt_id == str(attempt_id)
+        )
+    )
+    report = result.scalar_one_or_none()
+    if report is None:
+        raise NotFoundError("InterviewReport", str(attempt_id))
+    return ReportResponse.model_validate(report)
+
+
+@router.get("/{attempt_id}/evaluations", response_model=list[EvaluationResultResponse])
+async def get_evaluations(
+    attempt_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: AppUser = Depends(require_active_user),
+) -> list[EvaluationResultResponse]:
+    await _assert_owns_attempt(db, str(attempt_id), current_user)
+    eval_results = (
+        await db.execute(
+            select(EvaluationResult).where(
+                EvaluationResult.interview_attempt_id == str(attempt_id)
+            )
+        )
+    ).scalars().all()
+
+    responses: list[EvaluationResultResponse] = []
+    for er in eval_results:
+        dims = (
+            await db.execute(
+                select(EvaluationDimensionResult).where(
+                    EvaluationDimensionResult.evaluation_result_id == er.id
+                )
+            )
+        ).scalars().all()
+        er_resp = EvaluationResultResponse.model_validate(er)
+        er_resp.dimensions = [DimensionResultResponse.model_validate(d) for d in dims]
+        responses.append(er_resp)
+
+    return responses
+
+
+@router.get("/{attempt_id}/recommendations", response_model=list[RecommendationResponse])
+async def get_recommendations(
+    attempt_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: AppUser = Depends(require_active_user),
+) -> list[RecommendationResponse]:
+    attempt = await _assert_owns_attempt(db, str(attempt_id), current_user)
+    recs = (
+        await db.execute(
+            select(StudentRecommendation).where(
+                StudentRecommendation.student_profile_id == attempt.student_profile_id
+            )
+        )
+    ).scalars().all()
+    return [RecommendationResponse.model_validate(r) for r in recs]
+
+
+@router.post("/{report_id}/consent", response_model=ConsentResponse, status_code=201)
+async def grant_consent(
+    report_id: uuid.UUID,
+    body: ConsentCreateRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: AppUser = Depends(require_active_user),
+) -> ConsentResponse:
+    report = await db.get(InterviewReport, str(report_id))
+    if report is None:
+        raise NotFoundError("InterviewReport", str(report_id))
+
+    sp = await _get_student_profile(db, current_user.id)
+    attempt = await db.get(InterviewAttempt, report.interview_attempt_id)
+    if attempt is None or attempt.student_profile_id != str(sp.id):
+        raise ForbiddenError("Not your report")
+
+    trainer = await db.get(TrainerProfile, str(body.trainer_profile_id))
+    if trainer is None:
+        raise NotFoundError("TrainerProfile", str(body.trainer_profile_id))
+
+    consent = ReportShareConsent(
+        id=str(uuid.uuid4()),
+        interview_report_id=str(report_id),
+        granted_by_user_id=str(current_user.id),
+        trainer_profile_id=str(body.trainer_profile_id),
+        consent_scope=body.consent_scope,
+        consent_status=ConsentStatus.GRANTED,
+    )
+    db.add(consent)
+    await db.commit()
+    await db.refresh(consent)
+    return ConsentResponse.model_validate(consent)
+
+
+@router.delete("/{report_id}/consent/{consent_id}", status_code=204)
+async def revoke_consent(
+    report_id: uuid.UUID,
+    consent_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: AppUser = Depends(require_active_user),
+) -> None:
+    consent = await db.get(ReportShareConsent, str(consent_id))
+    if consent is None or consent.interview_report_id != str(report_id):
+        raise NotFoundError("ReportShareConsent", str(consent_id))
+    if str(consent.granted_by_user_id) != str(current_user.id):
+        raise ForbiddenError("Not your consent")
+    consent.consent_status = ConsentStatus.REVOKED
+    consent.revoked_at = datetime.now(UTC)
+    await db.commit()

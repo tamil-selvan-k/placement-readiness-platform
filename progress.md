@@ -1,8 +1,8 @@
 # Progress
 
-> **Last updated:** 2026-12-14T18:00:00Z
+> **Last updated:** 2026-12-14T20:00:00Z
 > **Updated by:** claude
-> **Platform version:** 0.9.0 | **SRS:** 1.3 | **Schema:** 1.3 | **Phase:** 9
+> **Platform version:** 0.10.0 | **SRS:** 1.3 | **Schema:** 1.3 | **Phase:** 10
 
 ---
 
@@ -18,12 +18,12 @@
 - Build auth flow
 - Build role-specific dashboards
 
-### server — `0.9.0` — P1-P9 complete
+### server — `0.10.0` — P1-P10 complete
 **Tech:** Python FastAPI + SQLAlchemy 2.0 + Alembic + PyJWT + Redis + httpx
-**Last change:** P9 implemented — LLMService (DeepSeek, exponential-backoff retry, LLMRun+LLMCallAttempt DB tracking), prompt template system (DB + hardcoded fallbacks for all 9 operation types), resume extraction pipeline (PENDING→RUNNING→SUCCEEDED/FAILED), JD analysis background task, real follow-up generation replacing P8 stub (LLM failure falls back gracefully), transcription bridge to transcription-service with speech feedback analysis (heuristic + LLM stages, anti-bias prompt), coding platform adapter (protocol + mock), new GET /interviews/{attempt_id}/transcription endpoint. Verifier found and fixed 3 bugs: filename passed as resume text, missing tenant isolation on transcription endpoint, follow-up question left in PLANNED state causing double-delivery. 250 tests passing.
+**Last change:** P10 implemented — post-interview agentic pipeline (EvaluationAgent + ReportAgent), AgentRunner multi-turn loop (max 12 turns, tool calls logged in agent_tool_call table), complete_with_tools() for OpenAI-compatible + Gemini adapters, evaluation scoring (3 types: TECHNICAL/COMMUNICATION/BEHAVIOURAL), report generation with learning resource recommendations, 5 report endpoints (GET report/evaluations/recommendations, POST/DELETE consent), Alembic migration 0002. 268 tests passing, ruff+mypy clean.
 
 **Pending:**
-- Evaluation & reporting (P10)
+- Trainer dashboard endpoints (P11)
 
 ### transcription-service — `0.3.0` — hardened
 **Tech:** Python FastAPI + faster-whisper (CTranslate2)
@@ -81,3 +81,4 @@ Mon Dec 14 11:54:30 UTC 2026
 Mon Dec 14 11:55:53 UTC 2026
 Mon Dec 14 13:56:06 UTC 2026
 Mon Dec 14 13:56:35 UTC 2026
+| 2026-12-14 | Server P10 implemented: post-interview agentic pipeline — EvaluationAgent (tools: get_responses, get_coding_results, get_transcripts) writes EvaluationResult+EvaluationDimensionResult+EvaluationEvidence rows; ReportAgent (tools: get_evaluation_summary, search_learning_resources) writes InterviewReport+StudentRecommendation rows; AgentRunner multi-turn loop (max 12 turns, DB-tracked agent_tool_call rows); BaseLLMAdapter.complete_with_tools() with OpenAI-compatible + Gemini implementations; Alembic migration 0002 (parent_llm_run_id, agent_type, messages_history on llm_run; agent_tool_call table); pipeline triggered in _complete_interview via asyncio.create_task; 5 report endpoints (GET report/evaluations/recommendations, POST/DELETE consent); 18 new tests. 268 tests passing, ruff+mypy clean. |

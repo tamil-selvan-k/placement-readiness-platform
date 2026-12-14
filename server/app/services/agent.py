@@ -1,0 +1,145 @@
+"""AgentRunner — agentic LLM loop with tool execution and DB tracking (Phase 10)."""
+
+import json
+import logging
+import time
+import uuid
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from typing import Any
+
+import sqlalchemy as sa
+from pydantic import BaseModel
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.ai import AgentToolCall, LLMRun
+from app.models.enums import AsyncStatus
+from app.services.llm import AgentTurn, BaseLLMAdapter, LLMError, _parse_output
+
+logger = logging.getLogger(__name__)
+
+_MAX_AGENT_TURNS = 12
+
+
+@dataclass
+class ToolDefinition:
+    name: str
+    description: str
+    parameters_schema: dict[str, Any]
+    fn: Callable[..., Awaitable[Any]]
+
+    def to_openai_dict(self) -> dict[str, Any]:
+        return {
+            "type": "function",
+            "function": {
+                "name": self.name,
+                "description": self.description,
+                "parameters": self.parameters_schema,
+            },
+        }
+
+
+class AgentRunner:
+    """Multi-turn agentic LLM loop with tool execution and per-turn DB tracking."""
+
+    def __init__(
+        self,
+        db: AsyncSession,
+        adapter: BaseLLMAdapter,
+        tools: list[ToolDefinition],
+        llm_run_id: str,
+        model: str,
+        max_tokens: int,
+        temperature: float,
+    ) -> None:
+        self._db = db
+        self._adapter = adapter
+        self._tools = {t.name: t for t in tools}
+        self._tool_defs = [t.to_openai_dict() for t in tools]
+        self._llm_run_id = llm_run_id
+        self._model = model
+        self._max_tokens = max_tokens
+        self._temperature = temperature
+
+    async def run[T: BaseModel](self, messages: list[dict[str, Any]], output_model: type[T]) -> T:
+        """Run the agent loop until a final answer or max turns exceeded."""
+        messages = list(messages)
+        all_messages = list(messages)
+
+        for turn in range(_MAX_AGENT_TURNS):
+            agent_turn: AgentTurn = await self._adapter.complete_with_tools(
+                messages, self._tool_defs, self._model, self._max_tokens, self._temperature
+            )
+
+            if agent_turn.tool_calls:
+                messages.append(
+                    {
+                        "role": "assistant",
+                        "content": agent_turn.content,
+                        "tool_calls": [
+                            {
+                                "id": tc.id,
+                                "type": "function",
+                                "function": {
+                                    "name": tc.name,
+                                    "arguments": json.dumps(tc.arguments),
+                                },
+                            }
+                            for tc in agent_turn.tool_calls
+                        ],
+                    }
+                )
+                all_messages.append(messages[-1])
+
+                for tc in agent_turn.tool_calls:
+                    tool_row = AgentToolCall(
+                        id=str(uuid.uuid4()),
+                        llm_run_id=self._llm_run_id,
+                        turn_number=turn,
+                        tool_name=tc.name,
+                        input_json=tc.arguments,
+                        status=AsyncStatus.RUNNING,
+                    )
+                    self._db.add(tool_row)
+                    await self._db.flush()
+
+                    start = time.monotonic()
+                    tool_def = self._tools.get(tc.name)
+                    output: Any
+                    if tool_def is None:
+                        output = {"error": f"Unknown tool '{tc.name}'"}
+                        tool_row.status = AsyncStatus.FAILED
+                        tool_row.error_message = output["error"]
+                    else:
+                        try:
+                            output = await tool_def.fn(**tc.arguments)
+                            tool_row.status = AsyncStatus.SUCCEEDED
+                        except Exception as exc:
+                            output = {"error": str(exc)}
+                            tool_row.status = AsyncStatus.FAILED
+                            tool_row.error_message = str(exc)
+                            logger.warning("Tool %s failed: %s", tc.name, exc)
+
+                    tool_row.latency_ms = int((time.monotonic() - start) * 1000)
+                    tool_row.output_json = output
+                    await self._db.flush()
+
+                    messages.append(
+                        {
+                            "role": "tool",
+                            "tool_call_id": tc.id,
+                            "content": json.dumps(output),
+                        }
+                    )
+                    all_messages.append(messages[-1])
+
+            else:
+                await self._db.execute(
+                    sa.update(LLMRun)
+                    .where(LLMRun.id == self._llm_run_id)
+                    .values(messages_history={"messages": all_messages, "turns": turn + 1})
+                )
+                await self._db.flush()
+                return _parse_output(agent_turn.content or "", output_model)
+
+        raise LLMError(f"Agent exceeded maximum turns ({_MAX_AGENT_TURNS})")

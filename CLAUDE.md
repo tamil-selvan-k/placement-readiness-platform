@@ -118,6 +118,41 @@ CORS `allow_headers` is restricted to `["Authorization", "Content-Type", "X-Requ
 ### Python version notes
 Runtime targets **Python 3.12**. Use `datetime.now(UTC)` (`from datetime import UTC`). `from enum import StrEnum` is native. PEP 695 generic syntax (`def foo[T: BaseModel](...)`) is used in `llm.py`. CI uses `python-version: "3.12"`. Do not reintroduce 3.10/3.11 workarounds.
 
+### Post-Interview Agentic Architecture (Phase 10)
+
+Agentic LLM behaviour is **only used post-interview** — never during an active interview session.
+
+**Two agents, sequential:**
+
+```
+attempt COMPLETED
+  → EvaluationAgent   (tools: get_responses, get_coding_results, get_transcripts)
+  → Python formula    ((Tech × 0.98) + (Comm × 0.02)) — never delegated to LLM
+  → ReportAgent       (tools: get_evaluation_summary, search_learning_resources)
+  → InterviewReport READY
+```
+
+**`AgentRunner` (`services/agent.py`)** — shared loop:
+- Multi-turn tool execution (max 12 turns)
+- Each tool call logged in `agent_tool_call` table
+- Full `messages_history` stored on `llm_run` row
+- Uses `BaseLLMAdapter.complete_with_tools()` (OpenAI-compatible + Gemini)
+
+**DB additions for agentic tracking (migrations 0002 + 0003):**
+- `llm_run`: `parent_llm_run_id`, `agent_type varchar(80)`, `messages_history jsonb`
+- New table: `agent_tool_call` — `(llm_run_id, turn_number, tool_name, input_json, output_json, status, latency_ms)`
+- `evaluation_result.evaluation_rubric_id` is **nullable** — allows `INSUFFICIENT_EVIDENCE` rows when no rubric is configured
+
+**Rubric resolution order in `EvaluationAgent`:**
+1. `config_snapshot.rubric_id` from the attempt
+2. Latest published `EvaluationRubric` (DB fallback)
+3. `None` → all evaluation types written as `INSUFFICIENT_EVIDENCE`
+
+**Security invariants:**
+- Scoring formula hardcoded in Python — LLM cannot change weights
+- Tool functions are read-only except `EvaluationResult` writes after agent finishes
+- Every tool call scoped to the specific `attempt_id`
+
 ### Scoring formula (non-negotiable)
 `Overall = (Technical × 0.98) + (Communication × 0.02)`  
 Behavioural is evaluated and reported independently and does not enter this formula.

@@ -25,8 +25,8 @@ class EvaluationResult(Base):
         sa.Enum(EvaluationType, name="evaluation_type", create_constraint=False, native_enum=False),
         nullable=False,
     )
-    evaluation_rubric_id: Mapped[str] = mapped_column(
-        sa.Uuid, ForeignKey("evaluation_rubric.id"), nullable=False
+    evaluation_rubric_id: Mapped[str | None] = mapped_column(
+        sa.Uuid, ForeignKey("evaluation_rubric.id"), nullable=True
     )
     revision_number: Mapped[int] = mapped_column(sa.Integer, nullable=False, server_default="1")
     score: Mapped[float | None] = mapped_column(sa.Numeric(5, 2), nullable=True)

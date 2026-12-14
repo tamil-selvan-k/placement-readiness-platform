@@ -45,6 +45,20 @@ class LLMError(Exception):
     """Raised when an LLM call fails after all retries."""
 
 
+@dataclass
+class ToolCall:
+    id: str
+    name: str
+    arguments: dict[str, Any]
+
+
+@dataclass
+class AgentTurn:
+    content: str | None
+    tool_calls: list[ToolCall] | None
+    usage: dict[str, Any]
+
+
 # ---------------------------------------------------------------------------
 # Provider metadata — per-provider defaults and pricing
 # ---------------------------------------------------------------------------
@@ -125,6 +139,16 @@ class BaseLLMAdapter:
         """
         raise NotImplementedError  # pragma: no cover
 
+    async def complete_with_tools(
+        self,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]],
+        model: str,
+        max_tokens: int,
+        temperature: float,
+    ) -> AgentTurn:
+        raise NotImplementedError  # pragma: no cover
+
 
 # ---------------------------------------------------------------------------
 # OpenAI-compatible adapter  (DeepSeek, Groq, OpenAI all share this format)
@@ -183,6 +207,53 @@ class OpenAICompatibleAdapter(BaseLLMAdapter):
         content: str = data["choices"][0]["message"]["content"]
         usage: dict[str, Any] = data.get("usage", {})
         return content, usage
+
+    async def complete_with_tools(
+        self,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]],
+        model: str,
+        max_tokens: int,
+        temperature: float,
+    ) -> AgentTurn:
+        payload: dict[str, Any] = {
+            "model": model,
+            "messages": messages,
+            "tools": tools,
+            "max_tokens": max_tokens,
+            "temperature": temperature,
+        }
+        headers = {
+            "Authorization": f"Bearer {self._api_key}",
+            "Content-Type": "application/json",
+        }
+        async with httpx.AsyncClient(timeout=120.0) as client:
+            response = await client.post(
+                f"{self._base_url}/chat/completions",
+                json=payload,
+                headers=headers,
+            )
+            response.raise_for_status()
+            data: dict[str, Any] = response.json()
+
+        choice = data["choices"][0]
+        message = choice["message"]
+        usage: dict[str, Any] = data.get("usage", {})
+        finish_reason: str = choice.get("finish_reason", "stop")
+
+        if finish_reason == "tool_calls":
+            raw_calls: list[dict[str, Any]] = message.get("tool_calls", [])
+            tool_calls = [
+                ToolCall(
+                    id=tc["id"],
+                    name=tc["function"]["name"],
+                    arguments=json.loads(tc["function"].get("arguments", "{}")),
+                )
+                for tc in raw_calls
+            ]
+            return AgentTurn(content=None, tool_calls=tool_calls, usage=usage)
+
+        return AgentTurn(content=message.get("content", ""), tool_calls=None, usage=usage)
 
 
 # ---------------------------------------------------------------------------
@@ -244,6 +315,76 @@ class GeminiAdapter(BaseLLMAdapter):
             "completion_tokens": meta.get("candidatesTokenCount", 0),
         }
         return content, usage
+
+    async def complete_with_tools(
+        self,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]],
+        model: str,
+        max_tokens: int,
+        temperature: float,
+    ) -> AgentTurn:
+        function_declarations = [
+            {
+                "name": t["function"]["name"],
+                "description": t["function"].get("description", ""),
+                "parameters": t["function"].get("parameters", {}),
+            }
+            for t in tools
+        ]
+        contents: list[dict[str, Any]] = []
+        for msg in messages:
+            if msg["role"] == "system":
+                continue
+            role = "user" if msg["role"] in ("user", "tool") else "model"
+            text = msg.get("content") or ""
+            if msg["role"] == "tool":
+                text = f"[Tool result for {msg.get('tool_call_id', '')}]: {text}"
+            if text:
+                contents.append({"role": role, "parts": [{"text": text}]})
+
+        system_text = next((m["content"] for m in messages if m["role"] == "system"), "")
+        payload: dict[str, Any] = {
+            "contents": contents,
+            "tools": [{"function_declarations": function_declarations}],
+            "generationConfig": {"maxOutputTokens": max_tokens, "temperature": temperature},
+        }
+        if system_text:
+            payload["system_instruction"] = {"parts": [{"text": system_text}]}
+
+        url = f"{self._base_url}/models/{model}:generateContent"
+        async with httpx.AsyncClient(timeout=120.0) as client:
+            response = await client.post(
+                url,
+                json=payload,
+                params={"key": self._api_key},
+                headers={"Content-Type": "application/json"},
+            )
+            response.raise_for_status()
+            data = response.json()
+
+        candidate = data["candidates"][0]
+        meta = data.get("usageMetadata", {})
+        usage: dict[str, Any] = {
+            "prompt_tokens": meta.get("promptTokenCount", 0),
+            "completion_tokens": meta.get("candidatesTokenCount", 0),
+        }
+
+        parts = candidate["content"]["parts"]
+        func_calls = [p["functionCall"] for p in parts if "functionCall" in p]
+        if func_calls:
+            tool_calls = [
+                ToolCall(
+                    id=f"gemini-{i}",
+                    name=fc["name"],
+                    arguments=fc.get("args", {}),
+                )
+                for i, fc in enumerate(func_calls)
+            ]
+            return AgentTurn(content=None, tool_calls=tool_calls, usage=usage)
+
+        text = "".join(p.get("text", "") for p in parts if "text" in p)
+        return AgentTurn(content=text, tool_calls=None, usage=usage)
 
 
 # ---------------------------------------------------------------------------

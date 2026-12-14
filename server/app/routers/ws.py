@@ -355,6 +355,20 @@ async def _complete_interview(
             idempotency_key=f"ic-{attempt_id}",
         )
 
+    asyncio.create_task(_run_post_interview_pipeline(str(attempt_id)))
+
+
+async def _run_post_interview_pipeline(attempt_id: str) -> None:
+    """Run EvaluationAgent then ReportAgent after interview COMPLETED."""
+    from app.database import async_session_factory
+    from app.services.evaluation import run_evaluation
+    from app.services.report import generate_report
+
+    async with async_session_factory() as db:
+        await run_evaluation(db, attempt_id)
+    async with async_session_factory() as db:
+        await generate_report(db, attempt_id)
+
 
 # ---------------------------------------------------------------------------
 # Timer loop (§8.3)
