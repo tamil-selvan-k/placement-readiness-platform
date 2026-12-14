@@ -33,7 +33,9 @@ from app.models.interview_config import (
     StudentJobTarget,
 )
 from app.models.session import GroupMembership, SessionEnrollment, TrainingSession
+from app.schemas.ai import FollowUpDecision
 from app.services.interview_state import InterviewStateManager
+from app.services.llm import LLMError, LLMService
 
 logger = logging.getLogger(__name__)
 
@@ -773,8 +775,17 @@ async def generate_follow_up(
         # Budget exhausted — advance to next planned question
         return await deliver_next_question(db, state_manager, attempt_id)
 
-    # Within budget — create a follow-up placeholder (LLM call deferred to P9)
-    logger.info("follow-up LLM generation deferred to P9: attempt_id=%s question_id=%s", attempt_id, question_id)
+    # Within budget — call LLM to generate a real follow-up question
+    follow_up_text = await _generate_follow_up_text(
+        db=db,
+        attempt_id=attempt_id,
+        question=question,
+        response_summary=response_summary,
+    )
+
+    if follow_up_text is None:
+        # LLM said no follow-up, or failed — advance to next planned question
+        return await deliver_next_question(db, state_manager, attempt_id)
 
     next_seq_result = await db.execute(
         select(InterviewQuestion)
@@ -785,22 +796,28 @@ async def generate_follow_up(
     last = next_seq_result.scalar_one_or_none()
     next_seq = (last.sequence_number if last else 0) + 1
 
+    now = datetime.now(UTC)
     follow_up = InterviewQuestion(
         interview_attempt_id=attempt_id,
         parent_interview_question_id=question_id,
         source_type=InterviewQuestionSource.AI_GENERATED,
-        question_text_snapshot="[Follow-up — LLM generation deferred to P9]",
+        question_text_snapshot=follow_up_text,
         difficulty_level=str(question.difficulty_level),
         sequence_number=next_seq,
         section_code=question.section_code,
-        question_status=InterviewQuestionStatus.PLANNED,
+        # Mark DELIVERED immediately — the question is returned to the client right now.
+        # Leaving it PLANNED would allow deliver_next_question to re-deliver it before
+        # the candidate answers it, causing duplicate delivery in edge cases.
+        question_status=InterviewQuestionStatus.DELIVERED,
+        delivered_at=now,
         follow_up_index=used_q + 1,
     )
     db.add(follow_up)
     await db.commit()
     await db.refresh(follow_up)
 
-    # Update Redis follow-up counters
+    # Update Redis: follow-up counters AND current position (keeps state consistent
+    # with deliver_next_question which also updates current_section/current_sequence).
     fu_per_q[str(question_id)] = used_q + 1
     fu_per_s[question.section_code] = used_s + 1
     await state_manager.update_state(
@@ -808,10 +825,83 @@ async def generate_follow_up(
         {
             "follow_ups_used_per_question": fu_per_q,
             "follow_ups_used_per_section": fu_per_s,
+            "current_section": follow_up.section_code,
+            "current_sequence": follow_up.sequence_number,
         },
     )
 
     return follow_up
+
+
+async def _generate_follow_up_text(
+    db: AsyncSession,
+    attempt_id: uuid.UUID,
+    question: InterviewQuestion,
+    response_summary: str | None,
+) -> str | None:
+    """Call the LLM to decide whether to follow up and what to ask.
+
+    Returns the follow-up question text if the LLM says to follow up,
+    or None if the LLM says no follow-up is needed or if the LLM call fails.
+
+    LLM failure NEVER fails the interview — returns None so the caller
+    advances to the next planned question.
+    """
+    from app.config import get_settings
+    from app.models.enums import LLMOperationType
+
+    # Collect last 3 prior responses in this section for context
+    prior_responses: list[str] = []
+    try:
+        pr_result = await db.execute(
+            select(CandidateResponse)
+            .join(InterviewQuestion, CandidateResponse.interview_question_id == InterviewQuestion.id)
+            .where(
+                InterviewQuestion.interview_attempt_id == attempt_id,
+                InterviewQuestion.section_code == question.section_code,
+                CandidateResponse.is_final.is_(True),
+            )
+            .order_by(CandidateResponse.submitted_at.desc())
+            .limit(3)
+        )
+        prior_responses = [r.response_text or "" for r in pr_result.scalars().all()]
+    except Exception as exc:
+        logger.warning("Could not fetch prior responses for follow-up context: %s", exc)
+
+    settings = get_settings()
+    llm = LLMService(settings)
+
+    try:
+        decision: FollowUpDecision = await llm.call(
+            db,
+            LLMOperationType.FOLLOW_UP,
+            {
+                "question_text": question.question_text_snapshot,
+                "response_text": response_summary or "",
+                "prior_responses": "; ".join(prior_responses),
+            },
+            FollowUpDecision,
+            interview_attempt_id=attempt_id,
+        )
+
+        if not decision.should_follow_up:
+            logger.info(
+                "LLM decided no follow-up for attempt_id=%s question=%s: %s",
+                attempt_id,
+                question.id,
+                decision.reasoning,
+            )
+            return None
+
+        return decision.follow_up_text or "Can you elaborate further on your previous answer?"
+
+    except (LLMError, Exception) as exc:
+        logger.warning(
+            "LLM follow-up generation failed for attempt_id=%s, advancing: %s",
+            attempt_id,
+            exc,
+        )
+        return None
 
 
 async def list_questions(

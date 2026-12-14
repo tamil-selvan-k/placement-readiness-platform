@@ -1,8 +1,8 @@
 # Progress
 
-> **Last updated:** 2026-12-14T15:30:00Z
+> **Last updated:** 2026-12-14T17:00:00Z
 > **Updated by:** claude
-> **Platform version:** 0.8.0 | **SRS:** 1.3 | **Schema:** 1.3 | **Phase:** 8
+> **Platform version:** 0.9.0 | **SRS:** 1.3 | **Schema:** 1.3 | **Phase:** 9
 
 ---
 
@@ -18,12 +18,11 @@
 - Build auth flow
 - Build role-specific dashboards
 
-### server — `0.8.0` — P1-P8 complete
-**Tech:** Python FastAPI + SQLAlchemy 2.0 + Alembic + PyJWT + Redis
-**Last change:** P8 implemented — WebSocket interview session (`WS /interviews/{attempt_id}/ws`), single-active-connection enforcement via module dict + Redis lock, state machine PAUSED→EXPIRED grace period, timer loop, section transitions, follow-up budget enforcement, proctoring events. Security hardening: HTTP-only cookies for JWT (access_token + refresh_token), cookie-first auth in dependencies, SecurityHeadersMiddleware (nosniff, DENY, CSP, COOP, CORP), CORS tightened to named headers. Python 3.10 compat (timezone.utc). 225 tests passing.
+### server — `0.9.0` — P1-P9 complete
+**Tech:** Python FastAPI + SQLAlchemy 2.0 + Alembic + PyJWT + Redis + httpx
+**Last change:** P9 implemented — LLMService (DeepSeek, exponential-backoff retry, LLMRun+LLMCallAttempt DB tracking), prompt template system (DB + hardcoded fallbacks for all 9 operation types), resume extraction pipeline (PENDING→RUNNING→SUCCEEDED/FAILED), JD analysis background task, real follow-up generation replacing P8 stub (LLM failure falls back gracefully), transcription bridge to transcription-service with speech feedback analysis (heuristic + LLM stages, anti-bias prompt), coding platform adapter (protocol + mock), new GET /interviews/{attempt_id}/transcription endpoint. Verifier found and fixed 3 bugs: filename passed as resume text, missing tenant isolation on transcription endpoint, follow-up question left in PLANNED state causing double-delivery. 250 tests passing.
 
 **Pending:**
-- AI & external service integration (P9)
 - Evaluation & reporting (P10)
 
 ### transcription-service — `0.3.0` — hardened

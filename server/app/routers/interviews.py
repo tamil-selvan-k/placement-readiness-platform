@@ -396,3 +396,50 @@ async def list_events(
 ) -> list[EventResponse]:
     events = await svc.list_events(db, attempt_id, offset=offset, limit=limit)
     return [EventResponse.model_validate(e) for e in events]
+
+
+# ---------------------------------------------------------------------------
+# 9.8  Transcription endpoint
+# ---------------------------------------------------------------------------
+
+
+@router.get(
+    "/interviews/{attempt_id}/transcription",
+    response_model=list[Any],
+    tags=["interviews"],
+)
+async def get_transcription(
+    attempt_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: Any = Depends(require_active_user),
+) -> list[Any]:
+    """Return transcription jobs and speech metrics for all responses in an attempt."""
+    from app.models.ai import TranscriptionJob
+    from app.models.interview import CandidateResponse, InterviewAttempt, InterviewQuestion
+    from app.schemas.ai import TranscriptionJobResponse
+
+    # Tenant isolation: verify the attempt belongs to the requesting user's student profile.
+    sp = await _get_student_profile(db, current_user.id)
+    ownership_check = await db.execute(
+        select(InterviewAttempt).where(
+            InterviewAttempt.id == attempt_id,
+            InterviewAttempt.student_profile_id == sp.id,
+        )
+    )
+    if ownership_check.scalar_one_or_none() is None:
+        raise NotFoundError("InterviewAttempt", str(attempt_id))
+
+    result = await db.execute(
+        select(TranscriptionJob)
+        .join(
+            CandidateResponse,
+            TranscriptionJob.candidate_response_id == CandidateResponse.id,
+        )
+        .join(
+            InterviewQuestion,
+            CandidateResponse.interview_question_id == InterviewQuestion.id,
+        )
+        .where(InterviewQuestion.interview_attempt_id == attempt_id)
+    )
+    jobs = list(result.scalars().all())
+    return [TranscriptionJobResponse.model_validate(j) for j in jobs]

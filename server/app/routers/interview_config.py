@@ -569,7 +569,7 @@ async def create_job_description(
         raw_text=data.raw_text,
         file_asset_id=data.file_asset_id,
     )
-    background_tasks.add_task(svc.stub_jd_analysis_task, jd.id)
+    background_tasks.add_task(svc.analyze_job_description, db, jd.id)
     return JobDescriptionResponse.model_validate(jd)
 
 

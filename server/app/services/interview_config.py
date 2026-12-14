@@ -16,6 +16,7 @@ from app.models.enums import (
     ConfigurationScope,
     ConfigurationStatus,
     JobTargetStatus,
+    LLMOperationType,
     QuestionClassificationType,
     QuestionStatus,
     RubricStatus,
@@ -771,11 +772,47 @@ async def resolve_configuration(
 # ---------------------------------------------------------------------------
 
 
-def stub_jd_analysis_task(job_description_id: uuid.UUID) -> None:
-    """Stub: JD analysis deferred to P9."""
-    logger.info(
-        "JD analysis deferred to P9: job_description_id=%s", job_description_id
-    )
+async def analyze_job_description(db: AsyncSession, jd_id: uuid.UUID) -> None:
+    """Analyse a job description using LLM and update the row.
+
+    Status machine: QUEUED → RUNNING → SUCCEEDED / FAILED.
+    Safe to call as a FastAPI BackgroundTask — never raises.
+    """
+    jd = await get_job_description(db, jd_id)
+
+    jd.analysis_status = AsyncStatus.RUNNING
+    jd.analysis_started_at = datetime.now(UTC)
+    jd.analysis_version = (jd.analysis_version or 0) + 1
+    await db.commit()
+
+    from app.config import get_settings
+    from app.schemas.ai import JDAnalysisResult
+    from app.services.llm import LLMError, LLMService
+
+    settings = get_settings()
+    llm = LLMService(settings)
+
+    try:
+        result: JDAnalysisResult = await llm.call(
+            db,
+            LLMOperationType.JOB_DESCRIPTION_ANALYSIS,
+            {"jd_text": jd.raw_text},
+            JDAnalysisResult,
+            job_description_id=jd_id,
+        )
+        jd.analysis_status = AsyncStatus.SUCCEEDED
+        jd.analysis_result = result.model_dump()
+        jd.analysis_completed_at = datetime.now(UTC)
+        jd.analysis_model_version = settings.LLM_MODEL
+        jd.analysis_error_message = None
+        logger.info("JD analysis succeeded for job_description_id=%s", jd_id)
+
+    except (LLMError, Exception) as exc:
+        logger.error("JD analysis failed for job_description_id=%s: %s", jd_id, exc)
+        jd.analysis_status = AsyncStatus.FAILED
+        jd.analysis_error_message = str(exc)
+
+    await db.commit()
 
 
 async def create_job_description(

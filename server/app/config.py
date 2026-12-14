@@ -30,6 +30,20 @@ class Settings(BaseSettings):
     # Cookies — set SECURE_COOKIES=true in production (requires HTTPS)
     SECURE_COOKIES: bool = False
 
+    # LLM (DeepSeek primary)
+    LLM_API_KEY: str = ""
+    LLM_API_BASE_URL: str = "https://api.deepseek.com/v1"
+    LLM_MODEL: str = "deepseek-chat"
+    LLM_MAX_TOKENS: int = 2048
+    LLM_TEMPERATURE: float = 0.7
+
+    # Transcription service
+    TRANSCRIPTION_SERVICE_URL: str = "http://localhost:8001"
+
+    # Coding platform
+    CODING_PLATFORM_PROVIDER: str = "mock"
+    CODING_PLATFORM_API_KEY: str = ""
+
 
 def get_settings() -> Settings:
     """Return application settings (cached at module level)."""

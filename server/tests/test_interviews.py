@@ -866,6 +866,9 @@ class TestFollowUpBudget:
         mock_redis: AsyncMock,
     ) -> None:
         import json
+        from unittest.mock import patch
+
+        from app.schemas.ai import FollowUpDecision
 
         attempt = _make_attempt(status=AttemptStatus.IN_PROGRESS)
         question = _make_question(status=InterviewQuestionStatus.ANSWERED, sequence=1)
@@ -882,17 +885,28 @@ class TestFollowUpBudget:
         last_q = _make_question(sequence=1)
 
         mock_db.execute.side_effect = [
-            _found(attempt),     # get_attempt
-            _found(question),    # find question by id
-            _found(last_q),      # max sequence query
+            _found(attempt),          # get_attempt
+            _found(question),         # find question by id
+            _scalars_all([]),         # prior responses in section (P9 LLM context)
+            _found(last_q),           # max sequence query
         ]
 
-        result = await svc.generate_follow_up(
-            mock_db, state_manager, uuid.UUID(attempt.id), uuid.UUID(question.id), None
-        )
+        with patch("app.services.interviews.LLMService") as mock_llm_class:
+            mock_llm = AsyncMock()
+            mock_llm_class.return_value = mock_llm
+            mock_llm.call.return_value = FollowUpDecision(
+                should_follow_up=True,
+                follow_up_text="Can you elaborate on your answer?",
+                reasoning="Response was brief.",
+            )
+
+            result = await svc.generate_follow_up(
+                mock_db, state_manager, uuid.UUID(attempt.id), uuid.UUID(question.id), None
+            )
 
         assert result.source_type == InterviewQuestionSource.AI_GENERATED
         assert result.follow_up_index == 1
+        assert result.question_text_snapshot == "Can you elaborate on your answer?"
         mock_db.add.assert_called_once()
 
     @pytest.mark.asyncio
