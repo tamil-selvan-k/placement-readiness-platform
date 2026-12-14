@@ -103,10 +103,11 @@ def test_enum_count() -> None:
 
     from app.models import enums
 
+    _base_names = {"StrEnum", "Enum", "IntEnum", "Flag", "IntFlag"}
     enum_classes = [
         name
         for name, obj in inspect.getmembers(enums)
-        if inspect.isclass(obj) and issubclass(obj, enum.Enum) and obj is not enum.Enum
+        if inspect.isclass(obj) and issubclass(obj, enum.Enum) and name not in _base_names
     ]
     assert len(enum_classes) == 65, f"Expected 65 enums, got {len(enum_classes)}"
 

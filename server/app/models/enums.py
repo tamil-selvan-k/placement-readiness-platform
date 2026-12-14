@@ -1,79 +1,86 @@
 """All enum types from the DBML schema (65 enums)."""
 
 import enum
+import sys
+
+if sys.version_info >= (3, 11):
+    from enum import StrEnum
+else:
+    class StrEnum(str, enum.Enum):  # type: ignore[no-redef]
+        pass
 
 
-class UserRoleCode(enum.StrEnum):
+class UserRoleCode(StrEnum):
     SUPER_ADMIN = "SUPER_ADMIN"
     ADMIN = "ADMIN"
     STUDENT = "STUDENT"
 
 
-class AccountStatus(enum.StrEnum):
+class AccountStatus(StrEnum):
     PENDING = "PENDING"
     ACTIVE = "ACTIVE"
     SUSPENDED = "SUSPENDED"
     DISABLED = "DISABLED"
 
 
-class ProfileStatus(enum.StrEnum):
+class ProfileStatus(StrEnum):
     ACTIVE = "ACTIVE"
     INACTIVE = "INACTIVE"
     SUSPENDED = "SUSPENDED"
 
 
-class InstitutionStatus(enum.StrEnum):
+class InstitutionStatus(StrEnum):
     ACTIVE = "ACTIVE"
     INACTIVE = "INACTIVE"
     SUSPENDED = "SUSPENDED"
 
 
-class MembershipStatus(enum.StrEnum):
+class MembershipStatus(StrEnum):
     PENDING = "PENDING"
     ACTIVE = "ACTIVE"
     ENDED = "ENDED"
     REVOKED = "REVOKED"
 
 
-class KeyStatus(enum.StrEnum):
+class KeyStatus(StrEnum):
     ACTIVE = "ACTIVE"
     REVOKED = "REVOKED"
     EXPIRED = "EXPIRED"
     EXHAUSTED = "EXHAUSTED"
 
 
-class RedemptionContext(enum.StrEnum):
+class RedemptionContext(StrEnum):
     INITIAL_REGISTRATION = "INITIAL_REGISTRATION"
     EXISTING_ACCOUNT = "EXISTING_ACCOUNT"
 
 
-class AccessStatus(enum.StrEnum):
+class AccessStatus(StrEnum):
     SCHEDULED = "SCHEDULED"
     ACTIVE = "ACTIVE"
     EXPIRED = "EXPIRED"
     REVOKED = "REVOKED"
 
 
-class EntitlementType(enum.StrEnum):
+class EntitlementType(StrEnum):
     PLATFORM_ACCESS = "PLATFORM_ACCESS"
     INTERVIEW_ACCESS = "INTERVIEW_ACCESS"
     REPORT_ACCESS = "REPORT_ACCESS"
 
 
-class ScheduleType(enum.StrEnum):
+class ScheduleType(StrEnum):
     CLASS = "CLASS"
     PRACTICE = "PRACTICE"
     ASSESSMENT = "ASSESSMENT"
 
 
-class ScheduleStatus(enum.StrEnum):
+class ScheduleStatus(StrEnum):
     SCHEDULED = "SCHEDULED"
     IN_PROGRESS = "IN_PROGRESS"
     COMPLETED = "COMPLETED"
     CANCELLED = "CANCELLED"
 
 
-class AttendanceStatus(enum.StrEnum):
+class AttendanceStatus(StrEnum):
     EXPECTED = "EXPECTED"
     PRESENT = "PRESENT"
     LATE = "LATE"
@@ -81,24 +88,24 @@ class AttendanceStatus(enum.StrEnum):
     EXCUSED = "EXCUSED"
 
 
-class JobTargetStatus(enum.StrEnum):
+class JobTargetStatus(StrEnum):
     ACTIVE = "ACTIVE"
     ARCHIVED = "ARCHIVED"
 
 
-class ConfigurationScope(enum.StrEnum):
+class ConfigurationScope(StrEnum):
     GLOBAL = "GLOBAL"
     INSTITUTION = "INSTITUTION"
     SESSION = "SESSION"
 
 
-class ConfigurationStatus(enum.StrEnum):
+class ConfigurationStatus(StrEnum):
     DRAFT = "DRAFT"
     ACTIVE = "ACTIVE"
     ARCHIVED = "ARCHIVED"
 
 
-class DifficultyLevel(enum.StrEnum):
+class DifficultyLevel(StrEnum):
     BEGINNER = "BEGINNER"
     EASY = "EASY"
     MEDIUM = "MEDIUM"
@@ -106,13 +113,13 @@ class DifficultyLevel(enum.StrEnum):
     EXPERT = "EXPERT"
 
 
-class QuestionStatus(enum.StrEnum):
+class QuestionStatus(StrEnum):
     DRAFT = "DRAFT"
     PUBLISHED = "PUBLISHED"
     RETIRED = "RETIRED"
 
 
-class QuestionType(enum.StrEnum):
+class QuestionType(StrEnum):
     FUNDAMENTAL = "FUNDAMENTAL"
     SCENARIO = "SCENARIO"
     DEBUGGING = "DEBUGGING"
@@ -125,13 +132,13 @@ class QuestionType(enum.StrEnum):
     EXPERIENCE = "EXPERIENCE"
 
 
-class BankStatus(enum.StrEnum):
+class BankStatus(StrEnum):
     DRAFT = "DRAFT"
     PUBLISHED = "PUBLISHED"
     ARCHIVED = "ARCHIVED"
 
 
-class CreditBatchSource(enum.StrEnum):
+class CreditBatchSource(StrEnum):
     INITIAL_ALLOWANCE = "INITIAL_ALLOWANCE"
     TRAINER_GRANT = "TRAINER_GRANT"
     SUPER_ADMIN_GRANT = "SUPER_ADMIN_GRANT"
@@ -139,7 +146,7 @@ class CreditBatchSource(enum.StrEnum):
     TRANSFER_ADJUSTMENT = "TRANSFER_ADJUSTMENT"
 
 
-class CreditBatchStatus(enum.StrEnum):
+class CreditBatchStatus(StrEnum):
     PENDING = "PENDING"
     PROCESSING = "PROCESSING"
     COMPLETED = "COMPLETED"
@@ -147,7 +154,7 @@ class CreditBatchStatus(enum.StrEnum):
     FAILED = "FAILED"
 
 
-class CreditTransactionType(enum.StrEnum):
+class CreditTransactionType(StrEnum):
     INITIAL_GRANT = "INITIAL_GRANT"
     GRANT = "GRANT"
     INTERVIEW_DEBIT = "INTERVIEW_DEBIT"
@@ -157,14 +164,14 @@ class CreditTransactionType(enum.StrEnum):
     REVERSAL = "REVERSAL"
 
 
-class CreditRequestStatus(enum.StrEnum):
+class CreditRequestStatus(StrEnum):
     PENDING = "PENDING"
     APPROVED = "APPROVED"
     REJECTED = "REJECTED"
     CANCELLED = "CANCELLED"
 
 
-class AssignmentStatus(enum.StrEnum):
+class AssignmentStatus(StrEnum):
     ASSIGNED = "ASSIGNED"
     SCHEDULED = "SCHEDULED"
     IN_PROGRESS = "IN_PROGRESS"
@@ -173,12 +180,12 @@ class AssignmentStatus(enum.StrEnum):
     EXPIRED = "EXPIRED"
 
 
-class FundingSource(enum.StrEnum):
+class FundingSource(StrEnum):
     SELF_SERVICE = "SELF_SERVICE"
     INSTITUTION = "INSTITUTION"
 
 
-class AttemptStatus(enum.StrEnum):
+class AttemptStatus(StrEnum):
     CREATED = "CREATED"
     READY = "READY"
     IN_PROGRESS = "IN_PROGRESS"
@@ -189,7 +196,7 @@ class AttemptStatus(enum.StrEnum):
     EXPIRED = "EXPIRED"
 
 
-class FailureCategory(enum.StrEnum):
+class FailureCategory(StrEnum):
     PLATFORM_INTERNAL = "PLATFORM_INTERNAL"
     LLM_PROVIDER = "LLM_PROVIDER"
     TRANSCRIPTION_PROVIDER = "TRANSCRIPTION_PROVIDER"
@@ -199,13 +206,13 @@ class FailureCategory(enum.StrEnum):
     UNKNOWN = "UNKNOWN"
 
 
-class InterviewQuestionSource(enum.StrEnum):
+class InterviewQuestionSource(StrEnum):
     QUESTION_BANK = "QUESTION_BANK"
     AI_GENERATED = "AI_GENERATED"
     SYSTEM_GENERATED = "SYSTEM_GENERATED"
 
 
-class InterviewQuestionStatus(enum.StrEnum):
+class InterviewQuestionStatus(StrEnum):
     PLANNED = "PLANNED"
     DELIVERED = "DELIVERED"
     ANSWERED = "ANSWERED"
@@ -213,25 +220,25 @@ class InterviewQuestionStatus(enum.StrEnum):
     CANCELLED = "CANCELLED"
 
 
-class ResponseInputMode(enum.StrEnum):
+class ResponseInputMode(StrEnum):
     TEXT = "TEXT"
     VOICE = "VOICE"
 
 
-class InterviewEventCategory(enum.StrEnum):
+class InterviewEventCategory(StrEnum):
     WORKFLOW = "WORKFLOW"
     INTEGRITY = "INTEGRITY"
     CONVERSATION = "CONVERSATION"
     SYSTEM = "SYSTEM"
 
 
-class PromptStatus(enum.StrEnum):
+class PromptStatus(StrEnum):
     DRAFT = "DRAFT"
     ACTIVE = "ACTIVE"
     ARCHIVED = "ARCHIVED"
 
 
-class LLMOperationType(enum.StrEnum):
+class LLMOperationType(StrEnum):
     RESUME_EXTRACTION = "RESUME_EXTRACTION"
     JOB_DESCRIPTION_ANALYSIS = "JOB_DESCRIPTION_ANALYSIS"
     INTERVIEW_PLAN = "INTERVIEW_PLAN"
@@ -242,7 +249,7 @@ class LLMOperationType(enum.StrEnum):
     REPORT_GENERATION = "REPORT_GENERATION"
 
 
-class AsyncStatus(enum.StrEnum):
+class AsyncStatus(StrEnum):
     QUEUED = "QUEUED"
     RUNNING = "RUNNING"
     SUCCEEDED = "SUCCEEDED"
@@ -250,33 +257,33 @@ class AsyncStatus(enum.StrEnum):
     CANCELLED = "CANCELLED"
 
 
-class LLMProvider(enum.StrEnum):
+class LLMProvider(StrEnum):
     DEEPSEEK = "DEEPSEEK"
     OPENAI = "OPENAI"
     ANTHROPIC = "ANTHROPIC"
     OTHER = "OTHER"
 
 
-class TranscriptionProvider(enum.StrEnum):
+class TranscriptionProvider(StrEnum):
     WHISPER = "WHISPER"
     OTHER = "OTHER"
 
 
-class TranscriptionStatus(enum.StrEnum):
+class TranscriptionStatus(StrEnum):
     QUEUED = "QUEUED"
     RUNNING = "RUNNING"
     SUCCEEDED = "SUCCEEDED"
     FAILED = "FAILED"
 
 
-class ResumeExtractionStatus(enum.StrEnum):
+class ResumeExtractionStatus(StrEnum):
     QUEUED = "QUEUED"
     RUNNING = "RUNNING"
     SUCCEEDED = "SUCCEEDED"
     FAILED = "FAILED"
 
 
-class CodingSubmissionStatus(enum.StrEnum):
+class CodingSubmissionStatus(StrEnum):
     CREATED = "CREATED"
     SUBMITTED = "SUBMITTED"
     RUNNING = "RUNNING"
@@ -285,7 +292,7 @@ class CodingSubmissionStatus(enum.StrEnum):
     CANCELLED = "CANCELLED"
 
 
-class CodingExecutionStatus(enum.StrEnum):
+class CodingExecutionStatus(StrEnum):
     QUEUED = "QUEUED"
     RUNNING = "RUNNING"
     ACCEPTED = "ACCEPTED"
@@ -297,26 +304,26 @@ class CodingExecutionStatus(enum.StrEnum):
     SYSTEM_ERROR = "SYSTEM_ERROR"
 
 
-class CodingEventStatus(enum.StrEnum):
+class CodingEventStatus(StrEnum):
     RECEIVED = "RECEIVED"
     PROCESSED = "PROCESSED"
     FAILED = "FAILED"
     IGNORED = "IGNORED"
 
 
-class RubricStatus(enum.StrEnum):
+class RubricStatus(StrEnum):
     DRAFT = "DRAFT"
     PUBLISHED = "PUBLISHED"
     ARCHIVED = "ARCHIVED"
 
 
-class EvaluationType(enum.StrEnum):
+class EvaluationType(StrEnum):
     TECHNICAL = "TECHNICAL"
     COMMUNICATION = "COMMUNICATION"
     BEHAVIOURAL = "BEHAVIOURAL"
 
 
-class EvaluationStatus(enum.StrEnum):
+class EvaluationStatus(StrEnum):
     QUEUED = "QUEUED"
     IN_PROGRESS = "IN_PROGRESS"
     COMPLETED = "COMPLETED"
@@ -324,7 +331,7 @@ class EvaluationStatus(enum.StrEnum):
     FAILED = "FAILED"
 
 
-class EvidenceType(enum.StrEnum):
+class EvidenceType(StrEnum):
     CANDIDATE_RESPONSE = "CANDIDATE_RESPONSE"
     TRANSCRIPT_SEGMENT = "TRANSCRIPT_SEGMENT"
     CODING_EXECUTION = "CODING_EXECUTION"
@@ -332,7 +339,7 @@ class EvidenceType(enum.StrEnum):
     FILE_ARTIFACT = "FILE_ARTIFACT"
 
 
-class RecommendationStatus(enum.StrEnum):
+class RecommendationStatus(StrEnum):
     ACTIVE = "ACTIVE"
     ACCEPTED = "ACCEPTED"
     DISMISSED = "DISMISSED"
@@ -340,7 +347,7 @@ class RecommendationStatus(enum.StrEnum):
     EXPIRED = "EXPIRED"
 
 
-class ResourceType(enum.StrEnum):
+class ResourceType(StrEnum):
     ARTICLE = "ARTICLE"
     VIDEO = "VIDEO"
     COURSE = "COURSE"
@@ -349,7 +356,7 @@ class ResourceType(enum.StrEnum):
     OTHER = "OTHER"
 
 
-class ReportStatus(enum.StrEnum):
+class ReportStatus(StrEnum):
     PENDING = "PENDING"
     GENERATING = "GENERATING"
     READY = "READY"
@@ -357,24 +364,24 @@ class ReportStatus(enum.StrEnum):
     ARCHIVED = "ARCHIVED"
 
 
-class ReportSnapshotStatus(enum.StrEnum):
+class ReportSnapshotStatus(StrEnum):
     DRAFT = "DRAFT"
     FINAL = "FINAL"
     SUPERSEDED = "SUPERSEDED"
 
 
-class ExportFormat(enum.StrEnum):
+class ExportFormat(StrEnum):
     XLSX = "XLSX"
     PDF = "PDF"
 
 
-class ExportScope(enum.StrEnum):
+class ExportScope(StrEnum):
     INDIVIDUAL = "INDIVIDUAL"
     GROUP = "GROUP"
     INSTITUTION = "INSTITUTION"
 
 
-class ExportStatus(enum.StrEnum):
+class ExportStatus(StrEnum):
     QUEUED = "QUEUED"
     GENERATING = "GENERATING"
     COMPLETED = "COMPLETED"
@@ -382,13 +389,13 @@ class ExportStatus(enum.StrEnum):
     EXPIRED = "EXPIRED"
 
 
-class ConsentStatus(enum.StrEnum):
+class ConsentStatus(StrEnum):
     GRANTED = "GRANTED"
     REVOKED = "REVOKED"
     EXPIRED = "EXPIRED"
 
 
-class ImportStatus(enum.StrEnum):
+class ImportStatus(StrEnum):
     UPLOADED = "UPLOADED"
     VALIDATING = "VALIDATING"
     PROCESSING = "PROCESSING"
@@ -397,27 +404,27 @@ class ImportStatus(enum.StrEnum):
     FAILED = "FAILED"
 
 
-class TransferStatus(enum.StrEnum):
+class TransferStatus(StrEnum):
     PENDING = "PENDING"
     APPROVED = "APPROVED"
     REJECTED = "REJECTED"
     CANCELLED = "CANCELLED"
 
 
-class FileScanStatus(enum.StrEnum):
+class FileScanStatus(StrEnum):
     PENDING = "PENDING"
     CLEAN = "CLEAN"
     QUARANTINED = "QUARANTINED"
     FAILED = "FAILED"
 
 
-class QuestionRelevance(enum.StrEnum):
+class QuestionRelevance(StrEnum):
     PRIMARY = "PRIMARY"
     SECONDARY = "SECONDARY"
     CONTEXTUAL = "CONTEXTUAL"
 
 
-class SessionStatus(enum.StrEnum):
+class SessionStatus(StrEnum):
     DRAFT = "DRAFT"
     ACTIVE = "ACTIVE"
     COMPLETED = "COMPLETED"
@@ -425,35 +432,35 @@ class SessionStatus(enum.StrEnum):
     CANCELLED = "CANCELLED"
 
 
-class GroupStatus(enum.StrEnum):
+class GroupStatus(StrEnum):
     ACTIVE = "ACTIVE"
     INACTIVE = "INACTIVE"
     ARCHIVED = "ARCHIVED"
 
 
-class MembershipSource(enum.StrEnum):
+class MembershipSource(StrEnum):
     REGISTRATION = "REGISTRATION"
     APPROVED_TRANSFER = "APPROVED_TRANSFER"
     SUPER_ADMIN_ADJUSTMENT = "SUPER_ADMIN_ADJUSTMENT"
 
 
-class QuestionBankScope(enum.StrEnum):
+class QuestionBankScope(StrEnum):
     GLOBAL = "GLOBAL"
     INSTITUTION = "INSTITUTION"
 
 
-class ConsentScope(enum.StrEnum):
+class ConsentScope(StrEnum):
     VIEW = "VIEW"
     VIEW_AND_EXPORT = "VIEW_AND_EXPORT"
 
 
-class TrainerScopeType(enum.StrEnum):
+class TrainerScopeType(StrEnum):
     INSTITUTION = "INSTITUTION"
     SESSION = "SESSION"
     GROUP = "GROUP"
 
 
-class TrainerScopeRole(enum.StrEnum):
+class TrainerScopeRole(StrEnum):
     INSTITUTION_MEMBER = "INSTITUTION_MEMBER"
     VIEW = "VIEW"
     MANAGE = "MANAGE"
@@ -463,6 +470,6 @@ class TrainerScopeRole(enum.StrEnum):
     OBSERVER = "OBSERVER"
 
 
-class QuestionClassificationType(enum.StrEnum):
+class QuestionClassificationType(StrEnum):
     COMPETENCY = "COMPETENCY"
     TECHNOLOGY = "TECHNOLOGY"
