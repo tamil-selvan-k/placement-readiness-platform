@@ -39,6 +39,7 @@ def create_app() -> FastAPI:
     from app.routers.credits import router as credits_router
     from app.routers.files import router as files_router
     from app.routers.institutions import router as institutions_router
+    from app.routers.interview_config import router as interview_config_router
     from app.routers.keys import router as keys_router
     from app.routers.sessions import entitlements_router
     from app.routers.sessions import router as sessions_router
@@ -52,6 +53,7 @@ def create_app() -> FastAPI:
     application.include_router(keys_router)
     application.include_router(entitlements_router)
     application.include_router(credits_router)
+    application.include_router(interview_config_router)
 
     return application
 

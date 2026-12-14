@@ -1,8 +1,8 @@
 # Progress
 
-> **Last updated:** 2026-12-12T12:00:00Z
+> **Last updated:** 2026-12-14T00:00:00Z
 > **Updated by:** claude
-> **Platform version:** 0.5.0 | **SRS:** 1.3 | **Schema:** 1.3 | **Phase:** 5
+> **Platform version:** 0.6.0 | **SRS:** 1.3 | **Schema:** 1.3 | **Phase:** 6
 
 ---
 
@@ -18,12 +18,11 @@
 - Build auth flow
 - Build role-specific dashboards
 
-### server — `0.5.0` — P1-P5 complete
+### server — `0.6.0` — P1-P6 complete
 **Tech:** Python FastAPI + SQLAlchemy 2.0 + Alembic + PyJWT
-**Last change:** P5 implemented — credit wallet initialization on registration, CreditService (idempotent debit with optimistic locking, refund on confirmed failure, grant credits), credit request workflow (submit/list/approve/reject), batch allocation (individual or group, partial failure tracking), credit policy CRUD (Super Admin), read endpoints (wallet balance, paginated transactions, usage stats). 89 tests passing.
+**Last change:** P6 implemented — job roles & technologies (Super Admin CRUD), competency frameworks + competency parent hierarchy + competency_technology mappings, question management (create/list/versioning/classification, embedding stub → P9), question banks (CRUD + item management + DRAFT→PUBLISHED→ARCHIVED workflow), evaluation rubrics (dimensions JSONB validation + publish/archive workflow), interview configurations (hierarchical GLOBAL→INSTITUTION→SESSION resolution), job descriptions (create/get + JD analysis stub → P9), student job targets (create/list-me). 134 tests passing.
 
 **Pending:**
-- P6: Interview configuration & question banks
 - Interview orchestration (P7–P9)
 - Evaluation & reporting (P10)
 
@@ -77,3 +76,4 @@
 | 2026-12-12 | Code review (P1–P5): fixed 14 findings — services/credit.py: wallet idempotency guard, wallet ownership check in debit, idempotency SELECTs scoped to wallet_id, synchronize_session on all optimistic-lock UPDATEs, refund idempotency key, tenant-scoped credit request idempotency, allocate_credits mutual-exclusion guard, savepoints in batch loop, explicit select_from on count query; routers/credits.py: missing db.commit() in submit_credit_request, Super Admin institution_id param for review_request, random UUID → None for reviewed_by_trainer_id; scripts: ln -sf instead of cp in install-hooks.sh, npx instead of node_modules/.bin in pre-commit |
 | 2026-12-12 | Added tests/test_sessions.py — 29 tests covering P3 (institutions, transfer guard) and P4.9 (key redemption paths, 3-group limit, schedule/attendance, deactivation guards). Total: 58 tests passing, ruff+mypy clean |
 | 2026-12-12 | Server P5 implemented: credit wallet init on registration (5.1), CreditService with idempotent debit/optimistic locking/refund/grant (5.2), credit request workflow (5.3), batch allocation with partial failure tracking (5.4), credit policy CRUD (5.5), wallet/transactions/usage read endpoints (5.6), 31 new credit tests (5.7). Updated auth tests for wallet hook. Total: 89 tests passing, ruff+mypy clean |
+| 2026-12-14 | Server P6 implemented: job roles & technologies CRUD (Super Admin-only POST) (6.1); competency frameworks + competency hierarchy (parent_competency_id) + competency_technology mappings (6.2); question management with versioning (question_key+version_number), classification (COMPETENCY/TECHNOLOGY), embedding generation stub logs "deferred to P9" via BackgroundTasks (6.3); question banks with item management (sort_order, mandatory, selection_weight), DRAFT→PUBLISHED→ARCHIVED workflow (6.4); evaluation rubrics with JSONB dimension validation (dimension_code, name, max_score, weight, evaluation_criteria required), publish/archive workflow, job-role and institution scoped (6.5); interview configurations with hierarchical resolution GLOBAL→INSTITUTION→SESSION (6.6); job descriptions with JD analysis stub → P9 (6.7); student job targets create/list-me (6.8); 45 new tests (6.9). Total: 134 tests passing, ruff+mypy clean. New files: schemas/interview_config.py, services/interview_config.py, routers/interview_config.py, tests/test_interview_config.py |
