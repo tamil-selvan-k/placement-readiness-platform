@@ -83,17 +83,29 @@ async def get_evaluations(
         )
     ).scalars().all()
 
+    if not eval_results:
+        return []
+
+    # Batch-load all dimension results in a single query to avoid N+1.
+    eval_ids = [er.id for er in eval_results]
+    all_dims = (
+        await db.execute(
+            select(EvaluationDimensionResult).where(
+                EvaluationDimensionResult.evaluation_result_id.in_(eval_ids)
+            )
+        )
+    ).scalars().all()
+    dims_by_eval: dict[str, list[EvaluationDimensionResult]] = {}
+    for d in all_dims:
+        dims_by_eval.setdefault(d.evaluation_result_id, []).append(d)
+
     responses: list[EvaluationResultResponse] = []
     for er in eval_results:
-        dims = (
-            await db.execute(
-                select(EvaluationDimensionResult).where(
-                    EvaluationDimensionResult.evaluation_result_id == er.id
-                )
-            )
-        ).scalars().all()
         er_resp = EvaluationResultResponse.model_validate(er)
-        er_resp.dimensions = [DimensionResultResponse.model_validate(d) for d in dims]
+        er_resp.dimensions = [
+            DimensionResultResponse.model_validate(d)
+            for d in dims_by_eval.get(er.id, [])
+        ]
         responses.append(er_resp)
 
     return responses
@@ -105,12 +117,18 @@ async def get_recommendations(
     db: AsyncSession = Depends(get_db),
     current_user: AppUser = Depends(require_active_user),
 ) -> list[RecommendationResponse]:
-    attempt = await _assert_owns_attempt(db, str(attempt_id), current_user)
+    await _assert_owns_attempt(db, str(attempt_id), current_user)
+    # Scope recommendations to this specific attempt by joining through EvaluationResult.
+    # Recommendations generated for this attempt have source_evaluation_result_id set
+    # to the TECHNICAL EvaluationResult created by generate_report.
     recs = (
         await db.execute(
-            select(StudentRecommendation).where(
-                StudentRecommendation.student_profile_id == attempt.student_profile_id
+            select(StudentRecommendation)
+            .join(
+                EvaluationResult,
+                EvaluationResult.id == StudentRecommendation.source_evaluation_result_id,
             )
+            .where(EvaluationResult.interview_attempt_id == str(attempt_id))
         )
     ).scalars().all()
     return [RecommendationResponse.model_validate(r) for r in recs]

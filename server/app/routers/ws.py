@@ -326,9 +326,11 @@ async def _complete_interview(
 ) -> None:
     """Transition attempt to COMPLETED and send INTERVIEW_COMPLETE."""
     attempt = await svc.get_attempt(db, attempt_id)
+    _transitioned = False
     if attempt.attempt_status != AttemptStatus.COMPLETED:
         try:
             await svc.transition_attempt(db, attempt_id, AttemptStatus.COMPLETED)
+            _transitioned = True
         except Exception as exc:
             logger.warning(
                 "Could not transition attempt %s to COMPLETED: %s", attempt_id, exc
@@ -355,7 +357,9 @@ async def _complete_interview(
             idempotency_key=f"ic-{attempt_id}",
         )
 
-    asyncio.create_task(_run_post_interview_pipeline(str(attempt_id)))
+    # Only fire once — when this call actually performed the transition.
+    if _transitioned:
+        asyncio.create_task(_run_post_interview_pipeline(str(attempt_id)))
 
 
 async def _run_post_interview_pipeline(attempt_id: str) -> None:
@@ -364,10 +368,16 @@ async def _run_post_interview_pipeline(attempt_id: str) -> None:
     from app.services.evaluation import run_evaluation
     from app.services.report import generate_report
 
-    async with async_session_factory() as db:
-        await run_evaluation(db, attempt_id)
-    async with async_session_factory() as db:
-        await generate_report(db, attempt_id)
+    try:
+        async with async_session_factory() as db:
+            await run_evaluation(db, attempt_id)
+        async with async_session_factory() as db:
+            await generate_report(db, attempt_id)
+    except Exception as exc:
+        logger.error(
+            "Post-interview pipeline failed for attempt %s: %s",
+            attempt_id, exc, exc_info=True,
+        )
 
 
 # ---------------------------------------------------------------------------

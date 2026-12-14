@@ -12,7 +12,7 @@
 **Tech:** React 19 + TypeScript (CRA)
 **Last change:** Initial CRA scaffold with TypeScript template
 
-**Pending:**
+**Pending:** 
 - Migrate from CRA to Vite
 - Set up routing
 - Build auth flow

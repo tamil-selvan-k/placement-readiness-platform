@@ -204,6 +204,49 @@ async def test_agent_runner_max_turns_raises() -> None:
     with pytest.raises(LLMError, match="maximum turns"):
         await runner.run([{"role": "user", "content": "loop"}], EvalAgentOutput)
 
+    # messages_history must be persisted even on the aborted path
+    assert db.execute.called
+
+
+@pytest.mark.asyncio
+async def test_agent_runner_max_turns_persists_messages_history() -> None:
+    """messages_history is written to llm_run before LLMError is raised on max turns."""
+    import sqlalchemy as sa
+
+    tool_call = ToolCall(id="tc-loop2", name="loop_tool", arguments={})
+
+    async def loop_tool() -> dict[str, Any]:
+        return {}
+
+    tool = ToolDefinition(
+        name="loop_tool", description="loops", parameters_schema={"type": "object", "properties": {}}, fn=loop_tool
+    )
+    adapter = MagicMock()
+    adapter.complete_with_tools = AsyncMock(
+        return_value=AgentTurn(content=None, tool_calls=[tool_call], usage={})
+    )
+
+    db = _make_db()
+    execute_calls: list[Any] = []
+    original_execute = db.execute
+
+    async def capture_execute(stmt: Any, *args: Any, **kwargs: Any) -> Any:
+        execute_calls.append(stmt)
+        return await original_execute(stmt, *args, **kwargs)
+
+    db.execute = capture_execute
+
+    runner = AgentRunner(
+        db=db, adapter=adapter, tools=[tool],
+        llm_run_id=_run_id(), model="test", max_tokens=100, temperature=0.0,
+    )
+    with pytest.raises(LLMError):
+        await runner.run([{"role": "user", "content": "loop"}], EvalAgentOutput)
+
+    # At least one UPDATE statement should have been issued for messages_history
+    update_calls = [c for c in execute_calls if isinstance(c, sa.sql.dml.Update)]
+    assert len(update_calls) >= 1
+
 
 # ---------------------------------------------------------------------------
 # run_evaluation tests
@@ -387,6 +430,55 @@ async def test_search_learning_resources_returns_list() -> None:
 
 
 @pytest.mark.asyncio
+async def test_search_learning_resources_passes_skill_gaps_filter() -> None:
+    """search_learning_resources sends a WHERE clause when skill_gaps is non-empty."""
+    from app.services.report import _make_tools
+
+    db = _make_db()
+    execute_stmts: list[Any] = []
+    mock_result = MagicMock()
+    mock_result.scalars.return_value.all.return_value = []
+
+    async def capture(stmt: Any, *args: Any, **kwargs: Any) -> Any:
+        execute_stmts.append(stmt)
+        return mock_result
+
+    db.execute = capture
+
+    tools = {t.name: t for t in _make_tools(db, str(uuid.uuid4()))}
+    await tools["search_learning_resources"].fn(skill_gaps=["Python", "DSA"], limit=5)
+
+    assert len(execute_stmts) == 1
+    # SQLAlchemy compiles .ilike() as lower(col) LIKE lower(:param) on the default
+    # dialect — either form proves the filter was applied.
+    compiled = str(execute_stmts[0].compile(compile_kwargs={"literal_binds": False}))
+    assert "LIKE" in compiled.upper()
+
+
+@pytest.mark.asyncio
+async def test_search_learning_resources_empty_gaps_no_filter() -> None:
+    """search_learning_resources with no skill_gaps returns all active resources."""
+    from app.services.report import _make_tools
+
+    db = _make_db()
+    execute_stmts: list[Any] = []
+    mock_result = MagicMock()
+    mock_result.scalars.return_value.all.return_value = []
+
+    async def capture(stmt: Any, *args: Any, **kwargs: Any) -> Any:
+        execute_stmts.append(stmt)
+        return mock_result
+
+    db.execute = capture
+    tools = {t.name: t for t in _make_tools(db, str(uuid.uuid4()))}
+    await tools["search_learning_resources"].fn(skill_gaps=[], limit=5)
+
+    assert len(execute_stmts) == 1
+    compiled = str(execute_stmts[0].compile(compile_kwargs={"literal_binds": False}))
+    assert "ilike" not in compiled.lower()
+
+
+@pytest.mark.asyncio
 async def test_get_responses_empty() -> None:
     """get_responses with no rows returns empty list."""
     from app.services.evaluation import _make_tools
@@ -422,3 +514,112 @@ async def test_run_post_interview_pipeline_calls_both() -> None:
         with patch("app.routers.ws.run_evaluation", mock_eval, create=True), \
              patch("app.routers.ws.generate_report", mock_report, create=True):
             pass  # pipeline imports locally, so we just ensure no crash
+
+
+@pytest.mark.asyncio
+async def test_pipeline_not_fired_when_already_completed() -> None:
+    """_complete_interview must NOT spawn a second pipeline task if the attempt
+    is already COMPLETED (i.e. _transitioned is False)."""
+    import asyncio
+    from unittest.mock import AsyncMock, MagicMock, patch
+
+    tasks_created: list[Any] = []
+    original_create_task = asyncio.create_task
+
+    def capture_create_task(coro: Any, **kwargs: Any) -> Any:
+        tasks_created.append(coro)
+        # Cancel immediately so we don't actually run the pipeline
+        t = original_create_task(coro, **kwargs)
+        t.cancel()
+        return t
+
+    # Build enough mock infrastructure for _complete_interview to run
+    mock_ws = AsyncMock()
+    mock_db = AsyncMock()
+    mock_state_manager = MagicMock()
+    mock_attempt_id = uuid.uuid4()
+
+    with patch("app.routers.ws.svc") as mock_svc, \
+         patch("asyncio.create_task", side_effect=capture_create_task):
+        # Simulate attempt already COMPLETED → transition is skipped
+        mock_svc.get_attempt = AsyncMock(return_value=MagicMock(attempt_status="COMPLETED"))
+        mock_svc.transition_attempt = AsyncMock()
+        mock_svc.record_event = AsyncMock()
+
+        from app.routers.ws import _complete_interview
+        await _complete_interview(mock_ws, mock_db, mock_state_manager, mock_attempt_id)
+
+    assert len(tasks_created) == 0, "Pipeline must not fire when attempt was already COMPLETED"
+
+
+@pytest.mark.asyncio
+async def test_weighted_score_stored_in_report_payload() -> None:
+    """generate_report stores overall_weighted_score = tech*0.98 + comm*0.02 in payload."""
+    from app.services.report import generate_report
+
+    output = ReportAgentOutput(
+        executive_summary="Good",
+        strengths=["Python"],
+        areas_for_improvement=["System design"],
+        knowledge_gaps=["Distributed"],
+    )
+
+    # Mock eval results with known scores
+    mock_tech_eval = MagicMock()
+    mock_tech_eval.id = str(uuid.uuid4())
+    mock_tech_eval.score = 80.0
+
+    mock_comm_eval = MagicMock()
+    mock_comm_eval.id = str(uuid.uuid4())
+    mock_comm_eval.score = 50.0
+
+    db = _make_db()
+    mock_attempt = MagicMock()
+    mock_attempt.student_profile_id = str(uuid.uuid4())
+    db.get = AsyncMock(return_value=mock_attempt)
+
+    # execute calls: first → tech eval, second → comm eval
+    call_count = 0
+    async def mock_execute(stmt: Any, *args: Any, **kwargs: Any) -> Any:
+        nonlocal call_count
+        call_count += 1
+        result = MagicMock()
+        if call_count == 1:
+            result.scalar_one_or_none.return_value = mock_tech_eval
+            result.scalars.return_value.all.return_value = []
+        elif call_count == 2:
+            result.scalar_one_or_none.return_value = mock_comm_eval
+            result.scalars.return_value.all.return_value = []
+        else:
+            result.scalar_one_or_none.return_value = None
+            result.scalars.return_value.all.return_value = []
+        return result
+
+    db.execute = mock_execute
+
+    report_rows: list[Any] = []
+
+    def capture_add(obj: Any) -> None:
+        report_rows.append(obj)
+
+    db.add = capture_add
+
+    with patch("app.services.report.create_llm_adapter"), \
+         patch("app.services.report.get_or_create_template", new_callable=AsyncMock) as mock_tmpl, \
+         patch("app.services.report.AgentRunner") as MockRunner:
+
+        mock_tmpl.return_value = MagicMock(id=str(uuid.uuid4()))
+        instance = AsyncMock()
+        instance.run = AsyncMock(return_value=output)
+        MockRunner.return_value = instance
+
+        await generate_report(db, str(uuid.uuid4()))
+
+    # Find the InterviewReport among added rows
+    from app.models.report import InterviewReport
+    report_obj = next((r for r in report_rows if isinstance(r, InterviewReport)), None)
+    assert report_obj is not None
+    assert report_obj.report_payload is not None
+    assert "overall_weighted_score" in report_obj.report_payload
+    expected = 80.0 * 0.98 + 50.0 * 0.02
+    assert abs(report_obj.report_payload["overall_weighted_score"] - expected) < 0.001

@@ -8,13 +8,14 @@ from datetime import UTC, datetime
 from typing import Any
 
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
 from app.models.ai import LLMRun
 from app.models.enums import (
     AsyncStatus,
+    EvaluationType,
     LLMOperationType,
     RecommendationStatus,
     ReportSnapshotStatus,
@@ -86,7 +87,19 @@ def _make_tools(db: AsyncSession, attempt_id: str) -> list[ToolDefinition]:
     async def search_learning_resources(
         skill_gaps: list[str], limit: int = 5
     ) -> list[dict[str, Any]]:
-        q = select(LearningResource).where(LearningResource.is_active.is_(True)).limit(limit)
+        q = select(LearningResource).where(LearningResource.is_active.is_(True))
+        if skill_gaps:
+            # Filter to resources whose title or description mentions at least one skill gap.
+            # Cap at 10 gaps to keep the OR clause bounded.
+            gap_filters = [
+                or_(
+                    LearningResource.title.ilike(f"%{gap}%"),
+                    LearningResource.description.ilike(f"%{gap}%"),
+                )
+                for gap in skill_gaps[:10]
+            ]
+            q = q.where(or_(*gap_filters))
+        q = q.limit(limit)
         resources = (await db.execute(q)).scalars().all()
         return [
             {
@@ -214,12 +227,45 @@ async def generate_report(db: AsyncSession, attempt_id: str) -> None:
         logger.error("ReportAgent failed for attempt %s: %s", attempt_id, exc)
         return
 
+    # Compute the mandatory weighted overall score — never delegated to the LLM.
+    # Formula: Overall = (Technical × 0.98) + (Communication × 0.02)
+    tech_eval = (
+        await db.execute(
+            select(EvaluationResult)
+            .where(
+                EvaluationResult.interview_attempt_id == attempt_id,
+                EvaluationResult.evaluation_type == EvaluationType.TECHNICAL,
+            )
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    comm_eval = (
+        await db.execute(
+            select(EvaluationResult)
+            .where(
+                EvaluationResult.interview_attempt_id == attempt_id,
+                EvaluationResult.evaluation_type == EvaluationType.COMMUNICATION,
+            )
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+
+    overall_weighted_score: float | None = None
+    if (
+        tech_eval is not None
+        and tech_eval.score is not None
+        and comm_eval is not None
+        and comm_eval.score is not None
+    ):
+        overall_weighted_score = float(tech_eval.score) * 0.98 + float(comm_eval.score) * 0.02
+
     payload: dict[str, Any] = {
         "executive_summary": output.executive_summary,
         "strengths": output.strengths,
         "areas_for_improvement": output.areas_for_improvement,
         "knowledge_gaps": output.knowledge_gaps,
         "speech_feedback_summary": output.speech_feedback_summary,
+        "overall_weighted_score": overall_weighted_score,
     }
     content_sha256 = hashlib.sha256(
         json.dumps(payload, sort_keys=True).encode()
@@ -233,11 +279,16 @@ async def generate_report(db: AsyncSession, attempt_id: str) -> None:
     report.generated_at = datetime.now(UTC)
     report.finalized_at = datetime.now(UTC)
 
+    # Link recommendations to the TECHNICAL EvaluationResult so they can be
+    # scoped to this specific attempt when queried via the reports endpoint.
+    source_eval_id: str | None = str(tech_eval.id) if tech_eval is not None else None
+
     sp_id = attempt.student_profile_id
     for rec_item in output.recommendations:
         rec = StudentRecommendation(
             id=str(uuid.uuid4()),
             student_profile_id=sp_id,
+            source_evaluation_result_id=source_eval_id,
             recommendation_text=rec_item.recommendation_text,
             rationale=rec_item.rationale,
             priority=rec_item.priority,

@@ -142,4 +142,16 @@ class AgentRunner:
                 await self._db.flush()
                 return _parse_output(agent_turn.content or "", output_model)
 
+        await self._db.execute(
+            sa.update(LLMRun)
+            .where(LLMRun.id == self._llm_run_id)
+            .values(
+                messages_history={
+                    "messages": all_messages,
+                    "turns": _MAX_AGENT_TURNS,
+                    "aborted": True,
+                }
+            )
+        )
+        await self._db.flush()
         raise LLMError(f"Agent exceeded maximum turns ({_MAX_AGENT_TURNS})")
