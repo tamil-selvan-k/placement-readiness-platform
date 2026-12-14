@@ -7,7 +7,8 @@ if sys.version_info >= (3, 11):
     from enum import StrEnum
 else:
     class StrEnum(str, enum.Enum):  # type: ignore[no-redef]
-        pass
+        def __str__(self) -> str:
+            return self.value
 
 
 class UserRoleCode(StrEnum):
