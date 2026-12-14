@@ -1,0 +1,918 @@
+"""Interview orchestration service: assignments, attempts, questions, events (P7)."""
+
+import contextlib
+import logging
+import uuid
+from datetime import UTC, datetime
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.exceptions import NotFoundError, ValidationError
+from app.models.enums import (
+    AssignmentStatus,
+    AttemptStatus,
+    BankStatus,
+    FundingSource,
+    InterviewEventCategory,
+    InterviewQuestionSource,
+    InterviewQuestionStatus,
+    MembershipStatus,
+)
+from app.models.interview import (
+    CandidateResponse,
+    InterviewAssignment,
+    InterviewAttempt,
+    InterviewEvent,
+    InterviewQuestion,
+)
+from app.models.interview_config import (
+    QuestionBank,
+    QuestionBankItem,
+    StudentJobTarget,
+)
+from app.models.session import GroupMembership, SessionEnrollment
+from app.services.interview_state import InterviewStateManager
+
+logger = logging.getLogger(__name__)
+
+# ---------------------------------------------------------------------------
+# Valid state machine transitions (P7.3)
+# ---------------------------------------------------------------------------
+
+_VALID_TRANSITIONS: dict[AttemptStatus, set[AttemptStatus]] = {
+    AttemptStatus.CREATED: {AttemptStatus.READY, AttemptStatus.CANCELLED},
+    AttemptStatus.READY: {AttemptStatus.IN_PROGRESS},
+    AttemptStatus.IN_PROGRESS: {
+        AttemptStatus.COMPLETED,
+        AttemptStatus.PAUSED,
+        AttemptStatus.FAILED,
+        AttemptStatus.EXPIRED,
+        AttemptStatus.CANCELLED,
+    },
+    AttemptStatus.PAUSED: {AttemptStatus.IN_PROGRESS},
+    AttemptStatus.COMPLETED: set(),
+    AttemptStatus.FAILED: set(),
+    AttemptStatus.CANCELLED: set(),
+    AttemptStatus.EXPIRED: set(),
+}
+
+# Section codes enabled by configuration columns
+_SECTION_CONFIG_MAP: dict[str, str] = {
+    "INTRODUCTION": "communication_enabled",
+    "PROJECT": "communication_enabled",
+    "TECHNICAL": "technical_enabled",
+    "CODING": "coding_enabled",
+    "SYSTEM_DESIGN": "system_design_enabled",
+    "BEHAVIOURAL": "behavioural_enabled",
+}
+
+_DEFAULT_TIME_PER_SECTION = 600  # 10 minutes
+
+
+# ---------------------------------------------------------------------------
+# 7.1  Interview assignments
+# ---------------------------------------------------------------------------
+
+
+async def create_assignment(
+    db: AsyncSession,
+    *,
+    session_enrollment_id: uuid.UUID,
+    student_profile_id: uuid.UUID | None,
+    group_id: uuid.UUID | None,
+    assigned_by_trainer_id: uuid.UUID,
+    configuration_overrides: dict[str, Any] | None,
+    scheduled_start_at: datetime | None,
+    scheduled_end_at: datetime | None,
+    available_until: datetime | None,
+    idempotency_key: str,
+) -> list[InterviewAssignment]:
+    """Create one or more assignments. If group_id supplied, one per active member."""
+    if student_profile_id is None and group_id is None:
+        raise ValidationError("Either student_profile_id or group_id is required")
+
+    # Idempotency: return existing if the same key already exists
+    existing_result = await db.execute(
+        select(InterviewAssignment).where(
+            InterviewAssignment.idempotency_key == idempotency_key
+        )
+    )
+    existing = existing_result.scalar_one_or_none()
+    if existing is not None:
+        return [existing]
+
+    # Validate the enrollment exists
+    enroll_result = await db.execute(
+        select(SessionEnrollment).where(SessionEnrollment.id == session_enrollment_id)
+    )
+    if enroll_result.scalar_one_or_none() is None:
+        raise NotFoundError("SessionEnrollment", str(session_enrollment_id))
+
+    targets: list[tuple[uuid.UUID, uuid.UUID | None]] = []  # (student_profile_id, group_membership_id)
+
+    if group_id is not None:
+        # Collect active group members
+        members_result = await db.execute(
+            select(GroupMembership).where(
+                GroupMembership.student_group_id == group_id,
+                GroupMembership.membership_status == MembershipStatus.ACTIVE,
+            )
+        )
+        members = list(members_result.scalars().all())
+        if not members:
+            raise ValidationError("Group has no active members")
+
+        for m in members:
+            # Get student_profile_id from the enrollment → membership chain
+            enroll = await db.execute(
+                select(SessionEnrollment).where(
+                    SessionEnrollment.id == m.session_enrollment_id
+                )
+            )
+            se = enroll.scalar_one_or_none()
+            if se is None:
+                continue
+            from app.models.institution import StudentInstitutionMembership
+
+            sim_result = await db.execute(
+                select(StudentInstitutionMembership).where(
+                    StudentInstitutionMembership.id == se.student_institution_membership_id
+                )
+            )
+            sim = sim_result.scalar_one_or_none()
+            if sim is not None:
+                targets.append((sim.student_profile_id, m.id))
+    else:
+        assert student_profile_id is not None
+        targets = [(student_profile_id, None)]
+
+    assignments: list[InterviewAssignment] = []
+    for _idx, (sp_id, gm_id) in enumerate(targets):
+        key = idempotency_key if len(targets) == 1 else f"{idempotency_key}::{sp_id}"
+        # Check per-student idempotency
+        dup = await db.execute(
+            select(InterviewAssignment).where(
+                InterviewAssignment.idempotency_key == key
+            )
+        )
+        if dup.scalar_one_or_none() is not None:
+            existing_assign = dup.scalar_one_or_none()
+            if existing_assign:
+                assignments.append(existing_assign)
+            continue
+
+        assignment = InterviewAssignment(
+            session_enrollment_id=session_enrollment_id,
+            student_profile_id=sp_id,
+            group_membership_id=gm_id,
+            assigned_by_trainer_id=assigned_by_trainer_id,
+            configuration_overrides=configuration_overrides,
+            assignment_status=AssignmentStatus.ASSIGNED,
+            scheduled_start_at=scheduled_start_at,
+            scheduled_end_at=scheduled_end_at,
+            available_until=available_until,
+            idempotency_key=key,
+        )
+        db.add(assignment)
+        assignments.append(assignment)
+
+    await db.commit()
+    for a in assignments:
+        if a.id is None:
+            await db.refresh(a)
+    return assignments
+
+
+async def list_assignments(
+    db: AsyncSession,
+    *,
+    institution_id: uuid.UUID | None,
+    trainer_profile_id: uuid.UUID | None,
+    offset: int = 0,
+    limit: int = 50,
+) -> list[InterviewAssignment]:
+    stmt = select(InterviewAssignment)
+    if trainer_profile_id is not None:
+        stmt = stmt.where(
+            InterviewAssignment.assigned_by_trainer_id == trainer_profile_id
+        )
+    stmt = stmt.order_by(InterviewAssignment.created_at.desc()).offset(offset).limit(limit)
+    result = await db.execute(stmt)
+    return list(result.scalars().all())
+
+
+async def get_assignment(
+    db: AsyncSession, assignment_id: uuid.UUID
+) -> InterviewAssignment:
+    result = await db.execute(
+        select(InterviewAssignment).where(InterviewAssignment.id == assignment_id)
+    )
+    a = result.scalar_one_or_none()
+    if a is None:
+        raise NotFoundError("InterviewAssignment", str(assignment_id))
+    return a
+
+
+async def update_assignment_status(
+    db: AsyncSession,
+    assignment_id: uuid.UUID,
+    new_status: str,
+) -> InterviewAssignment:
+    a = await get_assignment(db, assignment_id)
+    try:
+        a.assignment_status = AssignmentStatus(new_status)
+    except ValueError as exc:
+        raise ValidationError(f"Invalid assignment status: {new_status}") from exc
+    a.updated_at = datetime.now(UTC)
+    await db.commit()
+    await db.refresh(a)
+    return a
+
+
+# ---------------------------------------------------------------------------
+# 7.4  Interview plan generation
+# ---------------------------------------------------------------------------
+
+
+async def generate_interview_plan(
+    config_snapshot: dict[str, Any],
+    candidate_context: dict[str, Any],
+    db: AsyncSession,
+) -> dict[str, Any]:
+    """Build the interview plan from configuration snapshot + question banks."""
+    duration_minutes = config_snapshot.get("default_duration_minutes", 30)
+    total_seconds = duration_minutes * 60
+    max_fu_q = config_snapshot.get("max_followups_per_question", 2)
+    max_fu_s = config_snapshot.get("max_followups_per_section", 4)
+    job_role_id: str | None = config_snapshot.get("job_role_id")
+
+    section_flags = {
+        "INTRODUCTION": config_snapshot.get("communication_enabled", True),
+        "PROJECT": config_snapshot.get("communication_enabled", True),
+        "TECHNICAL": config_snapshot.get("technical_enabled", True),
+        "CODING": config_snapshot.get("coding_enabled", True),
+        "SYSTEM_DESIGN": config_snapshot.get("system_design_enabled", True),
+        "BEHAVIOURAL": config_snapshot.get("behavioural_enabled", True),
+    }
+    enabled_sections = [s for s, enabled in section_flags.items() if enabled]
+    per_section_time = total_seconds // max(len(enabled_sections), 1)
+
+    sections: list[dict[str, Any]] = []
+    for section_code in enabled_sections:
+        mandatory_ids: list[str] = []
+
+        if job_role_id is not None:
+            # Fetch mandatory question IDs from published banks matching this job_role
+            banks_result = await db.execute(
+                select(QuestionBank).where(
+                    QuestionBank.job_role_id == uuid.UUID(job_role_id),
+                    QuestionBank.bank_status == BankStatus.PUBLISHED,
+                )
+            )
+            banks = list(banks_result.scalars().all())
+            for bank in banks:
+                items_result = await db.execute(
+                    select(QuestionBankItem).where(
+                        QuestionBankItem.question_bank_id == bank.id,
+                        QuestionBankItem.is_mandatory.is_(True),
+                    )
+                )
+                for item in items_result.scalars().all():
+                    mandatory_ids.append(str(item.question_id))
+
+        sections.append(
+            {
+                "section_code": section_code,
+                "mandatory_question_ids": mandatory_ids,
+                "ai_generated_slots": 2,
+                "max_followups_per_question": max_fu_q,
+                "max_followups_per_section": max_fu_s,
+                "time_allocation_seconds": per_section_time,
+            }
+        )
+
+    return {
+        "schema_version": 1,
+        "sections": sections,
+        "total_time_seconds": total_seconds,
+    }
+
+
+# ---------------------------------------------------------------------------
+# 7.2  Interview attempt creation
+# ---------------------------------------------------------------------------
+
+
+async def _check_eligibility(
+    db: AsyncSession,
+    *,
+    student_profile_id: uuid.UUID,
+    assignment_id: uuid.UUID | None,
+) -> FundingSource:
+    """Return the funding source or raise if not eligible."""
+
+    if assignment_id is not None:
+        result = await db.execute(
+            select(InterviewAssignment).where(
+                InterviewAssignment.id == assignment_id,
+                InterviewAssignment.student_profile_id == student_profile_id,
+                InterviewAssignment.assignment_status.in_(
+                    [AssignmentStatus.ASSIGNED, AssignmentStatus.SCHEDULED]
+                ),
+            )
+        )
+        if result.scalar_one_or_none() is not None:
+            return FundingSource.INSTITUTION
+
+    # Check active group membership
+    from app.models.institution import StudentInstitutionMembership
+    from app.models.session import GroupMembership, SessionEnrollment
+
+    gm_result = await db.execute(
+        select(GroupMembership)
+        .join(
+            SessionEnrollment,
+            SessionEnrollment.id == GroupMembership.session_enrollment_id,
+        )
+        .join(
+            StudentInstitutionMembership,
+            StudentInstitutionMembership.id == SessionEnrollment.student_institution_membership_id,
+        )
+        .where(
+            StudentInstitutionMembership.student_profile_id == student_profile_id,
+            GroupMembership.membership_status == MembershipStatus.ACTIVE,
+        )
+        .limit(1)
+    )
+    if gm_result.scalar_one_or_none() is not None:
+        return FundingSource.INSTITUTION
+
+    # Check self-service credits
+    from app.models.credit import StudentCreditWallet
+
+    wallet_result = await db.execute(
+        select(StudentCreditWallet).where(
+            StudentCreditWallet.student_profile_id == student_profile_id
+        )
+    )
+    wallet = wallet_result.scalar_one_or_none()
+    if wallet is not None and wallet.balance_credits >= 1:
+        return FundingSource.SELF_SERVICE
+
+    raise ValidationError(
+        "No active group membership, valid assignment, or sufficient self-service credits"
+    )
+
+
+async def start_interview(
+    db: AsyncSession,
+    state_manager: InterviewStateManager,
+    *,
+    student_profile_id: uuid.UUID,
+    interview_assignment_id: uuid.UUID | None,
+    student_job_target_id: uuid.UUID | None,
+    configuration_scope: str,
+    training_session_id: uuid.UUID | None,
+    institution_id: uuid.UUID | None,
+) -> InterviewAttempt:
+    """Create a new interview attempt (P7.2)."""
+    from app.models.identity import StudentProfile
+
+    # 1. Eligibility check
+    funding_source = await _check_eligibility(
+        db,
+        student_profile_id=student_profile_id,
+        assignment_id=interview_assignment_id,
+    )
+
+    # 2. Resolve configuration
+    from app.services.interview_config import resolve_configuration
+
+    config = await resolve_configuration(
+        db,
+        scope_type=configuration_scope,
+        institution_id=institution_id,
+        session_id=training_session_id,
+    )
+
+    # 3. Snapshot configuration
+    config_snapshot: dict[str, Any] = {
+        "id": str(config.id),
+        "name": config.name,
+        "scope_type": str(config.scope_type),
+        "default_duration_minutes": config.default_duration_minutes,
+        "difficulty_level": str(config.difficulty_level),
+        "technical_enabled": config.technical_enabled,
+        "communication_enabled": config.communication_enabled,
+        "coding_enabled": config.coding_enabled,
+        "system_design_enabled": config.system_design_enabled,
+        "behavioural_enabled": config.behavioural_enabled,
+        "core_concepts_enabled": config.core_concepts_enabled,
+        "max_followups_per_question": config.max_followups_per_question,
+        "max_followups_per_section": config.max_followups_per_section,
+        "technical_weight": float(config.technical_weight),
+        "communication_weight": float(config.communication_weight),
+        "behavioural_in_overall": config.behavioural_in_overall,
+    }
+
+    # 4. Load student context
+    sp_result = await db.execute(
+        select(StudentProfile).where(StudentProfile.id == student_profile_id)
+    )
+    sp = sp_result.scalar_one_or_none()
+    candidate_context: dict[str, Any] = {
+        "student_profile_id": str(student_profile_id),
+        "resume_data": sp.resume_data if sp else None,
+    }
+    if student_job_target_id is not None:
+        jt_result = await db.execute(
+            select(StudentJobTarget).where(StudentJobTarget.id == student_job_target_id)
+        )
+        jt = jt_result.scalar_one_or_none()
+        if jt is not None:
+            candidate_context["job_target"] = {
+                "job_target_id": str(jt.id),
+                "job_role_id": str(jt.job_role_id),
+            }
+
+    # 5. Generate plan
+    plan = await generate_interview_plan(config_snapshot, candidate_context, db)
+
+    # 6. Create attempt
+    attempt_number = await _next_attempt_number(
+        db, interview_assignment_id, student_profile_id
+    )
+
+    attempt = InterviewAttempt(
+        student_profile_id=student_profile_id,
+        interview_assignment_id=interview_assignment_id,
+        student_job_target_id=student_job_target_id,
+        interview_configuration_id=config.id,
+        resolved_configuration_snapshot=config_snapshot,
+        funding_source=funding_source,
+        attempt_number=attempt_number,
+        attempt_status=AttemptStatus.CREATED,
+        plan_schema_version=1,
+        plan_generated_at=datetime.now(UTC),
+        interview_plan_snapshot=plan,
+        candidate_context_snapshot=candidate_context,
+    )
+    db.add(attempt)
+    await db.flush()
+
+    # 7. Create first question placeholder
+    sections = plan.get("sections", [])
+    first_section = sections[0]["section_code"] if sections else "INTRODUCTION"
+    first_q = InterviewQuestion(
+        interview_attempt_id=attempt.id,
+        source_type=InterviewQuestionSource.SYSTEM_GENERATED,
+        question_text_snapshot="[Pending delivery]",
+        difficulty_level="MEDIUM",
+        sequence_number=1,
+        section_code=first_section,
+        question_status=InterviewQuestionStatus.PLANNED,
+    )
+    db.add(first_q)
+
+    await db.commit()
+    await db.refresh(attempt)
+
+    # 8. Initialize Redis state
+    await state_manager.initialize(attempt.id, plan)
+
+    return attempt
+
+
+async def _next_attempt_number(
+    db: AsyncSession,
+    assignment_id: uuid.UUID | None,
+    student_profile_id: uuid.UUID,
+) -> int:
+    from sqlalchemy import func
+
+    if assignment_id is not None:
+        result = await db.execute(
+            select(func.max(InterviewAttempt.attempt_number)).where(
+                InterviewAttempt.interview_assignment_id == assignment_id
+            )
+        )
+        max_num = result.scalar_one_or_none()
+    else:
+        result = await db.execute(
+            select(func.max(InterviewAttempt.attempt_number)).where(
+                InterviewAttempt.student_profile_id == student_profile_id,
+                InterviewAttempt.interview_assignment_id.is_(None),
+            )
+        )
+        max_num = result.scalar_one_or_none()
+    return (max_num or 0) + 1
+
+
+# ---------------------------------------------------------------------------
+# 7.3  Attempt state machine
+# ---------------------------------------------------------------------------
+
+
+async def get_attempt(db: AsyncSession, attempt_id: uuid.UUID) -> InterviewAttempt:
+    result = await db.execute(
+        select(InterviewAttempt).where(InterviewAttempt.id == attempt_id)
+    )
+    a = result.scalar_one_or_none()
+    if a is None:
+        raise NotFoundError("InterviewAttempt", str(attempt_id))
+    return a
+
+
+def _assert_valid_transition(
+    current: AttemptStatus, target: AttemptStatus
+) -> None:
+    allowed = _VALID_TRANSITIONS.get(current, set())
+    if target not in allowed:
+        raise ValidationError(
+            f"Cannot transition attempt from {current} to {target}"
+        )
+
+
+async def transition_attempt(
+    db: AsyncSession,
+    attempt_id: uuid.UUID,
+    new_status: AttemptStatus,
+    *,
+    failure_category: str | None = None,
+) -> InterviewAttempt:
+    attempt = await get_attempt(db, attempt_id)
+    _assert_valid_transition(attempt.attempt_status, new_status)
+    attempt.attempt_status = new_status
+    now = datetime.now(UTC)
+    if new_status == AttemptStatus.IN_PROGRESS and attempt.started_at is None:
+        attempt.started_at = now
+    if new_status == AttemptStatus.COMPLETED:
+        attempt.completed_at = now
+    if new_status == AttemptStatus.FAILED and failure_category is not None:
+        from app.models.enums import FailureCategory
+
+        with contextlib.suppress(ValueError):
+            attempt.failure_category = FailureCategory(failure_category)
+        attempt.failure_confirmed_at = now
+    await db.commit()
+    await db.refresh(attempt)
+    return attempt
+
+
+async def list_attempts(
+    db: AsyncSession,
+    *,
+    student_profile_id: uuid.UUID,
+    offset: int = 0,
+    limit: int = 50,
+) -> list[InterviewAttempt]:
+    result = await db.execute(
+        select(InterviewAttempt)
+        .where(InterviewAttempt.student_profile_id == student_profile_id)
+        .order_by(InterviewAttempt.created_at.desc())
+        .offset(offset)
+        .limit(limit)
+    )
+    return list(result.scalars().all())
+
+
+# ---------------------------------------------------------------------------
+# 7.5  Interview question management
+# ---------------------------------------------------------------------------
+
+
+async def deliver_next_question(
+    db: AsyncSession,
+    state_manager: InterviewStateManager,
+    attempt_id: uuid.UUID,
+) -> InterviewQuestion:
+    """Advance to the next planned question and mark it DELIVERED."""
+    attempt = await get_attempt(db, attempt_id)
+
+    result = await db.execute(
+        select(InterviewQuestion)
+        .where(
+            InterviewQuestion.interview_attempt_id == attempt_id,
+            InterviewQuestion.question_status == InterviewQuestionStatus.PLANNED,
+        )
+        .order_by(InterviewQuestion.sequence_number)
+        .limit(1)
+    )
+    question = result.scalar_one_or_none()
+    if question is None:
+        raise ValidationError("No planned questions remaining")
+
+    now = datetime.now(UTC)
+    question.question_status = InterviewQuestionStatus.DELIVERED
+    question.delivered_at = now
+
+    # First question delivered → transition to IN_PROGRESS, set timestamp
+    if attempt.first_question_delivered_at is None:
+        _assert_valid_transition(attempt.attempt_status, AttemptStatus.IN_PROGRESS)
+        attempt.attempt_status = AttemptStatus.IN_PROGRESS
+        attempt.first_question_delivered_at = now
+        if attempt.started_at is None:
+            attempt.started_at = now
+
+    await db.commit()
+    await db.refresh(question)
+
+    # Update Redis state
+    await state_manager.update_state(
+        attempt_id,
+        {
+            "current_section": question.section_code,
+            "current_sequence": question.sequence_number,
+        },
+    )
+
+    # Record QUESTION_DELIVERED event
+    await record_event(
+        db,
+        attempt_id=attempt_id,
+        event_category=InterviewEventCategory.CONVERSATION,
+        event_type="QUESTION_DELIVERED",
+        payload={"question_id": str(question.id), "sequence_number": question.sequence_number},
+        idempotency_key=f"qd-{question.id}",
+        actor_user_id=None,
+    )
+
+    return question
+
+
+async def record_response(
+    db: AsyncSession,
+    attempt_id: uuid.UUID,
+    question_id: uuid.UUID,
+    *,
+    input_mode: str,
+    response_text: str | None,
+    audio_asset_id: uuid.UUID | None,
+    response_language: str | None,
+    is_final: bool,
+    idempotency_key: str,
+) -> CandidateResponse:
+    """Save a candidate response and mark the question ANSWERED."""
+    # Idempotency
+    existing = await db.execute(
+        select(CandidateResponse).where(
+            CandidateResponse.idempotency_key == idempotency_key
+        )
+    )
+    if existing.scalar_one_or_none() is not None:
+        return existing.scalar_one_or_none()  # type: ignore[return-value]
+
+    q_result = await db.execute(
+        select(InterviewQuestion).where(
+            InterviewQuestion.id == question_id,
+            InterviewQuestion.interview_attempt_id == attempt_id,
+        )
+    )
+    question = q_result.scalar_one_or_none()
+    if question is None:
+        raise NotFoundError("InterviewQuestion", str(question_id))
+
+    # Count revisions
+    from sqlalchemy import func
+
+    rev_result = await db.execute(
+        select(func.count()).where(
+            CandidateResponse.interview_question_id == question_id
+        )
+    )
+    revision_number = (rev_result.scalar_one() or 0) + 1
+
+    from app.models.enums import ResponseInputMode
+
+    response = CandidateResponse(
+        interview_question_id=question_id,
+        revision_number=revision_number,
+        input_mode=ResponseInputMode(input_mode),
+        response_text=response_text,
+        audio_asset_id=audio_asset_id,
+        response_language=response_language,
+        is_final=is_final,
+        idempotency_key=idempotency_key,
+        submitted_at=datetime.now(UTC),
+    )
+    db.add(response)
+
+    if is_final:
+        question.question_status = InterviewQuestionStatus.ANSWERED
+        question.answered_at = datetime.now(UTC)
+
+    await db.commit()
+    await db.refresh(response)
+    return response
+
+
+async def generate_follow_up(
+    db: AsyncSession,
+    state_manager: InterviewStateManager,
+    attempt_id: uuid.UUID,
+    question_id: uuid.UUID,
+    response_summary: str | None,
+) -> InterviewQuestion:
+    """Generate a follow-up question if within budget; otherwise advance."""
+    attempt = await get_attempt(db, attempt_id)
+    q_result = await db.execute(
+        select(InterviewQuestion).where(
+            InterviewQuestion.id == question_id,
+            InterviewQuestion.interview_attempt_id == attempt_id,
+        )
+    )
+    question = q_result.scalar_one_or_none()
+    if question is None:
+        raise NotFoundError("InterviewQuestion", str(question_id))
+
+    state = await state_manager.get_state(attempt_id) or {}
+    fu_per_q = state.get("follow_ups_used_per_question", {})
+    fu_per_s = state.get("follow_ups_used_per_section", {})
+    plan = attempt.interview_plan_snapshot or {}
+    sections = {s["section_code"]: s for s in plan.get("sections", [])}
+    section = sections.get(question.section_code, {})
+    max_per_q = section.get("max_followups_per_question", 2)
+    max_per_s = section.get("max_followups_per_section", 4)
+
+    used_q = fu_per_q.get(str(question_id), 0)
+    used_s = fu_per_s.get(question.section_code, 0)
+
+    if used_q >= max_per_q or used_s >= max_per_s:
+        # Budget exhausted — advance to next planned question
+        return await deliver_next_question(db, state_manager, attempt_id)
+
+    # Within budget — create a follow-up placeholder (LLM call deferred to P9)
+    logger.info("follow-up LLM generation deferred to P9: attempt_id=%s question_id=%s", attempt_id, question_id)
+
+    next_seq_result = await db.execute(
+        select(InterviewQuestion)
+        .where(InterviewQuestion.interview_attempt_id == attempt_id)
+        .order_by(InterviewQuestion.sequence_number.desc())
+        .limit(1)
+    )
+    last = next_seq_result.scalar_one_or_none()
+    next_seq = (last.sequence_number if last else 0) + 1
+
+    follow_up = InterviewQuestion(
+        interview_attempt_id=attempt_id,
+        parent_interview_question_id=question_id,
+        source_type=InterviewQuestionSource.AI_GENERATED,
+        question_text_snapshot="[Follow-up — LLM generation deferred to P9]",
+        difficulty_level=str(question.difficulty_level),
+        sequence_number=next_seq,
+        section_code=question.section_code,
+        question_status=InterviewQuestionStatus.PLANNED,
+        follow_up_index=used_q + 1,
+    )
+    db.add(follow_up)
+    await db.commit()
+    await db.refresh(follow_up)
+
+    # Update Redis follow-up counters
+    fu_per_q[str(question_id)] = used_q + 1
+    fu_per_s[question.section_code] = used_s + 1
+    await state_manager.update_state(
+        attempt_id,
+        {
+            "follow_ups_used_per_question": fu_per_q,
+            "follow_ups_used_per_section": fu_per_s,
+        },
+    )
+
+    return follow_up
+
+
+async def list_questions(
+    db: AsyncSession, attempt_id: uuid.UUID
+) -> list[InterviewQuestion]:
+    result = await db.execute(
+        select(InterviewQuestion)
+        .where(InterviewQuestion.interview_attempt_id == attempt_id)
+        .order_by(InterviewQuestion.sequence_number)
+    )
+    return list(result.scalars().all())
+
+
+# ---------------------------------------------------------------------------
+# 7.7  Context checkpointing
+# ---------------------------------------------------------------------------
+
+
+async def checkpoint_context(
+    db: AsyncSession,
+    state_manager: InterviewStateManager,
+    attempt_id: uuid.UUID,
+) -> None:
+    """Persist current Redis state to interview_attempt.context_checkpoint."""
+    state = await state_manager.get_state(attempt_id)
+    if state is None:
+        return
+    attempt = await get_attempt(db, attempt_id)
+    attempt.context_checkpoint = state
+    await db.commit()
+
+
+async def restore_from_checkpoint(
+    db: AsyncSession,
+    state_manager: InterviewStateManager,
+    attempt_id: uuid.UUID,
+) -> None:
+    """If Redis state is missing, restore from context_checkpoint."""
+    state = await state_manager.get_state(attempt_id)
+    if state is not None:
+        return
+    attempt = await get_attempt(db, attempt_id)
+    if attempt.context_checkpoint is not None:
+        await state_manager.initialize(
+            attempt_id,
+            attempt.interview_plan_snapshot or {},
+        )
+        await state_manager.update_state(attempt_id, attempt.context_checkpoint)
+
+
+# ---------------------------------------------------------------------------
+# 7.8  Interview events
+# ---------------------------------------------------------------------------
+
+
+async def record_event(
+    db: AsyncSession,
+    *,
+    attempt_id: uuid.UUID,
+    event_category: InterviewEventCategory,
+    event_type: str,
+    payload: dict[str, Any] | None = None,
+    idempotency_key: str | None = None,
+    actor_user_id: uuid.UUID | None = None,
+) -> InterviewEvent:
+    """Record a single interview event with idempotency."""
+    if idempotency_key is not None:
+        existing = await db.execute(
+            select(InterviewEvent).where(
+                InterviewEvent.idempotency_key == idempotency_key,
+                InterviewEvent.interview_attempt_id == attempt_id,
+            )
+        )
+        ex = existing.scalar_one_or_none()
+        if ex is not None:
+            return ex
+
+    event = InterviewEvent(
+        interview_attempt_id=attempt_id,
+        event_category=event_category,
+        event_type=event_type,
+        actor_user_id=actor_user_id,
+        occurred_at=datetime.now(UTC),
+        idempotency_key=idempotency_key,
+        event_metadata=payload,
+    )
+    db.add(event)
+    await db.commit()
+    await db.refresh(event)
+    return event
+
+
+async def list_events(
+    db: AsyncSession,
+    attempt_id: uuid.UUID,
+    *,
+    offset: int = 0,
+    limit: int = 100,
+) -> list[InterviewEvent]:
+    result = await db.execute(
+        select(InterviewEvent)
+        .where(InterviewEvent.interview_attempt_id == attempt_id)
+        .order_by(InterviewEvent.occurred_at)
+        .offset(offset)
+        .limit(limit)
+    )
+    return list(result.scalars().all())
+
+
+async def debit_credit_after_first_question(
+    db: AsyncSession,
+    attempt_id: uuid.UUID,
+) -> None:
+    """Debit 1 credit (SELF_SERVICE only) after first question delivered."""
+    attempt = await get_attempt(db, attempt_id)
+    if attempt.funding_source != FundingSource.SELF_SERVICE:
+        return
+    if attempt.first_question_delivered_at is None:
+        raise ValidationError("first_question_delivered_at not set — cannot debit credit")
+
+    from app.models.credit import StudentCreditWallet
+    from app.services.credit import debit_idempotently
+
+    wallet_result = await db.execute(
+        select(StudentCreditWallet).where(
+            StudentCreditWallet.student_profile_id == attempt.student_profile_id
+        )
+    )
+    wallet = wallet_result.scalar_one_or_none()
+    if wallet is None:
+        raise NotFoundError("StudentCreditWallet", str(attempt.student_profile_id))
+
+    idem_key = f"interview-debit-{attempt_id}"
+    await debit_idempotently(db, wallet.id, attempt_id, idem_key)

@@ -2,14 +2,28 @@
 
 import uuid
 from collections.abc import AsyncGenerator, Callable
+from functools import lru_cache
 from typing import Any
 
+import redis.asyncio as aioredis
 from fastapi import Depends, Header
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import get_settings
 from app.database import get_async_session
 from app.exceptions import ForbiddenError, UnauthorizedError
+
+
+@lru_cache
+def _get_redis_pool() -> aioredis.Redis:
+    settings = get_settings()
+    return aioredis.from_url(settings.REDIS_URL, decode_responses=True)
+
+
+async def get_redis() -> aioredis.Redis:
+    """Return the shared async Redis client."""
+    return _get_redis_pool()
 
 
 async def get_db() -> AsyncGenerator[AsyncSession, None]:

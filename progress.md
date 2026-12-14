@@ -1,8 +1,8 @@
 # Progress
 
-> **Last updated:** 2026-12-14T10:42:00Z
+> **Last updated:** 2026-12-14T12:00:00Z
 > **Updated by:** claude
-> **Platform version:** 0.6.0 | **SRS:** 1.3 | **Schema:** 1.3 | **Phase:** 6
+> **Platform version:** 0.7.0 | **SRS:** 1.3 | **Schema:** 1.3 | **Phase:** 7
 
 ---
 
@@ -18,12 +18,13 @@
 - Build auth flow
 - Build role-specific dashboards
 
-### server — `0.6.0` — P1-P6 complete
-**Tech:** Python FastAPI + SQLAlchemy 2.0 + Alembic + PyJWT
-**Last change:** P6 implemented — job roles & technologies (Super Admin CRUD), competency frameworks + competency parent hierarchy + competency_technology mappings, question management (create/list/versioning/classification, embedding stub → P9), question banks (CRUD + item management + DRAFT→PUBLISHED→ARCHIVED workflow), evaluation rubrics (dimensions JSONB validation + publish/archive workflow), interview configurations (hierarchical GLOBAL→INSTITUTION→SESSION resolution), job descriptions (create/get + JD analysis stub → P9), student job targets (create/list-me). 134 tests passing.
+### server — `0.7.0` — P1-P7 complete
+**Tech:** Python FastAPI + SQLAlchemy 2.0 + Alembic + PyJWT + Redis
+**Last change:** P7 implemented — interview assignments (POST/GET/PATCH with group expansion and idempotency), interview attempt lifecycle (start, state machine CREATED→READY→IN_PROGRESS→COMPLETED/PAUSED/FAILED/EXPIRED/CANCELLED), interview plan generation (sections from config, mandatory question IDs from published question banks), Redis state manager (InterviewStateManager: initialize/get_state/update_state/clear), context checkpointing (checkpoint_context/restore_from_checkpoint), question management (deliver_next_question, record_response, generate_follow_up with follow-up budget enforcement and P9 LLM stub), interview events with idempotency, credit debit enforced only after first_question_delivered_at. 183 tests passing.
 
 **Pending:**
-- Interview orchestration (P7–P9)
+- Interview WebSocket & real-time (P8)
+- AI & external service integration (P9)
 - Evaluation & reporting (P10)
 
 ### transcription-service — `0.3.0` — hardened
@@ -77,3 +78,4 @@
 | 2026-12-12 | Added tests/test_sessions.py — 29 tests covering P3 (institutions, transfer guard) and P4.9 (key redemption paths, 3-group limit, schedule/attendance, deactivation guards). Total: 58 tests passing, ruff+mypy clean |
 | 2026-12-12 | Server P5 implemented: credit wallet init on registration (5.1), CreditService with idempotent debit/optimistic locking/refund/grant (5.2), credit request workflow (5.3), batch allocation with partial failure tracking (5.4), credit policy CRUD (5.5), wallet/transactions/usage read endpoints (5.6), 31 new credit tests (5.7). Updated auth tests for wallet hook. Total: 89 tests passing, ruff+mypy clean |
 | 2026-12-14 | Server P6 implemented: job roles & technologies CRUD (Super Admin-only POST) (6.1); competency frameworks + competency hierarchy (parent_competency_id) + competency_technology mappings (6.2); question management with versioning (question_key+version_number), classification (COMPETENCY/TECHNOLOGY), embedding generation stub logs "deferred to P9" via BackgroundTasks (6.3); question banks with item management (sort_order, mandatory, selection_weight), DRAFT→PUBLISHED→ARCHIVED workflow (6.4); evaluation rubrics with JSONB dimension validation (dimension_code, name, max_score, weight, evaluation_criteria required), publish/archive workflow, job-role and institution scoped (6.5); interview configurations with hierarchical resolution GLOBAL→INSTITUTION→SESSION (6.6); job descriptions with JD analysis stub → P9 (6.7); student job targets create/list-me (6.8); 45 new tests (6.9). Total: 134 tests passing, ruff+mypy clean. New files: schemas/interview_config.py, services/interview_config.py, routers/interview_config.py, tests/test_interview_config.py |
+| 2026-12-14 | Server P7 implemented: interview assignments (create/list/get/patch with idempotency + group expansion) (7.1); interview attempt creation with eligibility check (assignment/membership/self-service credits), config resolution+snapshot, candidate context snapshot, plan generation (7.2); attempt state machine CREATED→READY→IN_PROGRESS→COMPLETED/PAUSED/FAILED/EXPIRED/CANCELLED with invalid-transition guard (7.3); interview plan generation with enabled sections + mandatory questions from published banks + AI_GENERATED slot counts (7.4); question management (deliver_next_question, record_response with idempotency, generate_follow_up with follow-up budget enforcement + P9 LLM stub) (7.5); InterviewStateManager Redis state (initialize/get_state/update_state/clear) (7.6); context checkpointing (checkpoint_context/restore_from_checkpoint) (7.7); interview events with idempotency (record_event/list_events) (7.8); credit debit enforced ONLY after first_question_delivered_at, never at CREATED/READY; get_redis dependency added to dependencies.py; context_checkpoint added to InterviewAttempt model; 49 new tests (7.9). Total: 183 tests passing, ruff+mypy clean. New files: schemas/interviews.py, services/interview_state.py, services/interviews.py, routers/interviews.py, tests/test_interviews.py |
