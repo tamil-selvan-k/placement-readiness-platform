@@ -20,7 +20,7 @@ import argparse
 import asyncio
 import sys
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 # Allow running from project root or server/ directory
@@ -172,7 +172,7 @@ async def ensure_membership(
             institution_id=institution_id,
             membership_status=MembershipStatus.ACTIVE,
             membership_source=MembershipSource.REGISTRATION,
-            starts_at=datetime.now(timezone.utc),
+            starts_at=datetime.now(UTC),
         )
     )
     await db.flush()

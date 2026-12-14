@@ -1,7 +1,7 @@
 """User and profile management service."""
 
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -37,7 +37,7 @@ async def patch_user_me(
 ) -> AppUser:
     if data.display_name is not None:
         user.display_name = data.display_name
-    user.updated_at = datetime.now(timezone.utc)
+    user.updated_at = datetime.now(UTC)
     # Update phone on student or trainer profile if present
     if data.phone_number is not None:
         sp_result = await db.execute(
@@ -74,7 +74,7 @@ async def patch_user_status(
         user.account_status = AccountStatus(data.account_status)
     except ValueError as err:
         raise ValidationError(f"Invalid account_status: {data.account_status}") from err
-    user.updated_at = datetime.now(timezone.utc)
+    user.updated_at = datetime.now(UTC)
     await db.commit()
     await db.refresh(user)
     return user

@@ -1,7 +1,7 @@
 """Training session and student group services."""
 
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -39,8 +39,8 @@ async def create_session(
         ends_at=data.ends_at,
         session_status=SessionStatus.ACTIVE,
         timezone=data.timezone,
-        created_at=datetime.now(timezone.utc),
-        updated_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
+        updated_at=datetime.now(UTC),
     )
     db.add(session)
     await db.commit()
@@ -144,7 +144,7 @@ async def patch_session(
         session.starts_at = data.starts_at
     if data.ends_at is not None:
         session.ends_at = data.ends_at
-    session.updated_at = datetime.now(timezone.utc)
+    session.updated_at = datetime.now(UTC)
 
     await db.commit()
     await db.refresh(session)
@@ -188,7 +188,7 @@ async def create_group(
         group_status=GroupStatus.ACTIVE,
         access_starts_at=data.access_starts_at,
         access_ends_at=data.access_ends_at,
-        created_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
     )
     db.add(group)
     await db.commit()
@@ -334,7 +334,7 @@ async def deactivate_group_membership(
         )
 
     gm.membership_status = MembershipStatus.ENDED
-    gm.left_at = datetime.now(timezone.utc)
+    gm.left_at = datetime.now(UTC)
 
     await db.commit()
     await db.refresh(gm)

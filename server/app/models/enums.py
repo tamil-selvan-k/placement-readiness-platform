@@ -1,14 +1,6 @@
 """All enum types from the DBML schema (65 enums)."""
 
-import enum
-import sys
-
-if sys.version_info >= (3, 11):
-    from enum import StrEnum
-else:
-    class StrEnum(str, enum.Enum):  # type: ignore[no-redef]
-        def __str__(self) -> str:
-            return self.value
+from enum import StrEnum
 
 
 class UserRoleCode(StrEnum):

@@ -11,7 +11,7 @@ Covers:
 """
 
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
@@ -42,8 +42,8 @@ def _make_wallet(
     w.student_profile_id = student_profile_id or uuid.uuid4()
     w.balance_credits = balance
     w.ledger_version = version
-    w.created_at = datetime.now(timezone.utc)
-    w.updated_at = datetime.now(timezone.utc)
+    w.created_at = datetime.now(UTC)
+    w.updated_at = datetime.now(UTC)
     return w
 
 
@@ -81,7 +81,7 @@ def _make_transaction(
     t.credit_request_id = None
     t.originating_institution_id = None
     t.created_by_user_id = None
-    t.created_at = datetime.now(timezone.utc)
+    t.created_at = datetime.now(UTC)
     return t
 
 
@@ -239,7 +239,7 @@ class TestDebitIdempotently:
         db = _mock_db()
         attempt = _make_attempt(
             funding_source=FundingSource.INSTITUTION,
-            first_question_delivered_at=datetime.now(timezone.utc),
+            first_question_delivered_at=datetime.now(UTC),
         )
 
         # execute calls: idempotency check (None), then attempt lookup
@@ -279,7 +279,7 @@ class TestDebitIdempotently:
         from app.services.credit import debit_idempotently
 
         db = _mock_db()
-        attempt = _make_attempt(first_question_delivered_at=datetime.now(timezone.utc))
+        attempt = _make_attempt(first_question_delivered_at=datetime.now(UTC))
         wallet = _make_wallet(balance=0)
         # Bug 2 fix: attempt must share the wallet's student_profile_id
         attempt.student_profile_id = wallet.student_profile_id
@@ -302,7 +302,7 @@ class TestDebitIdempotently:
         from app.services.credit import debit_idempotently
 
         db = _mock_db()
-        attempt = _make_attempt(first_question_delivered_at=datetime.now(timezone.utc))
+        attempt = _make_attempt(first_question_delivered_at=datetime.now(UTC))
         wallet = _make_wallet(balance=5)
         # Bug 2 fix: attempt must share the wallet's student_profile_id
         attempt.student_profile_id = wallet.student_profile_id
@@ -325,7 +325,7 @@ class TestDebitIdempotently:
         from app.services.credit import debit_idempotently
 
         db = _mock_db()
-        attempt = _make_attempt(first_question_delivered_at=datetime.now(timezone.utc))
+        attempt = _make_attempt(first_question_delivered_at=datetime.now(UTC))
         wallet = _make_wallet(balance=5, version=1)
         # Bug 2 fix: attempt must share the wallet's student_profile_id
         attempt.student_profile_id = wallet.student_profile_id
@@ -753,7 +753,7 @@ class TestCreditPolicy:
             db,
             created_by_user_id=uuid.uuid4(),
             initial_self_service_credits=10,
-            effective_from=datetime.now(timezone.utc),
+            effective_from=datetime.now(UTC),
         )
 
         assert db.add.call_count == 1
@@ -857,7 +857,7 @@ class TestKeyInvariants:
         db = _mock_db()
         attempt = _make_attempt(
             funding_source=FundingSource.INSTITUTION,
-            first_question_delivered_at=datetime.now(timezone.utc),
+            first_question_delivered_at=datetime.now(UTC),
         )
 
         db.execute = AsyncMock(

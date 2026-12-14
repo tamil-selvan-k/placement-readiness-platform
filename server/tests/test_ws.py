@@ -15,7 +15,7 @@ import asyncio
 import contextlib
 import json
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -168,7 +168,7 @@ def _make_question(
     q.section_code = section
     q.delivered_at = None
     q.answered_at = None
-    q.created_at = datetime.now(timezone.utc)
+    q.created_at = datetime.now(UTC)
     return q
 
 
@@ -332,7 +332,7 @@ async def test_timer_loop_sends_timer_update(
 ) -> None:
     """Timer loop sends TIMER_UPDATE after each interval."""
     attempt_id = uuid.uuid4()
-    started_at = datetime.now(timezone.utc)
+    started_at = datetime.now(UTC)
 
     sent_messages: list[dict[str, Any]] = []
 
@@ -366,7 +366,7 @@ async def test_timer_loop_auto_completes_on_expiry(
     # started_at 60 seconds ago; time_limit is 1 minute
     from datetime import timedelta
 
-    started_at = datetime.now(timezone.utc) - timedelta(seconds=65)
+    started_at = datetime.now(UTC) - timedelta(seconds=65)
     time_limit_minutes = 1  # 60 seconds total
 
     attempt = _make_attempt(status=AttemptStatus.IN_PROGRESS)
@@ -1029,7 +1029,7 @@ async def test_elapsed_seconds_returns_positive() -> None:
     """_elapsed_seconds returns a positive integer when started_at is set."""
     from datetime import timedelta
 
-    started = datetime.now(timezone.utc) - timedelta(seconds=120)
+    started = datetime.now(UTC) - timedelta(seconds=120)
     elapsed = _elapsed_seconds(started)
     assert elapsed >= 100  # Allow some clock tolerance
 

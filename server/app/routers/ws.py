@@ -11,7 +11,7 @@ import contextlib
 import json
 import logging
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 import redis.asyncio as aioredis
@@ -334,7 +334,7 @@ async def _complete_interview(
                 "Could not transition attempt %s to COMPLETED: %s", attempt_id, exc
             )
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     await _send_json(
         ws,
         {
@@ -364,7 +364,7 @@ async def _complete_interview(
 def _elapsed_seconds(started_at: datetime | None) -> int:
     if started_at is None:
         return 0
-    return int((datetime.now(timezone.utc) - started_at).total_seconds())
+    return int((datetime.now(UTC) - started_at).total_seconds())
 
 
 async def _timer_loop(

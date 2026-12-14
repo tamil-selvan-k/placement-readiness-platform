@@ -3,7 +3,7 @@
 import contextlib
 import logging
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import select
@@ -237,7 +237,7 @@ async def update_assignment_status(
         a.assignment_status = AssignmentStatus(new_status)
     except ValueError as exc:
         raise ValidationError(f"Invalid assignment status: {new_status}") from exc
-    a.updated_at = datetime.now(timezone.utc)
+    a.updated_at = datetime.now(UTC)
     await db.commit()
     await db.refresh(a)
     return a
@@ -467,7 +467,7 @@ async def start_interview(
         attempt_number=attempt_number,
         attempt_status=AttemptStatus.CREATED,
         plan_schema_version=1,
-        plan_generated_at=datetime.now(timezone.utc),
+        plan_generated_at=datetime.now(UTC),
         interview_plan_snapshot=plan,
         candidate_context_snapshot=candidate_context,
     )
@@ -574,7 +574,7 @@ async def transition_attempt(
     attempt = await get_attempt(db, attempt_id)
     _assert_valid_transition(attempt.attempt_status, new_status)
     attempt.attempt_status = new_status
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     if new_status == AttemptStatus.IN_PROGRESS and attempt.started_at is None:
         attempt.started_at = now
     if new_status == AttemptStatus.COMPLETED:
@@ -633,7 +633,7 @@ async def deliver_next_question(
     if question is None:
         raise ValidationError("No planned questions remaining")
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     question.question_status = InterviewQuestionStatus.DELIVERED
     question.delivered_at = now
 
@@ -725,13 +725,13 @@ async def record_response(
         response_language=response_language,
         is_final=is_final,
         idempotency_key=idempotency_key,
-        submitted_at=datetime.now(timezone.utc),
+        submitted_at=datetime.now(UTC),
     )
     db.add(response)
 
     if is_final:
         question.question_status = InterviewQuestionStatus.ANSWERED
-        question.answered_at = datetime.now(timezone.utc)
+        question.answered_at = datetime.now(UTC)
 
     await db.commit()
     await db.refresh(response)
@@ -894,7 +894,7 @@ async def record_event(
         event_category=event_category,
         event_type=event_type,
         actor_user_id=actor_user_id,
-        occurred_at=datetime.now(timezone.utc),
+        occurred_at=datetime.now(UTC),
         idempotency_key=idempotency_key,
         event_metadata=payload,
     )

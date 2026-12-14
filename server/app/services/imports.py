@@ -3,7 +3,7 @@
 import csv
 import io
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from fastapi import UploadFile
 from sqlalchemy import select
@@ -102,7 +102,7 @@ async def upload_import_csv(
         total_rows=len(rows),
         succeeded_rows=0,
         failed_rows=0,
-        created_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
     )
     db.add(job)
     await db.commit()
@@ -149,7 +149,7 @@ async def execute_import(
         raise ValidationError(f"Import job is not in a runnable state: {job.import_status.value}")
 
     # Mark as processing
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     job.import_status = ImportStatus.PROCESSING
     job.started_at = now
     await db.flush()
@@ -303,7 +303,7 @@ async def execute_import(
 
     job.succeeded_rows = succeeded
     job.failed_rows = failed
-    job.completed_at = datetime.now(timezone.utc)
+    job.completed_at = datetime.now(UTC)
     job.import_status = (
         ImportStatus.COMPLETED if failed == 0 else ImportStatus.PARTIALLY_FAILED
     )

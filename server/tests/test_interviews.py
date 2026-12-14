@@ -14,7 +14,7 @@ Covers (all from Plan.md §7.9 + task spec):
 """
 
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
@@ -102,7 +102,7 @@ def _make_attempt(
     a.failure_category = None
     a.failure_confirmed_at = None
     a.plan_generated_at = None
-    a.created_at = datetime.now(timezone.utc)
+    a.created_at = datetime.now(UTC)
     a.interview_plan_snapshot = {
         "schema_version": 1,
         "total_time_seconds": 1800,
@@ -150,7 +150,7 @@ def _make_question(
     q.question_status = status
     q.delivered_at = None
     q.answered_at = None
-    q.created_at = datetime.now(timezone.utc)
+    q.created_at = datetime.now(UTC)
     q.section_code = section
     return q
 
@@ -168,8 +168,8 @@ def _make_assignment(status: AssignmentStatus = AssignmentStatus.ASSIGNED) -> Ma
     a.scheduled_end_at = None
     a.available_until = None
     a.idempotency_key = "test-key-001"
-    a.created_at = datetime.now(timezone.utc)
-    a.updated_at = datetime.now(timezone.utc)
+    a.created_at = datetime.now(UTC)
+    a.updated_at = datetime.now(UTC)
     return a
 
 
@@ -180,10 +180,10 @@ def _make_event(idem_key: str = "evt-001") -> MagicMock:
     e.event_category = InterviewEventCategory.CONVERSATION
     e.event_type = "QUESTION_DELIVERED"
     e.actor_user_id = None
-    e.occurred_at = datetime.now(timezone.utc)
+    e.occurred_at = datetime.now(UTC)
     e.idempotency_key = idem_key
     e.event_metadata = None
-    e.created_at = datetime.now(timezone.utc)
+    e.created_at = datetime.now(UTC)
     return e
 
 
@@ -807,7 +807,7 @@ class TestCreditDebitTiming:
     async def test_institution_funding_skips_debit(self, mock_db: AsyncMock) -> None:
         attempt = _make_attempt(
             funding=FundingSource.INSTITUTION,
-            first_q_delivered=datetime.now(timezone.utc),
+            first_q_delivered=datetime.now(UTC),
         )
         mock_db.execute.return_value = _found(attempt)
 
@@ -907,7 +907,7 @@ class TestFollowUpBudget:
         # Attempt already IN_PROGRESS with first question delivered
         attempt = _make_attempt(
             status=AttemptStatus.IN_PROGRESS,
-            first_q_delivered=datetime.now(timezone.utc),
+            first_q_delivered=datetime.now(UTC),
         )
         question = _make_question(status=InterviewQuestionStatus.ANSWERED, sequence=1)
         question.interview_attempt_id = attempt.id

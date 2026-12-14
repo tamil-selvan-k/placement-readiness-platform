@@ -1,7 +1,7 @@
 """Authentication service: password hashing, JWT tokens, user registration/login."""
 
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from jose import JWTError, jwt
 from passlib.context import CryptContext
@@ -36,7 +36,7 @@ def create_access_token(
     institution_id: uuid.UUID | None = None,
 ) -> str:
     """Create a short-lived JWT access token."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     payload: dict[str, object] = {
         "sub": str(user_id),
         "roles": roles,
@@ -52,7 +52,7 @@ def create_access_token(
 
 def create_refresh_token(user_id: uuid.UUID) -> str:
     """Create a longer-lived JWT refresh token."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     payload: dict[str, object] = {
         "sub": str(user_id),
         "iat": now,
@@ -128,7 +128,7 @@ async def authenticate_user(db: AsyncSession, email: str, password: str) -> AppU
     if user.account_status != AccountStatus.ACTIVE:
         raise UnauthorizedError("Account is not active")
     # Update last_login_at
-    user.last_login_at = datetime.now(timezone.utc)
+    user.last_login_at = datetime.now(UTC)
     await db.commit()
     return user
 

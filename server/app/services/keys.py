@@ -3,7 +3,7 @@
 import hashlib
 import secrets
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -55,7 +55,7 @@ async def generate_group_key(
 
     plaintext = secrets.token_urlsafe(32)
     key_hash = _hash_key(plaintext)
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     expires_at = now + timedelta(hours=data.valid_hours)
 
     key = TemporaryGroupKey(
@@ -103,7 +103,7 @@ async def redeem_group_key(
         raise NotFoundError("GroupKey", "provided value")
 
     # Validate key status
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     if key.key_status == KeyStatus.REVOKED:
         raise ValidationError("Key has been revoked")
     if key.key_status == KeyStatus.EXPIRED or key.expires_at < now:
