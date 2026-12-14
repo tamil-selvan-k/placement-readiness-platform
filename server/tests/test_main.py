@@ -24,3 +24,11 @@ async def test_health(client: AsyncClient) -> None:
     response = await client.get("/health")
     assert response.status_code == 200
     assert response.json()["status"] == "healthy"
+
+
+async def test_security_headers_present(client: AsyncClient) -> None:
+    """Key security headers must be on every response."""
+    response = await client.get("/health")
+    assert response.headers.get("x-content-type-options") == "nosniff"
+    assert response.headers.get("x-frame-options") == "DENY"
+    assert "frame-ancestors" in response.headers.get("content-security-policy", "")

@@ -513,3 +513,118 @@ async def test_student_cannot_access_admin_endpoint() -> None:
         app.dependency_overrides.clear()
         # Clean up the test route
         app.routes[:] = [r for r in app.routes if getattr(r, "path", None) != "/test-admin-only"]
+
+
+# ---------------------------------------------------------------------------
+# Cookie-based authentication tests
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_access_token_cookie_set_on_login() -> None:
+    """Login must set both access_token and refresh_token as HTTP-only cookies."""
+    import uuid
+    from unittest.mock import AsyncMock, MagicMock
+
+    from httpx import ASGITransport, AsyncClient
+
+    from app.dependencies import get_db
+    from app.main import app
+    from app.models.enums import AccountStatus, UserRoleCode
+    from app.services.auth import hash_password
+
+    user_id = uuid.uuid4()
+    password = "SecurePass123"
+    password_hash = hash_password(password)
+
+    mock_user = MagicMock()
+    mock_user.id = user_id
+    mock_user.email = "cookietest@example.com"
+    mock_user.password_hash = password_hash
+    mock_user.account_status = AccountStatus.ACTIVE
+    mock_user.last_login_at = None
+
+    mock_role = MagicMock()
+    mock_role.role_code = UserRoleCode.STUDENT
+    mock_role.revoked_at = None
+
+    async def _mock_get_db():  # type: ignore[no-untyped-def]
+        db = AsyncMock()
+        db.commit = AsyncMock()
+        user_result = MagicMock()
+        user_result.scalar_one_or_none.return_value = mock_user
+        roles_result = MagicMock()
+        roles_result.scalars.return_value.all.return_value = [mock_role]
+        db.execute = AsyncMock(side_effect=[user_result, roles_result])
+        yield db
+
+    app.dependency_overrides[get_db] = _mock_get_db
+
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            resp = await client.post(
+                "/auth/login",
+                json={"email": "cookietest@example.com", "password": password},
+            )
+        assert resp.status_code == 200
+        # access_token in body
+        assert "access_token" in resp.json()
+        # refresh_token NOT in body
+        assert "refresh_token" not in resp.json()
+        # Both cookies must be set
+        assert "access_token" in resp.cookies, "access_token cookie missing"
+        assert "refresh_token" in resp.cookies, "refresh_token cookie missing"
+    finally:
+        app.dependency_overrides.clear()
+
+
+@pytest.mark.asyncio
+async def test_cookie_auth_works_without_bearer_header() -> None:
+    """get_current_user must accept the access_token cookie without an Authorization header."""
+    import uuid
+    from unittest.mock import AsyncMock, MagicMock
+
+    from fastapi import APIRouter, Depends
+    from httpx import ASGITransport, AsyncClient
+
+    from app.dependencies import get_current_user, get_db
+    from app.main import app
+    from app.models.enums import AccountStatus
+    from app.services.auth import create_access_token
+
+    user_id = uuid.uuid4()
+    mock_user = MagicMock()
+    mock_user.id = user_id
+    mock_user.account_status = AccountStatus.ACTIVE
+
+    _cookie_router = APIRouter()
+
+    @_cookie_router.get("/test-cookie-auth")
+    async def _cookie_protected(user: MagicMock = Depends(get_current_user)) -> dict[str, str]:
+        return {"user_id": str(user.id)}
+
+    app.include_router(_cookie_router)
+
+    async def _mock_get_db():  # type: ignore[no-untyped-def]
+        db = AsyncMock()
+        user_result = MagicMock()
+        user_result.scalar_one_or_none.return_value = mock_user
+        db.execute = AsyncMock(return_value=user_result)
+        yield db
+
+    app.dependency_overrides[get_db] = _mock_get_db
+
+    try:
+        token = create_access_token(user_id, ["STUDENT"])
+
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            # Send token as cookie only — no Authorization header
+            client.cookies.set("access_token", token)
+            resp = await client.get("/test-cookie-auth")
+        assert resp.status_code == 200, f"Cookie auth failed: {resp.text}"
+        assert resp.json()["user_id"] == str(user_id)
+    finally:
+        app.dependency_overrides.clear()
+        app.routes[:] = [r for r in app.routes if getattr(r, "path", None) != "/test-cookie-auth"]
+
+

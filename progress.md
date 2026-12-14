@@ -1,8 +1,8 @@
 # Progress
 
-> **Last updated:** 2026-12-14T12:05:00Z
+> **Last updated:** 2026-12-14T14:00:00Z
 > **Updated by:** claude
-> **Platform version:** 0.7.0 | **SRS:** 1.3 | **Schema:** 1.3 | **Phase:** 7
+> **Platform version:** 0.8.0 | **SRS:** 1.3 | **Schema:** 1.3 | **Phase:** 8
 
 ---
 
@@ -18,12 +18,11 @@
 - Build auth flow
 - Build role-specific dashboards
 
-### server — `0.7.0` — P1-P7 complete
+### server — `0.8.0` — P1-P8 complete
 **Tech:** Python FastAPI + SQLAlchemy 2.0 + Alembic + PyJWT + Redis
-**Last change:** P7 implemented — interview assignments (POST/GET/PATCH with group expansion and idempotency), interview attempt lifecycle (start, state machine CREATED→READY→IN_PROGRESS→COMPLETED/PAUSED/FAILED/EXPIRED/CANCELLED), interview plan generation (sections from config, mandatory question IDs from published question banks), Redis state manager (InterviewStateManager: initialize/get_state/update_state/clear), context checkpointing (checkpoint_context/restore_from_checkpoint), question management (deliver_next_question, record_response, generate_follow_up with follow-up budget enforcement and P9 LLM stub), interview events with idempotency, credit debit enforced only after first_question_delivered_at. 183 tests passing.
+**Last change:** P8 implemented — WebSocket interview session (`WS /interviews/{attempt_id}/ws`), single-active-connection enforcement via module dict + Redis lock, state machine PAUSED→EXPIRED grace period, timer loop, section transitions, follow-up budget enforcement, proctoring events. Security hardening: HTTP-only cookies for JWT (access_token + refresh_token), cookie-first auth in dependencies, SecurityHeadersMiddleware (nosniff, DENY, CSP, COOP, CORP), CORS tightened to named headers. Python 3.10 compat (timezone.utc). 225 tests passing.
 
 **Pending:**
-- Interview WebSocket & real-time (P8)
 - AI & external service integration (P9)
 - Evaluation & reporting (P10)
 

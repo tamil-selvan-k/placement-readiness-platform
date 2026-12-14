@@ -80,8 +80,43 @@ app/
 ### Interview orchestration (backend-controlled)
 The server owns the authoritative interview state. Before each interview the server generates a fixed plan (sections, mandatory questions, follow-up limits, timers) stored in PostgreSQL and mirrored to Redis for active-session speed. The LLM is handed one turn at a time and may only suggest follow-up wording within the permitted budget; it cannot advance sections or skip mandatory questions.
 
+### WebSocket interview session (Phase 8)
+Active interviews communicate over `WS /interviews/{attempt_id}/ws`. Auth: `access_token` HTTP-only cookie first, then `token` query param fallback. Single-active-connection is enforced by a module-level `_active_ws` dict plus a Redis lock (`ws:lock:{attempt_id}`). The lock is read before accepting to detect cross-instance duplicates.
+
+State machine: `CREATED → READY → IN_PROGRESS → COMPLETED / PAUSED / FAILED / EXPIRED / CANCELLED`; `PAUSED → IN_PROGRESS` on reconnect; `PAUSED → EXPIRED` on grace-period timeout.
+
+Background tasks: timer loop (`asyncio.create_task`), grace-period expiry. The `is_active` flag in `_on_disconnect` gates all three operations (deregistration, PAUSED transition, grace-period task) to prevent a kicked/evicted connection from touching the live session's state.
+
+Schema: `server/app/schemas/ws.py` — 8 server→client message types, 6 client→server types (Pydantic v2).
+Router: `server/app/routers/ws.py`.
+
 ### Transcription flow
 Browser mic → binary WebSocket frames → `transcription-service /ws/transcribe` → faster-whisper `large-v3` (CTranslate2 + BatchedInferencePipeline + silero VAD) → transcript returned as JSON. HTTP file upload also available via POST `/transcribe`. The model uses SelfDisposingModel with ref-counted TTL-based auto-unload.
+
+### Authentication & security (Phase 8+)
+JWT tokens are delivered as **HTTP-only cookies** — never in `localStorage`.
+
+| Token | Delivery |
+|---|---|
+| `access_token` | JSON body **and** `HttpOnly; SameSite=Strict` cookie |
+| `refresh_token` | `HttpOnly; SameSite=Strict` cookie **only** (never in body) |
+
+`get_current_user` checks the `access_token` cookie first, then falls back to `Authorization: Bearer` header. Same pattern for `get_optional_user`.
+
+`SECURE_COOKIES=True` env var must be set in production (HTTPS) — sets the `Secure` flag on cookies.
+
+Security headers injected by `SecurityHeadersMiddleware` on every response:
+- `X-Content-Type-Options: nosniff`
+- `X-Frame-Options: DENY`
+- `Content-Security-Policy: frame-ancestors 'none'`
+- `Referrer-Policy: strict-origin-when-cross-origin`
+- `Cross-Origin-Opener-Policy: same-origin`
+- `Cross-Origin-Resource-Policy: same-origin`
+
+CORS `allow_headers` is restricted to `["Authorization", "Content-Type", "X-Request-Id"]` — not `*`.
+
+### Python version notes
+Runtime targets **Python 3.10+**: use `datetime.now(timezone.utc)` not `datetime.now(UTC)` (`datetime.UTC` was added in 3.11). Ruff rule `UP017` is suppressed in `server/pyproject.toml` to prevent auto-rewrite. mypy `python_version` stays `3.11` (needed for `enum.StrEnum` stubs).
 
 ### Scoring formula (non-negotiable)
 `Overall = (Technical × 0.98) + (Communication × 0.02)`  
