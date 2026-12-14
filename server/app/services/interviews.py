@@ -51,7 +51,7 @@ _VALID_TRANSITIONS: dict[AttemptStatus, set[AttemptStatus]] = {
         AttemptStatus.EXPIRED,
         AttemptStatus.CANCELLED,
     },
-    AttemptStatus.PAUSED: {AttemptStatus.IN_PROGRESS},
+    AttemptStatus.PAUSED: {AttemptStatus.IN_PROGRESS, AttemptStatus.EXPIRED},
     AttemptStatus.COMPLETED: set(),
     AttemptStatus.FAILED: set(),
     AttemptStatus.CANCELLED: set(),
@@ -690,8 +690,9 @@ async def record_response(
             CandidateResponse.idempotency_key == idempotency_key
         )
     )
-    if existing.scalar_one_or_none() is not None:
-        return existing.scalar_one_or_none()  # type: ignore[return-value]
+    ex = existing.scalar_one_or_none()
+    if ex is not None:
+        return ex
 
     q_result = await db.execute(
         select(InterviewQuestion).where(
