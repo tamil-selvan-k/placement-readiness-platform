@@ -30,10 +30,15 @@ class Settings(BaseSettings):
     # Cookies — set SECURE_COOKIES=true in production (requires HTTPS)
     SECURE_COOKIES: bool = False
 
-    # LLM (DeepSeek primary)
+    # LLM provider — set LLM_PROVIDER to switch (deepseek|openai|groq|gemini)
+    # Only LLM_PROVIDER + LLM_API_KEY are required; base URL and model default
+    # to sensible values per provider so a single env change switches everything.
+    LLM_PROVIDER: str = "deepseek"
     LLM_API_KEY: str = ""
-    LLM_API_BASE_URL: str = "https://api.deepseek.com/v1"
-    LLM_MODEL: str = "deepseek-chat"
+    # Leave blank to use the provider default base URL
+    LLM_API_BASE_URL: str = ""
+    # Leave blank to use the provider default model
+    LLM_MODEL: str = ""
     LLM_MAX_TOKENS: int = 2048
     LLM_TEMPERATURE: float = 0.7
 

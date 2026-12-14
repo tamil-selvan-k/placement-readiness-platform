@@ -1,8 +1,20 @@
-"""LLM service: provider abstraction, retry logic, and tracking (Phase 9.1).
+"""LLM service: provider abstraction, retry logic, and DB tracking (Phase 9.1).
 
-Provider: DeepSeek (OpenAI-compatible API) is the primary provider.
-Retries: exponential backoff, up to 3 attempts on 5xx / network errors.
-Tracking: every call creates LLMRun + LLMCallAttempt rows.
+Architecture (creational pattern):
+  BaseLLMAdapter  ← protocol / interface
+    OpenAICompatibleAdapter  ← DeepSeek, Groq, OpenAI (all share the same API shape)
+    GeminiAdapter             ← Google Gemini (different request / response format)
+
+  create_llm_adapter(settings) → BaseLLMAdapter   ← factory
+  LLMService(settings)         ← uses the factory; callers never touch adapters directly
+
+Switching providers requires only env var changes:
+  LLM_PROVIDER=groq  LLM_API_KEY=...  → Groq with Llama default model
+  LLM_PROVIDER=gemini  LLM_API_KEY=... → Gemini Flash
+  LLM_PROVIDER=openai  LLM_API_KEY=... → GPT-4o-mini
+  LLM_PROVIDER=deepseek  LLM_API_KEY=... → DeepSeek Chat (default)
+
+Optionally override LLM_API_BASE_URL and LLM_MODEL per provider.
 """
 
 import asyncio
@@ -10,8 +22,9 @@ import json
 import logging
 import time
 import uuid
+from dataclasses import dataclass
 from decimal import Decimal
-from typing import Any, TypeVar
+from typing import Any
 
 import httpx
 from pydantic import BaseModel
@@ -24,27 +37,264 @@ from app.services.prompts import get_or_create_template, render_template
 
 logger = logging.getLogger(__name__)
 
-T = TypeVar("T", bound=BaseModel)
-
 _MAX_RETRIES: int = 3
 _BASE_DELAY_SECONDS: float = 1.0
-
-# Approximate DeepSeek pricing (USD per 1M tokens)
-_INPUT_PRICE_PER_MILLION: Decimal = Decimal("0.14")
-_OUTPUT_PRICE_PER_MILLION: Decimal = Decimal("0.28")
 
 
 class LLMError(Exception):
     """Raised when an LLM call fails after all retries."""
 
 
+# ---------------------------------------------------------------------------
+# Provider metadata — per-provider defaults and pricing
+# ---------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class _ProviderDefaults:
+    provider_enum: LLMProvider
+    base_url: str
+    default_model: str
+    input_price_per_million: Decimal   # USD
+    output_price_per_million: Decimal  # USD
+
+
+_PROVIDER_DEFAULTS: dict[str, _ProviderDefaults] = {
+    "deepseek": _ProviderDefaults(
+        provider_enum=LLMProvider.DEEPSEEK,
+        base_url="https://api.deepseek.com/v1",
+        default_model="deepseek-chat",
+        input_price_per_million=Decimal("0.14"),
+        output_price_per_million=Decimal("0.28"),
+    ),
+    "openai": _ProviderDefaults(
+        provider_enum=LLMProvider.OPENAI,
+        base_url="https://api.openai.com/v1",
+        default_model="gpt-4o-mini",
+        input_price_per_million=Decimal("0.15"),
+        output_price_per_million=Decimal("0.60"),
+    ),
+    "groq": _ProviderDefaults(
+        provider_enum=LLMProvider.GROQ,
+        base_url="https://api.groq.com/openai/v1",
+        default_model="llama-3.3-70b-versatile",
+        input_price_per_million=Decimal("0.59"),
+        output_price_per_million=Decimal("0.79"),
+    ),
+    "gemini": _ProviderDefaults(
+        provider_enum=LLMProvider.GEMINI,
+        base_url="https://generativelanguage.googleapis.com/v1beta",
+        default_model="gemini-2.0-flash-exp",
+        input_price_per_million=Decimal("0.075"),
+        output_price_per_million=Decimal("0.30"),
+    ),
+}
+
+
+# ---------------------------------------------------------------------------
+# Adapter protocol
+# ---------------------------------------------------------------------------
+
+class BaseLLMAdapter:
+    """Interface every provider adapter must satisfy."""
+
+    @property
+    def provider(self) -> LLMProvider:  # pragma: no cover
+        raise NotImplementedError
+
+    @property
+    def input_price_per_million(self) -> Decimal:  # pragma: no cover
+        raise NotImplementedError
+
+    @property
+    def output_price_per_million(self) -> Decimal:  # pragma: no cover
+        raise NotImplementedError
+
+    async def complete(
+        self,
+        system_prompt: str,
+        user_prompt: str,
+        model: str,
+        max_tokens: int,
+        temperature: float,
+    ) -> tuple[str, dict[str, Any]]:
+        """Call the provider and return (response_text, usage_dict).
+
+        usage_dict must contain at least:
+            prompt_tokens: int
+            completion_tokens: int
+        """
+        raise NotImplementedError  # pragma: no cover
+
+
+# ---------------------------------------------------------------------------
+# OpenAI-compatible adapter  (DeepSeek, Groq, OpenAI all share this format)
+# ---------------------------------------------------------------------------
+
+class OpenAICompatibleAdapter(BaseLLMAdapter):
+    """Adapter for any provider that speaks the OpenAI /chat/completions API."""
+
+    def __init__(self, defaults: _ProviderDefaults, api_key: str, base_url: str) -> None:
+        self._defaults = defaults
+        self._api_key = api_key
+        self._base_url = base_url.rstrip("/")
+
+    @property
+    def provider(self) -> LLMProvider:
+        return self._defaults.provider_enum
+
+    @property
+    def input_price_per_million(self) -> Decimal:
+        return self._defaults.input_price_per_million
+
+    @property
+    def output_price_per_million(self) -> Decimal:
+        return self._defaults.output_price_per_million
+
+    async def complete(
+        self,
+        system_prompt: str,
+        user_prompt: str,
+        model: str,
+        max_tokens: int,
+        temperature: float,
+    ) -> tuple[str, dict[str, Any]]:
+        payload: dict[str, Any] = {
+            "model": model,
+            "messages": [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_prompt},
+            ],
+            "max_tokens": max_tokens,
+            "temperature": temperature,
+        }
+        headers = {
+            "Authorization": f"Bearer {self._api_key}",
+            "Content-Type": "application/json",
+        }
+        async with httpx.AsyncClient(timeout=60.0) as client:
+            response = await client.post(
+                f"{self._base_url}/chat/completions",
+                json=payload,
+                headers=headers,
+            )
+            response.raise_for_status()
+            data: dict[str, Any] = response.json()
+
+        content: str = data["choices"][0]["message"]["content"]
+        usage: dict[str, Any] = data.get("usage", {})
+        return content, usage
+
+
+# ---------------------------------------------------------------------------
+# Gemini adapter  (Google GenerativeLanguage API — different shape)
+# ---------------------------------------------------------------------------
+
+class GeminiAdapter(BaseLLMAdapter):
+    """Adapter for Google Gemini (generateContent API)."""
+
+    def __init__(self, defaults: _ProviderDefaults, api_key: str, base_url: str) -> None:
+        self._defaults = defaults
+        self._api_key = api_key
+        self._base_url = base_url.rstrip("/")
+
+    @property
+    def provider(self) -> LLMProvider:
+        return LLMProvider.GEMINI
+
+    @property
+    def input_price_per_million(self) -> Decimal:
+        return self._defaults.input_price_per_million
+
+    @property
+    def output_price_per_million(self) -> Decimal:
+        return self._defaults.output_price_per_million
+
+    async def complete(
+        self,
+        system_prompt: str,
+        user_prompt: str,
+        model: str,
+        max_tokens: int,
+        temperature: float,
+    ) -> tuple[str, dict[str, Any]]:
+        url = f"{self._base_url}/models/{model}:generateContent"
+        payload: dict[str, Any] = {
+            "system_instruction": {"parts": [{"text": system_prompt}]},
+            "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
+            "generationConfig": {
+                "maxOutputTokens": max_tokens,
+                "temperature": temperature,
+                "responseMimeType": "application/json",
+            },
+        }
+        async with httpx.AsyncClient(timeout=60.0) as client:
+            response = await client.post(
+                url,
+                json=payload,
+                params={"key": self._api_key},
+                headers={"Content-Type": "application/json"},
+            )
+            response.raise_for_status()
+            data: dict[str, Any] = response.json()
+
+        content: str = data["candidates"][0]["content"]["parts"][0]["text"]
+        meta = data.get("usageMetadata", {})
+        usage: dict[str, Any] = {
+            "prompt_tokens": meta.get("promptTokenCount", 0),
+            "completion_tokens": meta.get("candidatesTokenCount", 0),
+        }
+        return content, usage
+
+
+# ---------------------------------------------------------------------------
+# Factory
+# ---------------------------------------------------------------------------
+
+def create_llm_adapter(settings: Settings) -> BaseLLMAdapter:
+    """Return the correct adapter for *settings.LLM_PROVIDER*.
+
+    Raises ValueError for unknown provider names.
+    """
+    provider_key = settings.LLM_PROVIDER.lower()
+    defaults = _PROVIDER_DEFAULTS.get(provider_key)
+    if defaults is None:
+        raise ValueError(
+            f"Unknown LLM_PROVIDER '{settings.LLM_PROVIDER}'. "
+            f"Supported: {list(_PROVIDER_DEFAULTS)}"
+        )
+
+    base_url = settings.LLM_API_BASE_URL or defaults.base_url
+
+    if provider_key == "gemini":
+        return GeminiAdapter(defaults, settings.LLM_API_KEY, base_url)
+
+    # DeepSeek, OpenAI, Groq — all OpenAI-compatible
+    return OpenAICompatibleAdapter(defaults, settings.LLM_API_KEY, base_url)
+
+
+# ---------------------------------------------------------------------------
+# LLMService — the only public class callers should import
+# ---------------------------------------------------------------------------
+
 class LLMService:
-    """Provider-agnostic LLM service with retry logic and DB tracking."""
+    """Provider-agnostic LLM service with retry logic and DB tracking.
+
+    Usage:
+        svc = LLMService(settings)      # adapter selected by LLM_PROVIDER env var
+        result = await svc.call(db, operation_type, variables, OutputModel)
+    """
 
     def __init__(self, settings: Settings) -> None:
         self._settings = settings
+        self._adapter: BaseLLMAdapter = create_llm_adapter(settings)
 
-    async def call(
+    @property
+    def _model(self) -> str:
+        return self._settings.LLM_MODEL or _PROVIDER_DEFAULTS[
+            self._settings.LLM_PROVIDER.lower()
+        ].default_model
+
+    async def call[T: BaseModel](
         self,
         db: AsyncSession,
         operation_type: LLMOperationType,
@@ -56,7 +306,7 @@ class LLMService:
         job_description_id: uuid.UUID | None = None,
         candidate_response_id: uuid.UUID | None = None,
     ) -> T:
-        """Call the LLM, track the run in DB, and return a validated Pydantic model.
+        """Call the configured LLM, track the run in DB, return a Pydantic model.
 
         Raises:
             LLMError: if all retry attempts fail.
@@ -84,8 +334,8 @@ class LLMService:
                 id=str(uuid.uuid4()),
                 llm_run_id=llm_run.id,
                 attempt_number=attempt_num,
-                provider=LLMProvider.DEEPSEEK,
-                model_name=self._settings.LLM_MODEL,
+                provider=self._adapter.provider,
+                model_name=self._model,
                 attempt_status=AsyncStatus.RUNNING,
             )
             db.add(call_attempt)
@@ -94,29 +344,37 @@ class LLMService:
             start_time = time.monotonic()
 
             try:
-                result_text, usage = await self._http_call(system_prompt, user_prompt)
+                result_text, usage = await self._adapter.complete(
+                    system_prompt,
+                    user_prompt,
+                    self._model,
+                    self._settings.LLM_MAX_TOKENS,
+                    self._settings.LLM_TEMPERATURE,
+                )
                 latency_ms = int((time.monotonic() - start_time) * 1000)
 
-                parsed = self._parse_output(result_text, output_model)
+                parsed = _parse_output(result_text, output_model)
 
-                # Record success
                 input_tokens: int = usage.get("prompt_tokens", 0)
                 output_tokens: int = usage.get("completion_tokens", 0)
                 total_cost = (
-                    Decimal(str(input_tokens)) * _INPUT_PRICE_PER_MILLION / Decimal("1000000")
-                    + Decimal(str(output_tokens)) * _OUTPUT_PRICE_PER_MILLION / Decimal("1000000")
+                    Decimal(str(input_tokens))
+                    * self._adapter.input_price_per_million
+                    / Decimal("1000000")
+                    + Decimal(str(output_tokens))
+                    * self._adapter.output_price_per_million
+                    / Decimal("1000000")
                 )
                 call_attempt.attempt_status = AsyncStatus.SUCCEEDED
                 call_attempt.input_tokens = input_tokens
                 call_attempt.output_tokens = output_tokens
-                call_attempt.input_price_per_million = _INPUT_PRICE_PER_MILLION
-                call_attempt.output_price_per_million = _OUTPUT_PRICE_PER_MILLION
+                call_attempt.input_price_per_million = self._adapter.input_price_per_million
+                call_attempt.output_price_per_million = self._adapter.output_price_per_million
                 call_attempt.total_cost = total_cost
                 call_attempt.latency_ms = latency_ms
 
                 llm_run.run_status = AsyncStatus.SUCCEEDED
                 await db.commit()
-
                 return parsed
 
             except httpx.HTTPStatusError as exc:
@@ -132,10 +390,7 @@ class LLMService:
                     delay = _BASE_DELAY_SECONDS * (2.0 ** (attempt_num - 1))
                     logger.warning(
                         "LLM HTTP %d on attempt %d/%d, retrying in %.1fs",
-                        exc.response.status_code,
-                        attempt_num,
-                        _MAX_RETRIES,
-                        delay,
+                        exc.response.status_code, attempt_num, _MAX_RETRIES, delay,
                     )
                     await asyncio.sleep(delay)
                     continue
@@ -154,10 +409,7 @@ class LLMService:
                     delay = _BASE_DELAY_SECONDS * (2.0 ** (attempt_num - 1))
                     logger.warning(
                         "LLM network error on attempt %d/%d, retrying in %.1fs: %s",
-                        attempt_num,
-                        _MAX_RETRIES,
-                        delay,
-                        exc,
+                        attempt_num, _MAX_RETRIES, delay, exc,
                     )
                     await asyncio.sleep(delay)
                     continue
@@ -174,7 +426,6 @@ class LLMService:
                 await db.flush()
                 break
 
-        # All attempts exhausted
         llm_run.run_status = AsyncStatus.FAILED
         llm_run.error_code = type(last_error).__name__ if last_error else "UNKNOWN"
         llm_run.error_message = str(last_error) if last_error else "Unknown error"
@@ -184,63 +435,36 @@ class LLMService:
             f"LLM call failed after {_MAX_RETRIES} attempts: {last_error}"
         ) from last_error
 
-    async def _http_call(
-        self,
-        system_prompt: str,
-        user_prompt: str,
-    ) -> tuple[str, dict[str, Any]]:
-        """POST to the LLM API and return (content_text, usage_dict)."""
-        payload: dict[str, Any] = {
-            "model": self._settings.LLM_MODEL,
-            "messages": [
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": user_prompt},
-            ],
-            "max_tokens": self._settings.LLM_MAX_TOKENS,
-            "temperature": self._settings.LLM_TEMPERATURE,
-        }
-        headers: dict[str, str] = {
-            "Authorization": f"Bearer {self._settings.LLM_API_KEY}",
-            "Content-Type": "application/json",
-        }
-        async with httpx.AsyncClient(timeout=60.0) as client:
-            response = await client.post(
-                f"{self._settings.LLM_API_BASE_URL}/chat/completions",
-                json=payload,
-                headers=headers,
-            )
-            response.raise_for_status()
-            data: dict[str, Any] = response.json()
 
-        content: str = data["choices"][0]["message"]["content"]
-        usage: dict[str, Any] = data.get("usage", {})
-        return content, usage
+# ---------------------------------------------------------------------------
+# Shared output parser (provider-agnostic)
+# ---------------------------------------------------------------------------
 
-    def _parse_output(self, text: str, output_model: type[T]) -> T:
-        """Parse JSON from LLM response text and validate against *output_model*."""
-        text = text.strip()
+def _parse_output[T: BaseModel](text: str, output_model: type[T]) -> T:
+    """Parse JSON from LLM response text and validate against *output_model*."""
+    text = text.strip()
 
-        # Strip markdown code fences if present
-        if text.startswith("```"):
-            lines = text.split("\n")
-            inner: list[str] = []
-            in_block = False
-            for line in lines:
-                if line.startswith("```") and not in_block:
-                    in_block = True
-                    continue
-                if line.startswith("```") and in_block:
-                    break
-                if in_block:
-                    inner.append(line)
-            text = "\n".join(inner)
+    # Strip markdown code fences if present
+    if text.startswith("```"):
+        lines = text.split("\n")
+        inner: list[str] = []
+        in_block = False
+        for line in lines:
+            if line.startswith("```") and not in_block:
+                in_block = True
+                continue
+            if line.startswith("```") and in_block:
+                break
+            if in_block:
+                inner.append(line)
+        text = "\n".join(inner)
 
-        try:
-            data: Any = json.loads(text)
-        except json.JSONDecodeError as exc:
-            raise LLMError(f"Failed to parse LLM response as JSON: {exc}") from exc
+    try:
+        data: Any = json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise LLMError(f"Failed to parse LLM response as JSON: {exc}") from exc
 
-        try:
-            return output_model.model_validate(data)
-        except Exception as exc:
-            raise LLMError(f"Failed to validate LLM response schema: {exc}") from exc
+    try:
+        return output_model.model_validate(data)
+    except Exception as exc:
+        raise LLMError(f"Failed to validate LLM response schema: {exc}") from exc

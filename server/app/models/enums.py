@@ -255,6 +255,8 @@ class LLMProvider(StrEnum):
     DEEPSEEK = "DEEPSEEK"
     OPENAI = "OPENAI"
     ANTHROPIC = "ANTHROPIC"
+    GROQ = "GROQ"
+    GEMINI = "GEMINI"
     OTHER = "OTHER"
 
 
