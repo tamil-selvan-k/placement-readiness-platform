@@ -1,6 +1,6 @@
 # Progress
 
-> **Last updated:** 2026-12-14T20:00:00Z
+> **Last updated:** 2026-12-14T21:30:00Z
 > **Updated by:** claude
 > **Platform version:** 0.10.0 | **SRS:** 1.3 | **Schema:** 1.3 | **Phase:** 10
 
@@ -20,7 +20,7 @@
 
 ### server — `0.10.0` — P1-P10 complete
 **Tech:** Python FastAPI + SQLAlchemy 2.0 + Alembic + PyJWT + Redis + httpx
-**Last change:** P10 implemented — post-interview agentic pipeline (EvaluationAgent + ReportAgent), AgentRunner multi-turn loop (max 12 turns, tool calls logged in agent_tool_call table), complete_with_tools() for OpenAI-compatible + Gemini adapters, evaluation scoring (3 types: TECHNICAL/COMMUNICATION/BEHAVIOURAL), report generation with learning resource recommendations, 5 report endpoints (GET report/evaluations/recommendations, POST/DELETE consent), Alembic migration 0002. 268 tests passing, ruff+mypy clean.
+**Last change:** Authz hardening — `_assert_owns_attempt` ownership gate added to all 9 student-facing attempt endpoints (PATCH status, GET/POST questions, respond, follow-up, checkpoint, events). `GET /interviews/{id}` now has dual-path: student ownership vs trainer institution scope. Removed 7 Phase 10 bugs found in code review (pipeline double-fire, recommendations not scoped, skill_gaps ignored, weighted formula missing, N+1, exceptions swallowed, messages_history lost). 276 tests passing, ruff+mypy clean.
 
 **Pending:**
 - Trainer dashboard endpoints (P11)

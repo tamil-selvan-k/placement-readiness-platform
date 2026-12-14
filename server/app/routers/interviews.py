@@ -9,7 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.dependencies import get_db, get_redis, require_active_user, require_role
-from app.exceptions import NotFoundError
+from app.exceptions import ForbiddenError, NotFoundError, ValidationError
 from app.models.enums import (
     AttemptStatus,
     InterviewEventCategory,
@@ -17,6 +17,7 @@ from app.models.enums import (
     UserRoleCode,
 )
 from app.models.identity import StudentProfile, TrainerProfile
+from app.models.interview import InterviewAttempt
 from app.schemas.interviews import (
     AssignmentCreate,
     AssignmentResponse,
@@ -65,6 +66,26 @@ async def _get_trainer_profile(db: AsyncSession, user_id: uuid.UUID) -> TrainerP
 
 def _make_state_manager(redis: aioredis.Redis) -> InterviewStateManager:
     return InterviewStateManager(redis)
+
+
+async def _assert_owns_attempt(
+    db: AsyncSession,
+    attempt_id: uuid.UUID,
+    current_user: Any,
+) -> None:
+    """Raise 404 if the attempt does not belong to the current user's student profile.
+
+    Returns 404 (not 403) intentionally — avoids leaking that the attempt exists.
+    """
+    sp = await _get_student_profile(db, current_user.id)
+    result = await db.execute(
+        select(InterviewAttempt).where(
+            InterviewAttempt.id == attempt_id,
+            InterviewAttempt.student_profile_id == sp.id,
+        )
+    )
+    if result.scalar_one_or_none() is None:
+        raise NotFoundError("InterviewAttempt", str(attempt_id))
 
 
 # ---------------------------------------------------------------------------
@@ -218,10 +239,30 @@ async def list_my_attempts(
 @router.get("/interviews/{attempt_id}", response_model=AttemptResponse)
 async def get_attempt(
     attempt_id: uuid.UUID,
-    institution_id: uuid.UUID = Query(...),
+    institution_id: uuid.UUID | None = Query(default=None),
     db: AsyncSession = Depends(get_db),
-    _current_user: Any = Depends(require_active_user),
+    current_user: Any = Depends(require_active_user),
 ) -> AttemptResponse:
+    # Student path: ownership check — institution_id not required.
+    sp_result = await db.execute(
+        select(StudentProfile).where(StudentProfile.user_id == current_user.id)
+    )
+    sp = sp_result.scalar_one_or_none()
+    if sp is not None:
+        result = await db.execute(
+            select(InterviewAttempt).where(
+                InterviewAttempt.id == attempt_id,
+                InterviewAttempt.student_profile_id == sp.id,
+            )
+        )
+        attempt = result.scalar_one_or_none()
+        if attempt is None:
+            raise NotFoundError("InterviewAttempt", str(attempt_id))
+        return AttemptResponse.model_validate(attempt)
+
+    # Trainer / admin path: institution_id required for tenant scoping.
+    if institution_id is None:
+        raise ForbiddenError("institution_id is required for trainer access")
     attempt = await svc.get_attempt(db, attempt_id, institution_id=institution_id)
     return AttemptResponse.model_validate(attempt)
 
@@ -231,10 +272,9 @@ async def patch_attempt_status(
     attempt_id: uuid.UUID,
     data: AttemptStatusPatch,
     db: AsyncSession = Depends(get_db),
-    _current_user: Any = Depends(require_active_user),
+    current_user: Any = Depends(require_active_user),
 ) -> AttemptResponse:
-    from app.exceptions import ValidationError
-
+    await _assert_owns_attempt(db, attempt_id, current_user)
     try:
         new_status = AttemptStatus(data.attempt_status)
     except ValueError as exc:
@@ -271,6 +311,7 @@ async def deliver_next_question(
     redis: aioredis.Redis = Depends(get_redis),
     current_user: Any = Depends(require_active_user),
 ) -> QuestionResponse:
+    await _assert_owns_attempt(db, attempt_id, current_user)
     state_manager = _make_state_manager(redis)
     await svc.restore_from_checkpoint(db, state_manager, attempt_id)
     question = await svc.deliver_next_question(db, state_manager, attempt_id)
@@ -283,8 +324,9 @@ async def deliver_next_question(
 async def list_questions(
     attempt_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
-    _current_user: Any = Depends(require_active_user),
+    current_user: Any = Depends(require_active_user),
 ) -> list[QuestionResponse]:
+    await _assert_owns_attempt(db, attempt_id, current_user)
     questions = await svc.list_questions(db, attempt_id)
     return [QuestionResponse.model_validate(q) for q in questions]
 
@@ -299,8 +341,9 @@ async def submit_response(
     question_id: uuid.UUID,
     data: ResponseSubmit,
     db: AsyncSession = Depends(get_db),
-    _current_user: Any = Depends(require_active_user),
+    current_user: Any = Depends(require_active_user),
 ) -> CandidateResponseResponse:
+    await _assert_owns_attempt(db, attempt_id, current_user)
     response = await svc.record_response(
         db,
         attempt_id,
@@ -326,8 +369,9 @@ async def generate_follow_up(
     data: FollowUpRequest,
     db: AsyncSession = Depends(get_db),
     redis: aioredis.Redis = Depends(get_redis),
-    _current_user: Any = Depends(require_active_user),
+    current_user: Any = Depends(require_active_user),
 ) -> QuestionResponse:
+    await _assert_owns_attempt(db, attempt_id, current_user)
     state_manager = _make_state_manager(redis)
     question = await svc.generate_follow_up(
         db, state_manager, attempt_id, question_id, data.response_summary
@@ -345,8 +389,9 @@ async def checkpoint(
     attempt_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
     redis: aioredis.Redis = Depends(get_redis),
-    _current_user: Any = Depends(require_active_user),
+    current_user: Any = Depends(require_active_user),
 ) -> None:
+    await _assert_owns_attempt(db, attempt_id, current_user)
     state_manager = _make_state_manager(redis)
     await svc.checkpoint_context(db, state_manager, attempt_id)
 
@@ -367,11 +412,10 @@ async def record_event(
     db: AsyncSession = Depends(get_db),
     current_user: Any = Depends(require_active_user),
 ) -> EventResponse:
+    await _assert_owns_attempt(db, attempt_id, current_user)
     try:
         category = InterviewEventCategory(data.event_category)
     except ValueError as exc:
-        from app.exceptions import ValidationError
-
         raise ValidationError(f"Invalid event category: {data.event_category}") from exc
 
     event = await svc.record_event(
@@ -392,8 +436,9 @@ async def list_events(
     offset: int = Query(default=0, ge=0),
     limit: int = Query(default=100, ge=1, le=500),
     db: AsyncSession = Depends(get_db),
-    _current_user: Any = Depends(require_active_user),
+    current_user: Any = Depends(require_active_user),
 ) -> list[EventResponse]:
+    await _assert_owns_attempt(db, attempt_id, current_user)
     events = await svc.list_events(db, attempt_id, offset=offset, limit=limit)
     return [EventResponse.model_validate(e) for e in events]
 

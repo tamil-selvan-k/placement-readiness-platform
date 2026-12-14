@@ -1037,3 +1037,82 @@ class TestEligibilityValidation:
                 student_profile_id=student_id,
                 assignment_id=None,
             )
+
+
+# ---------------------------------------------------------------------------
+# Authz: ownership checks on interview endpoints
+# ---------------------------------------------------------------------------
+
+
+def _make_sp_stub(sp_id: uuid.UUID, user_id: uuid.UUID) -> MagicMock:
+    sp = MagicMock()
+    sp.id = sp_id
+    sp.user_id = user_id
+    return sp
+
+
+def _make_attempt_stub(attempt_id: uuid.UUID, sp_id: uuid.UUID) -> MagicMock:
+    attempt = MagicMock()
+    attempt.id = attempt_id
+    attempt.student_profile_id = sp_id
+    return attempt
+
+
+class TestAssertOwnsAttempt:
+    """Unit tests for _assert_owns_attempt helper (routers/interviews.py)."""
+
+    @pytest.mark.asyncio
+    async def test_owner_passes(self, mock_db: AsyncMock) -> None:
+        from app.routers.interviews import _assert_owns_attempt
+
+        sp_id = uuid.uuid4()
+        attempt_id = uuid.uuid4()
+        user = MagicMock()
+        user.id = uuid.uuid4()
+
+        sp = _make_sp_stub(sp_id, user.id)
+        attempt = _make_attempt_stub(attempt_id, sp_id)
+
+        mock_db.execute.side_effect = [
+            _found(sp),
+            _found(attempt),
+        ]
+
+        # Should not raise
+        await _assert_owns_attempt(mock_db, attempt_id, user)
+
+    @pytest.mark.asyncio
+    async def test_non_owner_raises_404(self, mock_db: AsyncMock) -> None:
+        from app.exceptions import NotFoundError
+        from app.routers.interviews import _assert_owns_attempt
+
+        sp_id = uuid.uuid4()
+        attempt_id = uuid.uuid4()
+        user = MagicMock()
+        user.id = uuid.uuid4()
+
+        sp = _make_sp_stub(sp_id, user.id)
+
+        mock_db.execute.side_effect = [
+            _found(sp),
+            _found(None),   # attempt not owned by this student
+        ]
+
+        with pytest.raises(NotFoundError):
+            await _assert_owns_attempt(mock_db, attempt_id, user)
+
+    @pytest.mark.asyncio
+    async def test_no_student_profile_raises_404(self, mock_db: AsyncMock) -> None:
+        from app.exceptions import NotFoundError
+        from app.routers.interviews import _assert_owns_attempt
+
+        attempt_id = uuid.uuid4()
+        user = MagicMock()
+        user.id = uuid.uuid4()
+
+        mock_db.execute.side_effect = [
+            _found(None),   # no StudentProfile at all
+        ]
+
+        with pytest.raises(NotFoundError):
+            await _assert_owns_attempt(mock_db, attempt_id, user)
