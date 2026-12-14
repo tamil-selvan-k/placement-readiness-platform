@@ -662,6 +662,125 @@ class TestAssignmentCreation:
                 idempotency_key="assign-invalid",
             )
 
+    @pytest.mark.asyncio
+    async def test_group_assignment_creates_one_per_member(
+        self, mock_db: AsyncMock
+    ) -> None:
+        group_id = uuid.uuid4()
+        enrollment_id = uuid.uuid4()
+        trainer_id = uuid.uuid4()
+
+        member1 = MagicMock()
+        member1.session_enrollment_id = uuid.uuid4()
+        member1.id = uuid.uuid4()
+
+        member2 = MagicMock()
+        member2.session_enrollment_id = uuid.uuid4()
+        member2.id = uuid.uuid4()
+
+        inst_id = uuid.uuid4()
+        sim1 = MagicMock()
+        sim1.student_profile_id = uuid.uuid4()
+        sim1.institution_id = inst_id
+
+        sim2 = MagicMock()
+        sim2.student_profile_id = uuid.uuid4()
+        sim2.institution_id = inst_id
+
+        se1 = MagicMock()
+        se1.student_institution_membership_id = uuid.uuid4()
+        se2 = MagicMock()
+        se2.student_institution_membership_id = uuid.uuid4()
+
+        def _scalars_members(mocks: list[Any]) -> MagicMock:
+            r = MagicMock()
+            r.scalars.return_value.all.return_value = mocks
+            return r
+
+        # Order matches service: first loop builds targets (SE+SIM per member),
+        # second loop runs dup checks and creates assignments.
+        mock_db.execute.side_effect = [
+            _found(None),                          # top-level idempotency — no existing
+            _found(MagicMock()),                   # enrollment exists
+            _scalars_members([member1, member2]),  # group members
+            _found(se1),                           # SE for member1
+            _found(sim1),                          # SIM for member1
+            _found(se2),                           # SE for member2
+            _found(sim2),                          # SIM for member2
+            _found(None),                          # dup check for target1 — not existing
+            _found(None),                          # dup check for target2 — not existing
+        ]
+
+        assignments = await svc.create_assignment(
+            mock_db,
+            session_enrollment_id=enrollment_id,
+            student_profile_id=None,
+            group_id=group_id,
+            assigned_by_trainer_id=trainer_id,
+            configuration_overrides=None,
+            scheduled_start_at=None,
+            scheduled_end_at=None,
+            available_until=None,
+            idempotency_key="group-assign-001",
+        )
+
+        assert len(assignments) == 2
+        assert mock_db.add.call_count == 2
+
+    @pytest.mark.asyncio
+    async def test_group_assignment_idempotency_returns_existing(
+        self, mock_db: AsyncMock
+    ) -> None:
+        """Re-sending a group assign request returns existing assignments."""
+        group_id = uuid.uuid4()
+        enrollment_id = uuid.uuid4()
+        trainer_id = uuid.uuid4()
+
+        member1 = MagicMock()
+        member1.session_enrollment_id = uuid.uuid4()
+        member1.id = uuid.uuid4()
+
+        inst_id = uuid.uuid4()
+        sim1 = MagicMock()
+        sim1.student_profile_id = uuid.uuid4()
+        sim1.institution_id = inst_id
+
+        se1 = MagicMock()
+        se1.student_institution_membership_id = uuid.uuid4()
+
+        existing_assign = _make_assignment()
+
+        def _scalars_members(mocks: list[Any]) -> MagicMock:
+            r = MagicMock()
+            r.scalars.return_value.all.return_value = mocks
+            return r
+
+        mock_db.execute.side_effect = [
+            _found(None),                 # top-level idempotency — no existing
+            _found(MagicMock()),          # enrollment exists
+            _scalars_members([member1]),  # group members
+            _found(se1),                  # SE for member1
+            _found(sim1),                 # SIM for member1
+            _found(existing_assign),      # dup check for target1 — existing found
+        ]
+
+        assignments = await svc.create_assignment(
+            mock_db,
+            session_enrollment_id=enrollment_id,
+            student_profile_id=None,
+            group_id=group_id,
+            assigned_by_trainer_id=trainer_id,
+            configuration_overrides=None,
+            scheduled_start_at=None,
+            scheduled_end_at=None,
+            available_until=None,
+            idempotency_key="group-assign-dup",
+        )
+
+        assert len(assignments) == 1
+        assert assignments[0] is existing_assign
+        mock_db.add.assert_not_called()
+
 
 # ---------------------------------------------------------------------------
 # Credit debit timing tests

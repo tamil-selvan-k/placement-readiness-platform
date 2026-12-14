@@ -96,15 +96,18 @@ async def assign_interview(
 
 @router.get("/interviews/assignments", response_model=list[AssignmentResponse])
 async def list_assignments(
+    institution_id: uuid.UUID = Query(...),
     offset: int = Query(default=0, ge=0),
     limit: int = Query(default=50, ge=1, le=200),
     db: AsyncSession = Depends(get_db),
     current_user: Any = Depends(require_role(UserRoleCode.ADMIN, UserRoleCode.SUPER_ADMIN)),
 ) -> list[AssignmentResponse]:
+    from app.routers.sessions import _get_trainer_institution
+    await _get_trainer_institution(db, current_user, institution_id)
     trainer_profile = await _get_trainer_profile(db, current_user.id)
     assignments = await svc.list_assignments(
         db,
-        institution_id=None,
+        institution_id=institution_id,
         trainer_profile_id=trainer_profile.id,
         offset=offset,
         limit=limit,
@@ -115,10 +118,13 @@ async def list_assignments(
 @router.get("/interviews/assignments/{assignment_id}", response_model=AssignmentResponse)
 async def get_assignment(
     assignment_id: uuid.UUID,
+    institution_id: uuid.UUID = Query(...),
     db: AsyncSession = Depends(get_db),
-    _current_user: Any = Depends(require_active_user),
+    current_user: Any = Depends(require_active_user),
 ) -> AssignmentResponse:
-    a = await svc.get_assignment(db, assignment_id)
+    from app.routers.sessions import _get_trainer_institution
+    await _get_trainer_institution(db, current_user, institution_id)
+    a = await svc.get_assignment(db, assignment_id, institution_id=institution_id)
     return AssignmentResponse.model_validate(a)
 
 
@@ -126,10 +132,15 @@ async def get_assignment(
 async def patch_assignment(
     assignment_id: uuid.UUID,
     data: AssignmentStatusPatch,
+    institution_id: uuid.UUID = Query(...),
     db: AsyncSession = Depends(get_db),
-    _current_user: Any = Depends(require_role(UserRoleCode.ADMIN, UserRoleCode.SUPER_ADMIN)),
+    current_user: Any = Depends(require_role(UserRoleCode.ADMIN, UserRoleCode.SUPER_ADMIN)),
 ) -> AssignmentResponse:
-    a = await svc.update_assignment_status(db, assignment_id, data.assignment_status)
+    from app.routers.sessions import _get_trainer_institution
+    await _get_trainer_institution(db, current_user, institution_id)
+    a = await svc.update_assignment_status(
+        db, assignment_id, data.assignment_status, institution_id=institution_id
+    )
     return AssignmentResponse.model_validate(a)
 
 
@@ -207,10 +218,11 @@ async def list_my_attempts(
 @router.get("/interviews/{attempt_id}", response_model=AttemptResponse)
 async def get_attempt(
     attempt_id: uuid.UUID,
+    institution_id: uuid.UUID = Query(...),
     db: AsyncSession = Depends(get_db),
     _current_user: Any = Depends(require_active_user),
 ) -> AttemptResponse:
-    attempt = await svc.get_attempt(db, attempt_id)
+    attempt = await svc.get_attempt(db, attempt_id, institution_id=institution_id)
     return AttemptResponse.model_validate(attempt)
 
 
@@ -221,12 +233,22 @@ async def patch_attempt_status(
     db: AsyncSession = Depends(get_db),
     _current_user: Any = Depends(require_active_user),
 ) -> AttemptResponse:
+    from app.exceptions import ValidationError
+
     try:
         new_status = AttemptStatus(data.attempt_status)
     except ValueError as exc:
-        from app.exceptions import ValidationError
-
         raise ValidationError(f"Invalid attempt status: {data.attempt_status}") from exc
+
+    # IN_PROGRESS is an internal-only transition driven by deliver_next_question;
+    # allowing it via PATCH would leave first_question_delivered_at unset and
+    # break the credit-debit gate (CLAUDE.md non-negotiable rule).
+    _CLIENT_ALLOWED = {AttemptStatus.CANCELLED, AttemptStatus.PAUSED, AttemptStatus.COMPLETED}
+    if new_status not in _CLIENT_ALLOWED:
+        raise ValidationError(
+            f"Status '{new_status}' cannot be set via this endpoint. "
+            "Allowed: CANCELLED, PAUSED, COMPLETED."
+        )
 
     attempt = await svc.transition_attempt(
         db, attempt_id, new_status, failure_category=data.failure_category

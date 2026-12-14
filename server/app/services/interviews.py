@@ -32,7 +32,7 @@ from app.models.interview_config import (
     QuestionBankItem,
     StudentJobTarget,
 )
-from app.models.session import GroupMembership, SessionEnrollment
+from app.models.session import GroupMembership, SessionEnrollment, TrainingSession
 from app.services.interview_state import InterviewStateManager
 
 logger = logging.getLogger(__name__)
@@ -152,15 +152,14 @@ async def create_assignment(
     for _idx, (sp_id, gm_id) in enumerate(targets):
         key = idempotency_key if len(targets) == 1 else f"{idempotency_key}::{sp_id}"
         # Check per-student idempotency
-        dup = await db.execute(
+        dup_result = await db.execute(
             select(InterviewAssignment).where(
                 InterviewAssignment.idempotency_key == key
             )
         )
-        if dup.scalar_one_or_none() is not None:
-            existing_assign = dup.scalar_one_or_none()
-            if existing_assign:
-                assignments.append(existing_assign)
+        existing_assign = dup_result.scalar_one_or_none()
+        if existing_assign is not None:
+            assignments.append(existing_assign)
             continue
 
         assignment = InterviewAssignment(
@@ -188,12 +187,17 @@ async def create_assignment(
 async def list_assignments(
     db: AsyncSession,
     *,
-    institution_id: uuid.UUID | None,
+    institution_id: uuid.UUID,
     trainer_profile_id: uuid.UUID | None,
     offset: int = 0,
     limit: int = 50,
 ) -> list[InterviewAssignment]:
-    stmt = select(InterviewAssignment)
+    stmt = (
+        select(InterviewAssignment)
+        .join(SessionEnrollment, InterviewAssignment.session_enrollment_id == SessionEnrollment.id)
+        .join(TrainingSession, SessionEnrollment.training_session_id == TrainingSession.id)
+        .where(TrainingSession.institution_id == institution_id)
+    )
     if trainer_profile_id is not None:
         stmt = stmt.where(
             InterviewAssignment.assigned_by_trainer_id == trainer_profile_id
@@ -204,10 +208,16 @@ async def list_assignments(
 
 
 async def get_assignment(
-    db: AsyncSession, assignment_id: uuid.UUID
+    db: AsyncSession, assignment_id: uuid.UUID, *, institution_id: uuid.UUID
 ) -> InterviewAssignment:
     result = await db.execute(
-        select(InterviewAssignment).where(InterviewAssignment.id == assignment_id)
+        select(InterviewAssignment)
+        .join(SessionEnrollment, InterviewAssignment.session_enrollment_id == SessionEnrollment.id)
+        .join(TrainingSession, SessionEnrollment.training_session_id == TrainingSession.id)
+        .where(
+            InterviewAssignment.id == assignment_id,
+            TrainingSession.institution_id == institution_id,
+        )
     )
     a = result.scalar_one_or_none()
     if a is None:
@@ -219,8 +229,10 @@ async def update_assignment_status(
     db: AsyncSession,
     assignment_id: uuid.UUID,
     new_status: str,
+    *,
+    institution_id: uuid.UUID,
 ) -> InterviewAssignment:
-    a = await get_assignment(db, assignment_id)
+    a = await get_assignment(db, assignment_id, institution_id=institution_id)
     try:
         a.assignment_status = AssignmentStatus(new_status)
     except ValueError as exc:
@@ -515,10 +527,27 @@ async def _next_attempt_number(
 # ---------------------------------------------------------------------------
 
 
-async def get_attempt(db: AsyncSession, attempt_id: uuid.UUID) -> InterviewAttempt:
-    result = await db.execute(
-        select(InterviewAttempt).where(InterviewAttempt.id == attempt_id)
-    )
+async def get_attempt(
+    db: AsyncSession,
+    attempt_id: uuid.UUID,
+    *,
+    institution_id: uuid.UUID | None = None,
+) -> InterviewAttempt:
+    if institution_id is not None:
+        result = await db.execute(
+            select(InterviewAttempt)
+            .join(InterviewAssignment, InterviewAttempt.interview_assignment_id == InterviewAssignment.id, isouter=True)
+            .join(SessionEnrollment, InterviewAssignment.session_enrollment_id == SessionEnrollment.id, isouter=True)
+            .join(TrainingSession, SessionEnrollment.training_session_id == TrainingSession.id, isouter=True)
+            .where(
+                InterviewAttempt.id == attempt_id,
+                TrainingSession.institution_id == institution_id,
+            )
+        )
+    else:
+        result = await db.execute(
+            select(InterviewAttempt).where(InterviewAttempt.id == attempt_id)
+        )
     a = result.scalar_one_or_none()
     if a is None:
         raise NotFoundError("InterviewAttempt", str(attempt_id))
