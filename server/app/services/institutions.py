@@ -1,7 +1,7 @@
 """Institution, membership, transfer, and trainer scope grant services."""
 
 import uuid
-from datetime import UTC, datetime
+from datetime import datetime, timezone
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -81,7 +81,7 @@ async def patch_institution(
             inst.institution_status = InstitutionStatus(data.institution_status)
         except ValueError as err:
             raise ValidationError(f"Invalid institution_status: {data.institution_status}") from err
-    inst.updated_at = datetime.now(UTC)
+    inst.updated_at = datetime.now(timezone.utc)
     await db.commit()
     await db.refresh(inst)
     return inst
@@ -111,7 +111,7 @@ async def create_institution_membership(
     membership = StudentInstitutionMembership(
         student_profile_id=student_profile_id,
         institution_id=institution_id,
-        starts_at=datetime.now(UTC),
+        starts_at=datetime.now(timezone.utc),
         membership_status=MembershipStatus.ACTIVE,
         membership_source=source,
     )
@@ -232,12 +232,12 @@ async def review_transfer_request(
 
         # End current membership, create new one
         from_mb.membership_status = MembershipStatus.ENDED
-        from_mb.ends_at = datetime.now(UTC)
+        from_mb.ends_at = datetime.now(timezone.utc)
 
         new_membership = StudentInstitutionMembership(
             student_profile_id=from_mb.student_profile_id,
             institution_id=transfer.target_institution_id,
-            starts_at=datetime.now(UTC),
+            starts_at=datetime.now(timezone.utc),
             membership_status=MembershipStatus.ACTIVE,
             membership_source=MembershipSource.APPROVED_TRANSFER,
         )
@@ -247,9 +247,9 @@ async def review_transfer_request(
 
     transfer.transfer_status = new_status
     transfer.reviewed_by_user_id = reviewer_user_id
-    transfer.reviewed_at = datetime.now(UTC)
+    transfer.reviewed_at = datetime.now(timezone.utc)
     transfer.decision_note = data.decision_note
-    transfer.updated_at = datetime.now(UTC)
+    transfer.updated_at = datetime.now(timezone.utc)
 
     await db.commit()
     await db.refresh(transfer)
@@ -283,7 +283,7 @@ async def grant_trainer_scope(
         scope_role=scope_role,
         staff_number=data.staff_number,
         assigned_by_user_id=assigned_by_user_id,
-        starts_at=datetime.now(UTC),
+        starts_at=datetime.now(timezone.utc),
         grant_status=MembershipStatus.ACTIVE,
     )
     db.add(grant)
@@ -324,7 +324,7 @@ async def revoke_trainer_scope(
     if grant.grant_status != MembershipStatus.ACTIVE:
         raise ValidationError("Scope grant is not active")
     grant.grant_status = MembershipStatus.ENDED
-    grant.revoked_at = datetime.now(UTC)
+    grant.revoked_at = datetime.now(timezone.utc)
     await db.commit()
     await db.refresh(grant)
     return grant

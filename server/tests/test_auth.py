@@ -1,7 +1,7 @@
 """Tests for the authentication service: password hashing, JWT tokens, and auth endpoints."""
 
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -85,8 +85,8 @@ def test_decode_expired_token_raises() -> None:
         "sub": str(uuid.uuid4()),
         "roles": ["STUDENT"],
         "type": "access",
-        "iat": datetime.now(UTC) - timedelta(hours=2),
-        "exp": datetime.now(UTC) - timedelta(hours=1),
+        "iat": datetime.now(timezone.utc) - timedelta(hours=2),
+        "exp": datetime.now(timezone.utc) - timedelta(hours=1),
     }
     token = jose_jwt.encode(payload, settings.JWT_SECRET_KEY, algorithm=settings.JWT_ALGORITHM)
 
@@ -110,8 +110,8 @@ def test_decode_wrong_secret_raises() -> None:
     payload = {
         "sub": str(uuid.uuid4()),
         "type": "access",
-        "iat": datetime.now(UTC),
-        "exp": datetime.now(UTC) + timedelta(hours=1),
+        "iat": datetime.now(timezone.utc),
+        "exp": datetime.now(timezone.utc) + timedelta(hours=1),
     }
     token = jose_jwt.encode(payload, "wrong-secret", algorithm="HS256")
 

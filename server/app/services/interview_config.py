@@ -3,7 +3,7 @@ questions, question banks, rubrics, configurations, job descriptions, job target
 
 import logging
 import uuid
-from datetime import UTC, datetime
+from datetime import datetime, timezone
 from typing import Any
 
 from sqlalchemy import or_, select
@@ -502,7 +502,7 @@ async def publish_question_bank(
             f"Cannot publish a bank with status {bank.bank_status}"
         )
     bank.bank_status = BankStatus.PUBLISHED
-    bank.published_at = datetime.now(UTC)
+    bank.published_at = datetime.now(timezone.utc)
     await db.commit()
     await db.refresh(bank)
     return bank
@@ -610,7 +610,7 @@ async def publish_rubric(
             f"Cannot publish a rubric with status {rubric.rubric_status}"
         )
     rubric.rubric_status = RubricStatus.PUBLISHED
-    rubric.published_at = datetime.now(UTC)
+    rubric.published_at = datetime.now(timezone.utc)
     await db.commit()
     await db.refresh(rubric)
     return rubric

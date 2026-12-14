@@ -1,7 +1,7 @@
 """Credit management service: wallets, transactions, requests, batches, policies."""
 
 import uuid
-from datetime import UTC, datetime
+from datetime import datetime, timezone
 
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -32,7 +32,7 @@ from app.models.institution import StudentInstitutionMembership
 async def get_active_credit_policy(db: AsyncSession) -> CreditPolicyVersion | None:
     """Return the currently active credit policy (most recent by effective_from
     whose effective_until is NULL or in the future)."""
-    now = datetime.now(UTC)
+    now = datetime.now(timezone.utc)
     result = await db.execute(
         select(CreditPolicyVersion)
         .where(
@@ -197,7 +197,7 @@ async def debit_idempotently(
         .values(
             balance_credits=new_balance,
             ledger_version=old_version + 1,
-            updated_at=datetime.now(UTC),
+            updated_at=datetime.now(timezone.utc),
         )
         .execution_options(synchronize_session="fetch")
     )
@@ -299,7 +299,7 @@ async def refund_confirmed_failure(
         .values(
             balance_credits=new_balance,
             ledger_version=old_version + 1,
-            updated_at=datetime.now(UTC),
+            updated_at=datetime.now(timezone.utc),
         )
         .execution_options(synchronize_session="fetch")
     )
@@ -360,7 +360,7 @@ async def grant_credits(
         .values(
             balance_credits=new_balance,
             ledger_version=old_version + 1,
-            updated_at=datetime.now(UTC),
+            updated_at=datetime.now(timezone.utc),
         )
         .execution_options(synchronize_session="fetch")
     )
@@ -503,7 +503,7 @@ async def review_credit_request(
     new_status = CreditRequestStatus(action)
     req.request_status = new_status
     req.reviewed_by_trainer_id = trainer_profile_id
-    req.reviewed_at = datetime.now(UTC)
+    req.reviewed_at = datetime.now(timezone.utc)
     req.decision_note = decision_note
 
     if new_status == CreditRequestStatus.APPROVED:
@@ -649,7 +649,7 @@ async def allocate_credits(
     else:
         batch.batch_status = CreditBatchStatus.FAILED
 
-    batch.completed_at = datetime.now(UTC)
+    batch.completed_at = datetime.now(timezone.utc)
     await db.flush()
 
     return batch

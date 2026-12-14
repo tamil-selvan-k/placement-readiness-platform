@@ -3,7 +3,7 @@
 import hashlib
 import os
 import uuid
-from datetime import UTC, datetime
+from datetime import datetime, timezone
 
 from fastapi import UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -62,7 +62,7 @@ async def upload_file(
         size_bytes=size,
         checksum_sha256=checksum,
         scan_status=FileScanStatus.CLEAN,
-        created_at=datetime.now(UTC),
+        created_at=datetime.now(timezone.utc),
     )
     db.add(asset)
     await db.flush()

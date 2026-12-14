@@ -1,7 +1,7 @@
 """Session schedule and attendance service."""
 
 import uuid
-from datetime import UTC, datetime
+from datetime import datetime, timezone
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -58,7 +58,7 @@ async def create_schedule(
         starts_at=data.starts_at,
         ends_at=data.ends_at,
         schedule_status=ScheduleStatus.SCHEDULED,
-        created_at=datetime.now(UTC),
+        created_at=datetime.now(timezone.utc),
     )
     db.add(schedule)
     await db.commit()
@@ -110,7 +110,7 @@ async def mark_attendance(
         )
     )
     attendee = existing.scalar_one_or_none()
-    now = datetime.now(UTC)
+    now = datetime.now(timezone.utc)
     if attendee is None:
         attendee = ScheduleAttendee(
             session_schedule_id=schedule_id,

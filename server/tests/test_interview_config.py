@@ -12,7 +12,7 @@ Covers:
 """
 
 import uuid
-from datetime import UTC, datetime
+from datetime import datetime, timezone
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
@@ -66,7 +66,7 @@ def _make_job_role(role_key: str = "backend_engineer") -> MagicMock:
     r.description = None
     r.seniority_level = None
     r.is_active = True
-    r.created_at = datetime.now(UTC)
+    r.created_at = datetime.now(timezone.utc)
     return r
 
 
@@ -78,7 +78,7 @@ def _make_technology(key: str = "python") -> MagicMock:
     t.category = "language"
     t.parent_technology_id = None
     t.is_active = True
-    t.created_at = datetime.now(UTC)
+    t.created_at = datetime.now(timezone.utc)
     return t
 
 
@@ -94,7 +94,7 @@ def _make_question(
     q.question_type = "FUNDAMENTAL"
     q.question_text = "What is a Python generator?"
     q.difficulty_level = "MEDIUM"
-    q.created_at = datetime.now(UTC)
+    q.created_at = datetime.now(timezone.utc)
     return q
 
 
@@ -105,8 +105,8 @@ def _make_bank(status: BankStatus = BankStatus.DRAFT) -> MagicMock:
     b.bank_status = status
     b.bank_key = uuid.uuid4()
     b.version_number = 1
-    b.created_at = datetime.now(UTC)
-    b.updated_at = datetime.now(UTC)
+    b.created_at = datetime.now(timezone.utc)
+    b.updated_at = datetime.now(timezone.utc)
     b.published_at = None
     return b
 
@@ -119,8 +119,8 @@ def _make_rubric(status: RubricStatus = RubricStatus.DRAFT) -> MagicMock:
     r.revision_number = 1
     r.evaluation_logic_version = "RUBRIC_LOGIC_V1"
     r.dimensions = []
-    r.created_at = datetime.now(UTC)
-    r.updated_at = datetime.now(UTC)
+    r.created_at = datetime.now(timezone.utc)
+    r.updated_at = datetime.now(timezone.utc)
     r.published_at = None
     return r
 

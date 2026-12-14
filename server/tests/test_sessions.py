@@ -13,7 +13,7 @@ Also covers Phase 3.7:
 """
 
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -47,7 +47,7 @@ def _make_key(
     key.key_status = status
     key.redemption_limit = redemption_limit
     key.redemption_count = redemption_count
-    key.expires_at = expires_at or (datetime.now(UTC) + timedelta(hours=24))
+    key.expires_at = expires_at or (datetime.now(timezone.utc) + timedelta(hours=24))
     return key
 
 
@@ -59,7 +59,7 @@ def _make_group(session_id: uuid.UUID | None = None) -> MagicMock:
     g.group_status = GroupStatus.ACTIVE
     g.access_starts_at = None
     g.access_ends_at = None
-    g.created_at = datetime.now(UTC)
+    g.created_at = datetime.now(timezone.utc)
     return g
 
 
@@ -69,8 +69,8 @@ def _make_session(institution_id: uuid.UUID | None = None) -> MagicMock:
     s.institution_id = institution_id or uuid.uuid4()
     s.name = "Test Session"
     s.session_status = SessionStatus.ACTIVE
-    s.created_at = datetime.now(UTC)
-    s.updated_at = datetime.now(UTC)
+    s.created_at = datetime.now(timezone.utc)
+    s.updated_at = datetime.now(timezone.utc)
     return s
 
 
@@ -141,8 +141,8 @@ async def test_create_institution_success(mock_db: AsyncMock) -> None:
 
     async def _refresh(obj: object) -> None:
         obj.id = uuid.uuid4()  # type: ignore[attr-defined]
-        obj.created_at = datetime.now(UTC)  # type: ignore[attr-defined]
-        obj.updated_at = datetime.now(UTC)  # type: ignore[attr-defined]
+        obj.created_at = datetime.now(timezone.utc)  # type: ignore[attr-defined]
+        obj.updated_at = datetime.now(timezone.utc)  # type: ignore[attr-defined]
 
     mock_db.refresh = AsyncMock(side_effect=_refresh)
 
@@ -357,7 +357,7 @@ async def test_redeem_key_expired(mock_db: AsyncMock) -> None:
     plain = "test-plain-key-expired"
     key = _make_key(
         plain_hash=_hash_key(plain),
-        expires_at=datetime.now(UTC) - timedelta(hours=1),
+        expires_at=datetime.now(timezone.utc) - timedelta(hours=1),
     )
     mock_db.execute = AsyncMock(return_value=_found(key))
 
@@ -568,7 +568,7 @@ async def test_create_schedule_success(mock_db: AsyncMock) -> None:
     session_obj = MagicMock()
     mock_db.execute = AsyncMock(return_value=_found(session_obj))
 
-    now = datetime.now(UTC)
+    now = datetime.now(timezone.utc)
     data = ScheduleCreate(
         title="Morning Class",
         schedule_type="CLASS",
@@ -595,7 +595,7 @@ async def test_create_schedule_invalid_session_raises(mock_db: AsyncMock) -> Non
 
     mock_db.execute = AsyncMock(return_value=_found(None))
 
-    now = datetime.now(UTC)
+    now = datetime.now(timezone.utc)
     data = ScheduleCreate(
         title="Class",
         schedule_type="CLASS",
@@ -616,7 +616,7 @@ async def test_create_schedule_invalid_type_raises(mock_db: AsyncMock) -> None:
     session_obj = MagicMock()
     mock_db.execute = AsyncMock(return_value=_found(session_obj))
 
-    now = datetime.now(UTC)
+    now = datetime.now(timezone.utc)
     data = ScheduleCreate(
         title="Class",
         schedule_type="INVALID_TYPE",  # not in ScheduleType enum
