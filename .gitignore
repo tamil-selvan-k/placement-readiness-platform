@@ -29,3 +29,6 @@ Thumbs.db
 
 # Trivy
 .trivycache/
+
+# Claude Code agent worktrees
+.claude/worktrees/
