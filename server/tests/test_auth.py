@@ -409,9 +409,13 @@ async def test_full_auth_flow() -> None:
             assert resp.status_code == 200, f"Login failed: {resp.text}"
             tokens = resp.json()
             assert "access_token" in tokens
-            assert "refresh_token" in tokens
+            # refresh_token must NOT be in the response body — it's in an HTTP-only cookie
+            assert "refresh_token" not in tokens
             access_token = tokens["access_token"]
-            refresh_token_value = tokens["refresh_token"]
+
+            # Verify the refresh_token cookie was set as HTTP-only
+            login_cookies = resp.cookies
+            assert "refresh_token" in login_cookies, "refresh_token must be set as cookie"
 
             # 3. Access a protected endpoint: verify the token is valid
             payload = decode_token(access_token)
@@ -424,15 +428,12 @@ async def test_full_auth_flow() -> None:
             assert resp.status_code == 200
             assert "x-request-id" in resp.headers
 
-            # 4. Refresh the token
-            resp = await client.post(
-                "/auth/refresh",
-                json={"refresh_token": refresh_token_value},
-            )
+            # 4. Refresh the token using the cookie (httpx AsyncClient forwards cookies automatically)
+            resp = await client.post("/auth/refresh")
             assert resp.status_code == 200, f"Refresh failed: {resp.text}"
             new_tokens = resp.json()
             assert "access_token" in new_tokens
-            assert "refresh_token" in new_tokens
+            assert "refresh_token" not in new_tokens
             # Verify the new access token is valid and contains the right claims
             new_payload = decode_token(new_tokens["access_token"])
             assert new_payload["sub"] == str(stored_user_id)
@@ -443,13 +444,8 @@ async def test_full_auth_flow() -> None:
             assert resp.status_code == 200
             assert resp.json()["message"] == "Logged out successfully"
 
-            # 6. Confirm the refresh token no longer works.
-            #    (Current implementation has no server-side revocation,
-            #    so we verify a tampered refresh token is rejected.)
-            resp = await client.post(
-                "/auth/refresh",
-                json={"refresh_token": refresh_token_value + "tampered"},
-            )
+            # 6. Confirm refresh with no cookie fails (cookies cleared by logout)
+            resp = await client.post("/auth/refresh")
             assert resp.status_code == 401
     finally:
         app.dependency_overrides.clear()

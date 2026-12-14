@@ -7,7 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import get_settings
 from app.exceptions import register_exception_handlers
-from app.middleware import RequestIdMiddleware, TenantContextMiddleware
+from app.middleware import RequestIdMiddleware, SecurityHeadersMiddleware, TenantContextMiddleware
 
 
 def create_app() -> FastAPI:
@@ -21,15 +21,17 @@ def create_app() -> FastAPI:
     )
 
     # Middleware is applied in reverse order (last added runs first).
-    # CORSMiddleware runs outermost, then RequestId, then TenantContext.
+    # Execution order: CORSMiddleware → SecurityHeaders → RequestId → TenantContext → handler
     application.add_middleware(TenantContextMiddleware)
     application.add_middleware(RequestIdMiddleware)
+    application.add_middleware(SecurityHeadersMiddleware)
     application.add_middleware(
         CORSMiddleware,
         allow_origins=settings.CORS_ORIGINS,
         allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+        allow_headers=["Authorization", "Content-Type", "X-Request-Id"],
+        expose_headers=["X-Request-Id"],
     )
 
     register_exception_handlers(application)
@@ -45,6 +47,7 @@ def create_app() -> FastAPI:
     from app.routers.sessions import entitlements_router
     from app.routers.sessions import router as sessions_router
     from app.routers.users import router as users_router
+    from app.routers.ws import router as ws_router
 
     application.include_router(auth_router)
     application.include_router(files_router)
@@ -56,6 +59,7 @@ def create_app() -> FastAPI:
     application.include_router(credits_router)
     application.include_router(interview_config_router)
     application.include_router(interviews_router)
+    application.include_router(ws_router)
 
     return application
 

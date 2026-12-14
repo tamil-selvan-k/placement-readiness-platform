@@ -6,7 +6,7 @@ from functools import lru_cache
 from typing import Any
 
 import redis.asyncio as aioredis
-from fastapi import Depends, Header
+from fastapi import Cookie, Depends, Header
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -34,13 +34,20 @@ async def get_db() -> AsyncGenerator[AsyncSession, None]:
 
 async def get_current_user(
     authorization: str | None = Header(default=None),
+    access_token: str | None = Cookie(default=None),
     db: AsyncSession = Depends(get_db),
 ) -> Any:
-    """Extract and validate JWT from Authorization header, return user."""
-    if not authorization or not authorization.startswith("Bearer "):
-        raise UnauthorizedError("Missing or invalid Authorization header")
+    """Extract and validate JWT from HTTP-only cookie or Authorization header.
 
-    token = authorization.removeprefix("Bearer ")
+    Cookie takes precedence (browsers send it automatically); the Bearer header
+    is accepted as a fallback for API clients (mobile apps, CLI tools).
+    """
+    if access_token:
+        token = access_token
+    elif authorization and authorization.startswith("Bearer "):
+        token = authorization.removeprefix("Bearer ")
+    else:
+        raise UnauthorizedError("Missing or invalid authentication credentials")
 
     from app.services.auth import decode_token
 
@@ -103,13 +110,16 @@ async def require_active_user(
 
 async def get_optional_user(
     authorization: str | None = Header(default=None),
+    access_token: str | None = Cookie(default=None),
     db: AsyncSession = Depends(get_db),
 ) -> Any | None:
-    """Return current user if Authorization header is present, else None."""
-    if not authorization or not authorization.startswith("Bearer "):
+    """Return current user if cookie or Authorization header is present, else None."""
+    if access_token:
+        token = access_token
+    elif authorization and authorization.startswith("Bearer "):
+        token = authorization.removeprefix("Bearer ")
+    else:
         return None
-
-    token = authorization.removeprefix("Bearer ")
 
     from app.services.auth import decode_token
 

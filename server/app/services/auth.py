@@ -165,7 +165,4 @@ async def refresh_access_token(db: AsyncSession, refresh_token: str) -> TokenRes
 
     roles = await _get_user_roles(db, user.id)
 
-    return TokenResponse(
-        access_token=create_access_token(user.id, roles),
-        refresh_token=create_refresh_token(user.id),
-    )
+    return TokenResponse(access_token=create_access_token(user.id, roles))

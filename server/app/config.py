@@ -27,6 +27,9 @@ class Settings(BaseSettings):
     # CORS
     CORS_ORIGINS: list[str] = ["http://localhost:3000"]
 
+    # Cookies — set SECURE_COOKIES=true in production (requires HTTPS)
+    SECURE_COOKIES: bool = False
+
 
 def get_settings() -> Settings:
     """Return application settings (cached at module level)."""
