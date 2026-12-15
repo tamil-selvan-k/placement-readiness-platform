@@ -126,10 +126,14 @@ class TranscriptionBridge:
 
     async def _post_audio(self, audio_bytes: bytes, mime_type: str) -> str:
         """POST audio bytes to the transcription service and return the transcript."""
+        headers: dict[str, str] = {}
+        if self._settings.TRANSCRIPTION_SERVICE_AUTH_TOKEN:
+            headers["Authorization"] = f"Bearer {self._settings.TRANSCRIPTION_SERVICE_AUTH_TOKEN}"
         async with httpx.AsyncClient(timeout=120.0) as client:
             response = await client.post(
                 f"{self._settings.TRANSCRIPTION_SERVICE_URL}/transcribe",
                 files={"audio": ("audio", audio_bytes, mime_type)},
+                headers=headers,
             )
             response.raise_for_status()
             data: dict[str, Any] = response.json()

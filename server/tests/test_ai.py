@@ -718,6 +718,70 @@ async def test_transcription_bridge_missing_transcript_key_raises() -> None:
             await bridge.transcribe(db, b"audio", "audio/webm", uuid.uuid4())
 
 
+async def test_transcription_bridge_sends_auth_header_when_token_configured() -> None:
+    """_post_audio sends Authorization: Bearer <token> when TRANSCRIPTION_SERVICE_AUTH_TOKEN is set.
+
+    Without this, production deployments with auth enabled would receive 401 on every
+    transcription call, silently breaking voice responses for all interviews.
+    """
+    settings = _make_settings(
+        TRANSCRIPTION_SERVICE_URL="http://mock-svc:8001",
+        TRANSCRIPTION_SERVICE_AUTH_TOKEN="secret-token",
+    )
+    bridge = TranscriptionBridge(settings)
+
+    db = _make_db()
+    result_no_job = MagicMock()
+    result_no_job.scalar_one_or_none.return_value = None
+    result_empty = MagicMock()
+    result_empty.scalars.return_value.all.return_value = []
+    db.execute.side_effect = [result_no_job, result_empty]
+
+    with patch("app.services.transcription_bridge.httpx.AsyncClient") as mock_client_class:
+        mock_client = AsyncMock()
+        mock_client_class.return_value.__aenter__.return_value = mock_client
+        mock_response = MagicMock()
+        mock_response.raise_for_status.return_value = None
+        mock_response.json.return_value = {"transcript": "hello"}
+        mock_client.post.return_value = mock_response
+
+        await bridge.transcribe(db, b"audio", "audio/webm", uuid.uuid4())
+
+    _, call_kwargs = mock_client.post.call_args
+    headers = call_kwargs.get("headers", {})
+    assert headers.get("Authorization") == "Bearer secret-token"
+
+
+async def test_transcription_bridge_no_auth_header_when_token_empty() -> None:
+    """_post_audio omits Authorization header when TRANSCRIPTION_SERVICE_AUTH_TOKEN is empty (dev mode)."""
+    settings = _make_settings(
+        TRANSCRIPTION_SERVICE_URL="http://mock-svc:8001",
+        TRANSCRIPTION_SERVICE_AUTH_TOKEN="",
+    )
+    bridge = TranscriptionBridge(settings)
+
+    db = _make_db()
+    result_no_job = MagicMock()
+    result_no_job.scalar_one_or_none.return_value = None
+    result_empty = MagicMock()
+    result_empty.scalars.return_value.all.return_value = []
+    db.execute.side_effect = [result_no_job, result_empty]
+
+    with patch("app.services.transcription_bridge.httpx.AsyncClient") as mock_client_class:
+        mock_client = AsyncMock()
+        mock_client_class.return_value.__aenter__.return_value = mock_client
+        mock_response = MagicMock()
+        mock_response.raise_for_status.return_value = None
+        mock_response.json.return_value = {"transcript": "hello"}
+        mock_client.post.return_value = mock_response
+
+        await bridge.transcribe(db, b"audio", "audio/webm", uuid.uuid4())
+
+    _, call_kwargs = mock_client.post.call_args
+    headers = call_kwargs.get("headers", {})
+    assert "Authorization" not in headers
+
+
 # ---------------------------------------------------------------------------
 # 9.6.3  Transcription bridge — live integration (skipped by default)
 # ---------------------------------------------------------------------------

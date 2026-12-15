@@ -50,6 +50,9 @@ class Settings(BaseSettings):
 
     # Transcription service
     TRANSCRIPTION_SERVICE_URL: str = "http://localhost:8001"
+    # Must match TRANSCRIPTION_SERVICE_AUTH_TOKEN in transcription-service/.env
+    # Leave empty in dev (auth disabled). Required in production.
+    TRANSCRIPTION_SERVICE_AUTH_TOKEN: str = ""
 
     # Coding platform
     CODING_PLATFORM_PROVIDER: str = "mock"
