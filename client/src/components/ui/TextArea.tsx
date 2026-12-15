@@ -1,0 +1,37 @@
+interface TextAreaProps extends React.TextareaHTMLAttributes<HTMLTextAreaElement> {
+  label?: string
+  error?: string
+  rows?: number
+}
+
+export function TextArea({
+  label,
+  error,
+  rows = 4,
+  id,
+  className = '',
+  ...props
+}: TextAreaProps) {
+  const textAreaId = id ?? (label ? label.toLowerCase().replace(/\s+/g, '-') : undefined)
+  return (
+    <div className="flex flex-col gap-1">
+      {label && (
+        <label htmlFor={textAreaId} className="text-sm font-medium text-gray-700">
+          {label}
+        </label>
+      )}
+      <textarea
+        {...props}
+        id={textAreaId}
+        rows={rows}
+        aria-invalid={!!error}
+        className={`w-full rounded-md border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent disabled:opacity-50 disabled:cursor-not-allowed resize-y ${error ? 'border-red-500' : 'border-gray-300'} ${className}`}
+      />
+      {error && (
+        <p className="text-xs text-red-600" role="alert">
+          {error}
+        </p>
+      )}
+    </div>
+  )
+}

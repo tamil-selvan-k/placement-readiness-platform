@@ -91,10 +91,15 @@ def _make_tools(db: AsyncSession, attempt_id: str) -> list[ToolDefinition]:
         if skill_gaps:
             # Filter to resources whose title or description mentions at least one skill gap.
             # Cap at 10 gaps to keep the OR clause bounded.
+            # Escape SQL LIKE wildcards in LLM-generated strings to avoid unintended
+            # pattern expansion (e.g. "50% faster" matching everything).
+            def _escape(s: str) -> str:
+                return s.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
             gap_filters = [
                 or_(
-                    LearningResource.title.ilike(f"%{gap}%"),
-                    LearningResource.description.ilike(f"%{gap}%"),
+                    LearningResource.title.ilike(f"%{_escape(gap)}%"),
+                    LearningResource.description.ilike(f"%{_escape(gap)}%"),
                 )
                 for gap in skill_gaps[:10]
             ]

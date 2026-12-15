@@ -1178,3 +1178,341 @@ async def test_paused_to_in_progress_still_allowed() -> None:
     from app.services.interviews import _VALID_TRANSITIONS
 
     assert AttemptStatus.IN_PROGRESS in _VALID_TRANSITIONS[AttemptStatus.PAUSED]
+
+
+# ---------------------------------------------------------------------------
+# 15. _complete_interview — error handling and idempotency (regression guard)
+# ---------------------------------------------------------------------------
+
+
+async def test_complete_interview_failed_transition_sends_error_not_complete(
+    mock_ws: AsyncMock, mock_db: AsyncMock, state_manager: InterviewStateManager
+) -> None:
+    """ValidationError from transition sends ERROR/COMPLETION_FAILED; no INTERVIEW_COMPLETE sent."""
+    attempt_id = uuid.uuid4()
+    attempt = _make_attempt(status=AttemptStatus.IN_PROGRESS)
+    attempt.id = attempt_id
+
+    sent: list[dict[str, Any]] = []
+
+    async def capture(text: str) -> None:
+        sent.append(json.loads(text))
+
+    mock_ws.send_text = capture
+
+    with (
+        patch("app.routers.ws.svc.get_attempt", AsyncMock(return_value=attempt)),
+        patch(
+            "app.routers.ws.svc.transition_attempt",
+            AsyncMock(side_effect=ValidationError("bad state")),
+        ),
+        patch("app.routers.ws.svc.record_event", AsyncMock(return_value=MagicMock())),
+        patch("app.routers.ws.asyncio.create_task") as mock_create_task,
+    ):
+        await _complete_interview(mock_ws, mock_db, state_manager, attempt_id)
+
+    errors = [m for m in sent if m.get("type") == "ERROR"]
+    assert len(errors) == 1
+    assert errors[0]["code"] == "COMPLETION_FAILED"
+
+    complete_msgs = [m for m in sent if m.get("type") == "INTERVIEW_COMPLETE"]
+    assert len(complete_msgs) == 0
+
+    mock_create_task.assert_not_called()
+
+
+async def test_complete_interview_already_completed_sends_message_no_transition(
+    mock_ws: AsyncMock, mock_db: AsyncMock, state_manager: InterviewStateManager
+) -> None:
+    """Already-COMPLETED attempt: INTERVIEW_COMPLETE re-sent but transition NOT attempted."""
+    attempt_id = uuid.uuid4()
+    attempt = _make_attempt(status=AttemptStatus.COMPLETED)
+    attempt.id = attempt_id
+
+    sent: list[dict[str, Any]] = []
+
+    async def capture(text: str) -> None:
+        sent.append(json.loads(text))
+
+    mock_ws.send_text = capture
+
+    transition_mock = AsyncMock(return_value=attempt)
+    with (
+        patch("app.routers.ws.svc.get_attempt", AsyncMock(return_value=attempt)),
+        patch("app.routers.ws.svc.transition_attempt", transition_mock),
+        patch("app.routers.ws.svc.record_event", AsyncMock(return_value=MagicMock())),
+    ):
+        await _complete_interview(mock_ws, mock_db, state_manager, attempt_id)
+
+    complete_msgs = [m for m in sent if m.get("type") == "INTERVIEW_COMPLETE"]
+    assert len(complete_msgs) == 1
+    assert complete_msgs[0]["attempt_id"] == str(attempt_id)
+
+    transition_mock.assert_not_called()
+
+
+# ---------------------------------------------------------------------------
+# 16. Grace-period expiry and reconnection (_on_disconnect / _grace_period)
+# ---------------------------------------------------------------------------
+
+
+async def test_grace_period_transitions_to_expired(
+    mock_ws: AsyncMock, mock_redis: AsyncMock, state_manager: InterviewStateManager
+) -> None:
+    """Grace period transitions attempt to EXPIRED when no reconnect occurs within the window."""
+    attempt_id = uuid.uuid4()
+    conn_id = str(uuid.uuid4())
+
+    _active_ws[attempt_id] = (mock_ws, conn_id)
+
+    in_progress_attempt = _make_attempt(status=AttemptStatus.IN_PROGRESS)
+    in_progress_attempt.id = attempt_id
+
+    paused_attempt = _make_attempt(status=AttemptStatus.PAUSED)
+    paused_attempt.id = attempt_id
+
+    mock_db1: AsyncMock = AsyncMock()
+    mock_db2: AsyncMock = AsyncMock()
+
+    mock_ctx1 = AsyncMock()
+    mock_ctx1.__aenter__ = AsyncMock(return_value=mock_db1)
+    mock_ctx1.__aexit__ = AsyncMock(return_value=False)
+
+    mock_ctx2 = AsyncMock()
+    mock_ctx2.__aenter__ = AsyncMock(return_value=mock_db2)
+    mock_ctx2.__aexit__ = AsyncMock(return_value=False)
+
+    mock_factory = MagicMock(side_effect=[mock_ctx1, mock_ctx2])
+    transition_mock = AsyncMock()
+    get_attempt_mock = AsyncMock(side_effect=[in_progress_attempt, paused_attempt])
+
+    # Save original asyncio.sleep before patching so we can drain the event loop for real
+    _real_sleep = asyncio.sleep
+
+    try:
+        with (
+            patch("app.routers.ws.async_session_factory", mock_factory),
+            patch("app.routers.ws.svc.get_attempt", get_attempt_mock),
+            patch("app.routers.ws.svc.transition_attempt", transition_mock),
+            patch("app.routers.ws.svc.checkpoint_context", AsyncMock()),
+            patch("app.routers.ws.asyncio.sleep", AsyncMock()),
+        ):
+            await _on_disconnect(attempt_id, conn_id, state_manager, mock_redis)
+
+            # Drain with the original sleep so the grace period task actually runs.
+            # asyncio.sleep inside _grace_period is the mock (no-op), so the task
+            # completes on the first drain iteration.
+            for _ in range(3):
+                await _real_sleep(0)
+
+    finally:
+        _active_ws.pop(attempt_id, None)
+
+    expired_calls = [
+        c for c in transition_mock.call_args_list if c.args[2] == AttemptStatus.EXPIRED
+    ]
+    assert len(expired_calls) == 1
+
+
+async def test_grace_period_skipped_when_reconnected(
+    mock_ws: AsyncMock, mock_redis: AsyncMock, state_manager: InterviewStateManager
+) -> None:
+    """Grace period does NOT transition to EXPIRED when client reconnects before it fires."""
+    attempt_id = uuid.uuid4()
+    conn_id = str(uuid.uuid4())
+
+    _active_ws[attempt_id] = (mock_ws, conn_id)
+
+    in_progress_attempt = _make_attempt(status=AttemptStatus.IN_PROGRESS)
+    in_progress_attempt.id = attempt_id
+
+    mock_db1: AsyncMock = AsyncMock()
+    mock_ctx1 = AsyncMock()
+    mock_ctx1.__aenter__ = AsyncMock(return_value=mock_db1)
+    mock_ctx1.__aexit__ = AsyncMock(return_value=False)
+
+    mock_ctx2 = AsyncMock()
+    mock_ctx2.__aenter__ = AsyncMock(return_value=AsyncMock())
+    mock_ctx2.__aexit__ = AsyncMock(return_value=False)
+
+    mock_factory = MagicMock(side_effect=[mock_ctx1, mock_ctx2])
+    transition_mock = AsyncMock()
+    get_attempt_mock = AsyncMock(return_value=in_progress_attempt)
+
+    _real_sleep = asyncio.sleep
+    new_ws: AsyncMock = AsyncMock()
+    new_conn_id = str(uuid.uuid4())
+
+    try:
+        with (
+            patch("app.routers.ws.async_session_factory", mock_factory),
+            patch("app.routers.ws.svc.get_attempt", get_attempt_mock),
+            patch("app.routers.ws.svc.transition_attempt", transition_mock),
+            patch("app.routers.ws.svc.checkpoint_context", AsyncMock()),
+            patch("app.routers.ws.asyncio.sleep", AsyncMock()),
+        ):
+            await _on_disconnect(attempt_id, conn_id, state_manager, mock_redis)
+
+            # Simulate reconnection before the grace period task checks _active_ws
+            _active_ws[attempt_id] = (new_ws, new_conn_id)
+
+            # Drain — grace period sees the reconnected entry and returns early
+            for _ in range(3):
+                await _real_sleep(0)
+
+    finally:
+        _active_ws.pop(attempt_id, None)
+
+    # EXPIRED transition must NOT have been called
+    expired_calls = [
+        c for c in transition_mock.call_args_list if c.args[2] == AttemptStatus.EXPIRED
+    ]
+    assert len(expired_calls) == 0
+
+
+async def test_on_disconnect_non_active_connection_does_not_pause(
+    mock_ws: AsyncMock, mock_redis: AsyncMock, state_manager: InterviewStateManager
+) -> None:
+    """Disconnect of a kicked (non-active) connection checkpoints but does NOT pause."""
+    attempt_id = uuid.uuid4()
+    ws_a: AsyncMock = AsyncMock()
+    conn_a = str(uuid.uuid4())
+    conn_b = str(uuid.uuid4())  # different connection ID — this one is disconnecting
+
+    # conn_a is the currently active connection
+    _active_ws[attempt_id] = (ws_a, conn_a)
+
+    mock_db: AsyncMock = AsyncMock()
+    mock_ctx = AsyncMock()
+    mock_ctx.__aenter__ = AsyncMock(return_value=mock_db)
+    mock_ctx.__aexit__ = AsyncMock(return_value=False)
+    mock_factory = MagicMock(return_value=mock_ctx)
+
+    checkpoint_mock = AsyncMock()
+    transition_mock = AsyncMock()
+
+    with (
+        patch("app.routers.ws.async_session_factory", mock_factory),
+        patch("app.routers.ws.svc.checkpoint_context", checkpoint_mock),
+        patch("app.routers.ws.svc.transition_attempt", transition_mock),
+    ):
+        # conn_b is NOT the active connection
+        await _on_disconnect(attempt_id, conn_b, state_manager, mock_redis)
+
+    try:
+        # Checkpoint is always called (even for non-active connections)
+        checkpoint_mock.assert_called_once()
+
+        # Transition to PAUSED must NOT be called — conn_b was not active
+        paused_calls = [
+            c for c in transition_mock.call_args_list
+            if len(c.args) > 2 and c.args[2] == AttemptStatus.PAUSED
+        ]
+        assert len(paused_calls) == 0
+
+        # The active connection (conn_a) must still be registered
+        assert attempt_id in _active_ws
+        assert _active_ws[attempt_id] == (ws_a, conn_a)
+    finally:
+        _active_ws.pop(attempt_id, None)
+
+
+# ---------------------------------------------------------------------------
+# 15. _complete_interview — failed transition (authz-hardening fix)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_complete_interview_failed_transition_sends_error_no_pipeline(
+    mock_ws: AsyncMock, mock_db: AsyncMock, state_manager: InterviewStateManager
+) -> None:
+    """When transition_attempt raises, ERROR is sent and pipeline is NOT fired."""
+    from app.exceptions import ValidationError
+
+    attempt_id = uuid.uuid4()
+    attempt = _make_attempt(status=AttemptStatus.IN_PROGRESS)
+    attempt.id = attempt_id
+
+    sent: list[dict[str, Any]] = []
+
+    async def capture(text: str) -> None:
+        sent.append(json.loads(text))
+
+    mock_ws.send_text = capture
+
+    with (
+        patch("app.routers.ws.svc.get_attempt", AsyncMock(return_value=attempt)),
+        patch(
+            "app.routers.ws.svc.transition_attempt",
+            AsyncMock(side_effect=ValidationError("Cannot transition IN_PROGRESS → CANCELLED")),
+        ),
+        patch("app.routers.ws.asyncio.create_task") as mock_create_task,
+    ):
+        await _complete_interview(mock_ws, mock_db, state_manager, attempt_id)
+
+    types_sent = [m["type"] for m in sent]
+    assert "INTERVIEW_COMPLETE" not in types_sent, "INTERVIEW_COMPLETE must not be sent on failed transition"
+    assert any(m["type"] == "ERROR" and m.get("code") == "COMPLETION_FAILED" for m in sent)
+    mock_create_task.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_complete_interview_failed_transition_already_completed_still_sends(
+    mock_ws: AsyncMock, mock_db: AsyncMock, state_manager: InterviewStateManager
+) -> None:
+    """Already-COMPLETED attempt: INTERVIEW_COMPLETE sent even though transition is skipped."""
+    attempt_id = uuid.uuid4()
+    attempt = _make_attempt(status=AttemptStatus.COMPLETED)
+    attempt.id = attempt_id
+
+    sent: list[dict[str, Any]] = []
+
+    async def capture(text: str) -> None:
+        sent.append(json.loads(text))
+
+    mock_ws.send_text = capture
+
+    with (
+        patch("app.routers.ws.svc.get_attempt", AsyncMock(return_value=attempt)),
+        patch("app.routers.ws.svc.transition_attempt", AsyncMock()) as mock_transition,
+        patch("app.routers.ws.svc.record_event", AsyncMock(return_value=MagicMock())),
+        patch("app.routers.ws.asyncio.create_task"),
+    ):
+        await _complete_interview(mock_ws, mock_db, state_manager, attempt_id)
+
+    mock_transition.assert_not_called()
+    assert any(m["type"] == "INTERVIEW_COMPLETE" for m in sent)
+
+
+# ---------------------------------------------------------------------------
+# Integration tests (require live services) — skipped by default
+# Run: pytest --integration tests/test_ws.py
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_ws_live_connect_and_ping(
+    live_token: str,
+    live_attempt_id: str | None,
+    integration_server_url: str,
+) -> None:
+    """Live test: connect to interview WS and exchange PING/PONG.
+
+    Services and credentials are provisioned automatically by conftest fixtures.
+    Set WS_TEST_ATTEMPT_ID to skip auto-creation of an attempt.
+    """
+    import websockets
+
+    if live_attempt_id is None:
+        pytest.skip(
+            "No attempt_id available — provision interview data or set WS_TEST_ATTEMPT_ID"
+        )
+
+    ws_url = integration_server_url.replace("http://", "ws://").replace("https://", "wss://")
+    uri = f"{ws_url}/interviews/{live_attempt_id}/ws?token={live_token}"
+    async with websockets.connect(uri) as ws:
+        await ws.send(json.dumps({"type": "PING"}))
+        raw = await asyncio.wait_for(ws.recv(), timeout=5)
+        msg = json.loads(raw)
+        assert msg["type"] == "PONG"

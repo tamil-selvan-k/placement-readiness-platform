@@ -636,3 +636,118 @@ async def test_coding_platform_from_settings_mock() -> None:
     assert isinstance(svc, CodingPlatformService)
     problem = await svc.get_problem("frontend", "EASY", "strings")
     assert problem.difficulty == "EASY"
+
+
+# ---------------------------------------------------------------------------
+# 9.6.2  Transcription bridge — error paths
+# ---------------------------------------------------------------------------
+
+
+async def test_transcription_bridge_timeout_raises_transcription_error() -> None:
+    """transcribe() wraps httpx.TimeoutException as TranscriptionError."""
+    import httpx
+
+    settings = _make_settings(TRANSCRIPTION_SERVICE_URL="http://mock-svc:8001")
+    bridge = TranscriptionBridge(settings)
+
+    db = _make_db()
+    result_no_job = MagicMock()
+    result_no_job.scalar_one_or_none.return_value = None
+    result_empty = MagicMock()
+    result_empty.scalars.return_value.all.return_value = []
+    db.execute.side_effect = [result_no_job, result_empty]
+
+    with patch("app.services.transcription_bridge.httpx.AsyncClient") as mock_client_class:
+        mock_client = AsyncMock()
+        mock_client_class.return_value.__aenter__.return_value = mock_client
+        mock_client.post.side_effect = httpx.TimeoutException("timeout")
+
+        with pytest.raises(TranscriptionError):
+            await bridge.transcribe(db, b"audio", "audio/webm", uuid.uuid4())
+
+
+async def test_transcription_bridge_connection_refused_raises_transcription_error() -> None:
+    """transcribe() wraps httpx.ConnectError as TranscriptionError."""
+    import httpx
+
+    settings = _make_settings(TRANSCRIPTION_SERVICE_URL="http://mock-svc:8001")
+    bridge = TranscriptionBridge(settings)
+
+    db = _make_db()
+    result_no_job = MagicMock()
+    result_no_job.scalar_one_or_none.return_value = None
+    result_empty = MagicMock()
+    result_empty.scalars.return_value.all.return_value = []
+    db.execute.side_effect = [result_no_job, result_empty]
+
+    with patch("app.services.transcription_bridge.httpx.AsyncClient") as mock_client_class:
+        mock_client = AsyncMock()
+        mock_client_class.return_value.__aenter__.return_value = mock_client
+        mock_client.post.side_effect = httpx.ConnectError("connection refused")
+
+        with pytest.raises(TranscriptionError):
+            await bridge.transcribe(db, b"audio", "audio/webm", uuid.uuid4())
+
+
+async def test_transcription_bridge_missing_transcript_key_raises() -> None:
+    """transcribe() raises TranscriptionError when the response has no recognised transcript field.
+
+    The bridge tries data["transcript"] then data["text"]; if neither is present (or both
+    are empty) it raises TranscriptionError rather than returning an empty string silently.
+    """
+    settings = _make_settings(TRANSCRIPTION_SERVICE_URL="http://mock-svc:8001")
+    bridge = TranscriptionBridge(settings)
+
+    db = _make_db()
+    result_no_job = MagicMock()
+    result_no_job.scalar_one_or_none.return_value = None
+    result_empty = MagicMock()
+    result_empty.scalars.return_value.all.return_value = []
+    db.execute.side_effect = [result_no_job, result_empty]
+
+    with patch("app.services.transcription_bridge.httpx.AsyncClient") as mock_client_class:
+        mock_client = AsyncMock()
+        mock_client_class.return_value.__aenter__.return_value = mock_client
+        mock_response = MagicMock()
+        mock_response.raise_for_status.return_value = None
+        # Neither "transcript" nor "text" key present — bridge must raise.
+        mock_response.json.return_value = {"status": "ok"}
+        mock_client.post.return_value = mock_response
+
+        with pytest.raises(TranscriptionError):
+            await bridge.transcribe(db, b"audio", "audio/webm", uuid.uuid4())
+
+
+# ---------------------------------------------------------------------------
+# 9.6.3  Transcription bridge — live integration (skipped by default)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.integration
+async def test_transcription_bridge_live_round_trip(
+    integration_ts_url: str,
+) -> None:
+    """Live test: POSTs real audio to transcription-service and gets a transcript back.
+
+    The transcription-service is auto-started by the ensure_services conftest fixture.
+    Override with: TEST_TS_URL=http://host:8001 pytest --integration
+    """
+    settings = _make_settings(TRANSCRIPTION_SERVICE_URL=integration_ts_url)
+    bridge = TranscriptionBridge(settings)
+
+    # 1-second silent WAV (44-byte header + no PCM data)
+    silent_wav = (
+        b"RIFF$\x00\x00\x00WAVEfmt \x10\x00\x00\x00\x01\x00\x01\x00"
+        b"@\x1f\x00\x00\x80>\x00\x00\x02\x00\x10\x00data\x00\x00\x00\x00"
+    )
+
+    db = _make_db()
+    result_no_job = MagicMock()
+    result_no_job.scalar_one_or_none.return_value = None
+    result_empty = MagicMock()
+    result_empty.scalars.return_value.all.return_value = []
+    db.execute.side_effect = [result_no_job, result_empty]
+
+    # Should not raise — silent audio may return an empty transcript
+    transcript = await bridge.transcribe(db, silent_wav, "audio/wav", uuid.uuid4())
+    assert isinstance(transcript, str)

@@ -324,17 +324,31 @@ async def _complete_interview(
     state_manager: InterviewStateManager,
     attempt_id: uuid.UUID,
 ) -> None:
-    """Transition attempt to COMPLETED and send INTERVIEW_COMPLETE."""
+    """Transition attempt to COMPLETED and send INTERVIEW_COMPLETE.
+
+    If the attempt is already COMPLETED, re-sends INTERVIEW_COMPLETE (idempotent).
+    If the transition is rejected (invalid state machine transition), sends ERROR
+    and returns without sending INTERVIEW_COMPLETE — the client is not told the
+    interview is done when the backend rejected the state change.
+    """
     attempt = await svc.get_attempt(db, attempt_id)
-    _transitioned = False
-    if attempt.attempt_status != AttemptStatus.COMPLETED:
+    already_completed = attempt.attempt_status == AttemptStatus.COMPLETED
+    transitioned = False
+
+    if not already_completed:
         try:
             await svc.transition_attempt(db, attempt_id, AttemptStatus.COMPLETED)
-            _transitioned = True
+            transitioned = True
         except Exception as exc:
             logger.warning(
                 "Could not transition attempt %s to COMPLETED: %s", attempt_id, exc
             )
+            await _send_error(
+                ws,
+                "COMPLETION_FAILED",
+                f"Interview completion rejected: {exc}",
+            )
+            return
 
     now = datetime.now(UTC)
     await _send_json(
@@ -357,8 +371,8 @@ async def _complete_interview(
             idempotency_key=f"ic-{attempt_id}",
         )
 
-    # Only fire once — when this call actually performed the transition.
-    if _transitioned:
+    # Only fire the pipeline once — when this call actually performed the transition.
+    if transitioned:
         asyncio.create_task(_run_post_interview_pipeline(str(attempt_id)))
 
 

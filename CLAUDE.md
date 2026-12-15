@@ -19,13 +19,13 @@ Each service has its own virtualenv and dependency list.
 ### client/
 ```bash
 cd client
-npm start                                               # dev server on :3000
-npm test                                                # Jest watch mode
-npm test -- --watchAll=false                            # single run
-npm test -- --watchAll=false --testPathPattern=App      # single file
-npm run build                                           # production build to client/build/
-npx tsc --noEmit                                        # type-check only
-npx eslint src/                                         # lint (config via react-app)
+pnpm start                                              # dev server on :3000
+pnpm test                                               # Jest watch mode
+pnpm test -- --watchAll=false                           # single run
+pnpm test -- --watchAll=false --testPathPattern=App     # single file
+pnpm run build                                          # production build to client/build/
+pnpm exec tsc --noEmit                                  # type-check only
+pnpm exec eslint src/                                   # lint (config via react-app)
 ```
 
 ### server/
@@ -218,7 +218,7 @@ This copies `scripts/pre-commit` → `.git/hooks/pre-commit` and makes it execut
 
 The hook runs quality gates per staged service:
 
-- **client/**: `tsc --noEmit`, `eslint src/`, `npm test -- --watchAll=false`
+- **client/**: `tsc --noEmit`, `eslint src/`, `pnpm test -- --watchAll=false`
 - **server/**: `ruff check .`, `mypy .`, `python -m pytest tests/ -v`
 - **transcription-service/**: `ruff check .`, `mypy .`, `python -m pytest tests/ -v`
 

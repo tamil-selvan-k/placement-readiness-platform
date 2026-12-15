@@ -1074,6 +1074,7 @@ class TestAssertOwnsAttempt:
         attempt = _make_attempt_stub(attempt_id, sp_id)
 
         mock_db.execute.side_effect = [
+            _scalars_all([]),   # _get_user_role_codes — empty → no SUPER_ADMIN bypass
             _found(sp),
             _found(attempt),
         ]
@@ -1094,8 +1095,9 @@ class TestAssertOwnsAttempt:
         sp = _make_sp_stub(sp_id, user.id)
 
         mock_db.execute.side_effect = [
+            _scalars_all([]),   # _get_user_role_codes — no SUPER_ADMIN bypass
             _found(sp),
-            _found(None),   # attempt not owned by this student
+            _found(None),       # attempt not owned by this student
         ]
 
         with pytest.raises(NotFoundError):
@@ -1111,8 +1113,112 @@ class TestAssertOwnsAttempt:
         user.id = uuid.uuid4()
 
         mock_db.execute.side_effect = [
-            _found(None),   # no StudentProfile at all
+            _scalars_all([]),   # _get_user_role_codes — no SUPER_ADMIN bypass
+            _found(None),       # no StudentProfile found
         ]
 
         with pytest.raises(NotFoundError):
             await _assert_owns_attempt(mock_db, attempt_id, user)
+
+
+# ---------------------------------------------------------------------------
+# Authz bypasses: SUPER_ADMIN and institution-scoped service layer
+# ---------------------------------------------------------------------------
+
+
+class TestAuthzBypasses:
+    """SUPER_ADMIN bypass in _assert_owns_attempt, institution-scoped get_attempt."""
+
+    @pytest.mark.asyncio
+    async def test_assert_owns_attempt_super_admin_bypasses(
+        self, mock_db: AsyncMock
+    ) -> None:
+        """SUPER_ADMIN role causes _assert_owns_attempt to return immediately."""
+        from app.models.enums import UserRoleCode
+        from app.routers.interviews import _assert_owns_attempt
+
+        attempt_id = uuid.uuid4()
+        user = MagicMock()
+        user.id = uuid.uuid4()
+
+        role_mock = MagicMock()
+        role_mock.role_code = UserRoleCode.SUPER_ADMIN
+
+        # Only the role-lookup execute should fire; student-profile lookup is skipped.
+        mock_db.execute.side_effect = [_scalars_all([role_mock])]
+
+        await _assert_owns_attempt(mock_db, attempt_id, user)
+
+        assert mock_db.execute.call_count == 1
+
+    @pytest.mark.asyncio
+    async def test_assert_owns_attempt_non_super_admin_still_checks(
+        self, mock_db: AsyncMock
+    ) -> None:
+        """Non-SUPER_ADMIN role proceeds through the full ownership check."""
+        from app.models.enums import UserRoleCode
+        from app.routers.interviews import _assert_owns_attempt
+
+        sp_id = uuid.uuid4()
+        attempt_id = uuid.uuid4()
+        user = MagicMock()
+        user.id = uuid.uuid4()
+
+        student_role_mock = MagicMock()
+        student_role_mock.role_code = UserRoleCode.STUDENT
+
+        sp = _make_sp_stub(sp_id, user.id)
+        attempt = _make_attempt_stub(attempt_id, sp_id)
+
+        mock_db.execute.side_effect = [
+            _scalars_all([student_role_mock]),  # _get_user_role_codes — STUDENT, no bypass
+            _found(sp),                          # StudentProfile lookup
+            _found(attempt),                     # ownership check
+        ]
+
+        await _assert_owns_attempt(mock_db, attempt_id, user)
+
+        assert mock_db.execute.call_count == 3
+
+    @pytest.mark.asyncio
+    async def test_get_attempt_institution_scoped_uses_membership_join(
+        self, mock_db: AsyncMock
+    ) -> None:
+        """get_attempt with institution_id queries via StudentInstitutionMembership join."""
+        attempt_id = uuid.uuid4()
+        institution_id = uuid.uuid4()
+        attempt = _make_attempt()
+
+        mock_db.execute.return_value = _found(attempt)
+        result = await svc.get_attempt(mock_db, attempt_id, institution_id=institution_id)
+
+        assert result is attempt
+
+    @pytest.mark.asyncio
+    async def test_get_attempt_institution_scoped_not_found_raises(
+        self, mock_db: AsyncMock
+    ) -> None:
+        """get_attempt raises NotFoundError when the membership join yields nothing."""
+        from app.exceptions import NotFoundError
+
+        attempt_id = uuid.uuid4()
+        institution_id = uuid.uuid4()
+
+        mock_db.execute.return_value = _found(None)
+
+        with pytest.raises(NotFoundError):
+            await svc.get_attempt(mock_db, attempt_id, institution_id=institution_id)
+
+    @pytest.mark.asyncio
+    async def test_get_attempt_no_institution_fetches_by_id_only(
+        self, mock_db: AsyncMock
+    ) -> None:
+        """get_attempt without institution_id performs a simple id-only lookup."""
+        attempt_id = uuid.uuid4()
+        attempt = _make_attempt()
+
+        mock_db.execute.return_value = _found(attempt)
+        result = await svc.get_attempt(mock_db, attempt_id)
+
+        assert result is attempt
+        assert mock_db.execute.call_count == 1

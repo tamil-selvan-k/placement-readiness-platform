@@ -1,26 +1,25 @@
 # Progress
 
-> **Last updated:** 2026-12-14T21:30:00Z
+> **Last updated:** 2026-12-15T10:42:00Z
 > **Updated by:** claude
-> **Platform version:** 0.10.0 | **SRS:** 1.3 | **Schema:** 1.3 | **Phase:** 10
+> **Platform version:** 0.11.0 | **SRS:** 1.3 | **Schema:** 1.3 | **Phase:** 11
 
 ---
 
 ## Services
 
-### client — `0.1.0` — scaffolded
-**Tech:** React 19 + TypeScript (CRA)
-**Last change:** Initial CRA scaffold with TypeScript template
+### client — `0.11.0` — P11 complete
+**Tech:** React 19 + TypeScript + Vite + Tailwind v4 + React Router v6 + TanStack Query v5 + Zustand
+**Last change:** Phase 11 — Client Foundation. Design system (12 base components + 4 layout), auth store (Zustand, access token in-memory only), API client (Axios + 401 auto-refresh + queued retry), WS client (reconnecting with exponential backoff), React Query hooks (useAuth, useInterviews, useReports, useCredits), role-based routing + guards (30+ routes), 4 test files / 15 tests passing. tsc + eslint + vitest all clean.
 
 **Pending:** 
-- Migrate from CRA to Vite
-- Set up routing
-- Build auth flow
-- Build role-specific dashboards
+- Phase 12: Student experience pages
+- Phase 13: Trainer experience pages
+- Phase 14: Admin experience pages
 
 ### server — `0.10.0` — P1-P10 complete
 **Tech:** Python FastAPI + SQLAlchemy 2.0 + Alembic + PyJWT + Redis + httpx
-**Last change:** Authz hardening — `_assert_owns_attempt` ownership gate added to all 9 student-facing attempt endpoints (PATCH status, GET/POST questions, respond, follow-up, checkpoint, events). `GET /interviews/{id}` now has dual-path: student ownership vs trainer institution scope. Removed 7 Phase 10 bugs found in code review (pipeline double-fire, recommendations not scoped, skill_gaps ignored, weighted formula missing, N+1, exceptions swallowed, messages_history lost). 276 tests passing, ruff+mypy clean.
+**Last change:** Authz hardening fixes — 9 bugs resolved: (1) SUPER_ADMIN bypass added to `_assert_owns_attempt` via `_get_user_role_codes`; (2) `get_attempt` routes by role not by StudentProfile existence (dual-role fix); (3) `list_questions`/`list_events`/`patch_attempt_status` add trainer institution-scoped bypass path; (4) `get_transcription` consolidated to use `_assert_owns_attempt`; (5) `reports._assert_owns_attempt` changed to NotFoundError (was ForbiddenError — oracle attack); (6) recommendations INNER JOIN → outer join to handle NULL source_evaluation_result_id; (7) `_complete_interview` returns early on failed transition — no longer sends INTERVIEW_COMPLETE on backend rejection; (8) ILIKE wildcards escaped in `search_learning_resources`; (9) `svc.get_attempt` institution path re-implemented via StudentInstitutionMembership join (fixes self-service attempt invisibility). 276 tests passing, ruff+mypy clean.
 
 **Pending:**
 - Trainer dashboard endpoints (P11)
@@ -82,3 +81,4 @@ Mon Dec 14 11:55:53 UTC 2026
 Mon Dec 14 13:56:06 UTC 2026
 Mon Dec 14 13:56:35 UTC 2026
 | 2026-12-14 | Server P10 implemented: post-interview agentic pipeline — EvaluationAgent (tools: get_responses, get_coding_results, get_transcripts) writes EvaluationResult+EvaluationDimensionResult+EvaluationEvidence rows; ReportAgent (tools: get_evaluation_summary, search_learning_resources) writes InterviewReport+StudentRecommendation rows; AgentRunner multi-turn loop (max 12 turns, DB-tracked agent_tool_call rows); BaseLLMAdapter.complete_with_tools() with OpenAI-compatible + Gemini implementations; Alembic migration 0002 (parent_llm_run_id, agent_type, messages_history on llm_run; agent_tool_call table); pipeline triggered in _complete_interview via asyncio.create_task; 5 report endpoints (GET report/evaluations/recommendations, POST/DELETE consent); 18 new tests. 268 tests passing, ruff+mypy clean. |
+| 2026-12-15 | Client P11 implemented: Tailwind v4 design system (12 base UI components: Button/Input/Select/TextArea/Card/Modal/Table/Badge/Toast/Spinner/EmptyState/ErrorState; 4 layout components: Sidebar/Header/PageContainer/BreadcrumbNav); Zustand authStore (access token in-memory only, never localStorage); Axios API client with 401 auto-refresh interceptor + concurrent-request queue; InterviewWsClient reconnecting WS (exponential backoff, 5 retries); React Query hooks (useAuth, useInterviews, useReports, useCredits); createBrowserRouter with 30+ routes + RequireAuth + RequireRole guards; 27 page components (LoginPage + RegisterPage functional, 25 placeholders); vitest test suite — 4 files, 15 tests passing; tsc + eslint + vitest all clean. |

@@ -6,7 +6,7 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.exceptions import NotFoundError, ValidationError
@@ -536,15 +536,23 @@ async def get_attempt(
     institution_id: uuid.UUID | None = None,
 ) -> InterviewAttempt:
     if institution_id is not None:
+        # Scope through student institution membership so that both institution-assigned
+        # and self-service attempts are visible to trainers/admins, as long as the student
+        # belongs to the requested institution. The previous outer-join approach silently
+        # dropped self-service attempts (interview_assignment_id IS NULL) because
+        # TrainingSession was NULL and failed the equality filter.
+        from app.models.institution import StudentInstitutionMembership
+
         result = await db.execute(
             select(InterviewAttempt)
-            .join(InterviewAssignment, InterviewAttempt.interview_assignment_id == InterviewAssignment.id, isouter=True)
-            .join(SessionEnrollment, InterviewAssignment.session_enrollment_id == SessionEnrollment.id, isouter=True)
-            .join(TrainingSession, SessionEnrollment.training_session_id == TrainingSession.id, isouter=True)
-            .where(
-                InterviewAttempt.id == attempt_id,
-                TrainingSession.institution_id == institution_id,
+            .join(
+                StudentInstitutionMembership,
+                and_(
+                    StudentInstitutionMembership.student_profile_id == InterviewAttempt.student_profile_id,
+                    StudentInstitutionMembership.institution_id == institution_id,
+                ),
             )
+            .where(InterviewAttempt.id == attempt_id)
         )
     else:
         result = await db.execute(

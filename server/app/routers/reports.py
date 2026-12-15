@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import APIRouter, Depends
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.dependencies import get_db, require_active_user
@@ -46,7 +46,8 @@ async def _assert_owns_attempt(
         raise NotFoundError("InterviewAttempt", attempt_id)
     sp = await _get_student_profile(db, current_user.id)
     if attempt.student_profile_id != str(sp.id):
-        raise ForbiddenError("Not your interview")
+        # Return 404, not 403 — avoids leaking that the attempt ID exists.
+        raise NotFoundError("InterviewAttempt", attempt_id)
     return attempt
 
 
@@ -117,18 +118,26 @@ async def get_recommendations(
     db: AsyncSession = Depends(get_db),
     current_user: AppUser = Depends(require_active_user),
 ) -> list[RecommendationResponse]:
-    await _assert_owns_attempt(db, str(attempt_id), current_user)
-    # Scope recommendations to this specific attempt by joining through EvaluationResult.
-    # Recommendations generated for this attempt have source_evaluation_result_id set
-    # to the TECHNICAL EvaluationResult created by generate_report.
+    attempt = await _assert_owns_attempt(db, str(attempt_id), current_user)
+    # Outer join so that recommendations whose source_evaluation_result_id is NULL
+    # (written when the technical evaluation failed or produced no result) are still
+    # returned, scoped to the student who owns the attempt.
     recs = (
         await db.execute(
             select(StudentRecommendation)
-            .join(
+            .outerjoin(
                 EvaluationResult,
                 EvaluationResult.id == StudentRecommendation.source_evaluation_result_id,
             )
-            .where(EvaluationResult.interview_attempt_id == str(attempt_id))
+            .where(
+                or_(
+                    EvaluationResult.interview_attempt_id == str(attempt_id),
+                    and_(
+                        StudentRecommendation.source_evaluation_result_id.is_(None),
+                        StudentRecommendation.student_profile_id == str(attempt.student_profile_id),
+                    ),
+                )
+            )
         )
     ).scalars().all()
     return [RecommendationResponse.model_validate(r) for r in recs]

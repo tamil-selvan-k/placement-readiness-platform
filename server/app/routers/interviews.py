@@ -16,7 +16,7 @@ from app.models.enums import (
     MembershipStatus,
     UserRoleCode,
 )
-from app.models.identity import StudentProfile, TrainerProfile
+from app.models.identity import StudentProfile, TrainerProfile, UserRole
 from app.models.interview import InterviewAttempt
 from app.schemas.interviews import (
     AssignmentCreate,
@@ -68,6 +68,18 @@ def _make_state_manager(redis: aioredis.Redis) -> InterviewStateManager:
     return InterviewStateManager(redis)
 
 
+async def _get_user_role_codes(
+    db: AsyncSession, user_id: uuid.UUID
+) -> set[UserRoleCode]:
+    result = await db.execute(
+        select(UserRole).where(
+            UserRole.user_id == user_id,
+            UserRole.revoked_at.is_(None),
+        )
+    )
+    return {r.role_code for r in result.scalars().all()}
+
+
 async def _assert_owns_attempt(
     db: AsyncSession,
     attempt_id: uuid.UUID,
@@ -76,7 +88,12 @@ async def _assert_owns_attempt(
     """Raise 404 if the attempt does not belong to the current user's student profile.
 
     Returns 404 (not 403) intentionally — avoids leaking that the attempt exists.
+    SUPER_ADMIN bypasses ownership; they can access any attempt for support purposes.
     """
+    role_codes = await _get_user_role_codes(db, current_user.id)
+    if UserRoleCode.SUPER_ADMIN in role_codes:
+        return
+
     sp = await _get_student_profile(db, current_user.id)
     result = await db.execute(
         select(InterviewAttempt).where(
@@ -243,24 +260,34 @@ async def get_attempt(
     db: AsyncSession = Depends(get_db),
     current_user: Any = Depends(require_active_user),
 ) -> AttemptResponse:
-    # Student path: ownership check — institution_id not required.
-    sp_result = await db.execute(
-        select(StudentProfile).where(StudentProfile.user_id == current_user.id)
-    )
-    sp = sp_result.scalar_one_or_none()
-    if sp is not None:
-        result = await db.execute(
-            select(InterviewAttempt).where(
-                InterviewAttempt.id == attempt_id,
-                InterviewAttempt.student_profile_id == sp.id,
-            )
-        )
-        attempt = result.scalar_one_or_none()
-        if attempt is None:
-            raise NotFoundError("InterviewAttempt", str(attempt_id))
+    role_codes = await _get_user_role_codes(db, current_user.id)
+
+    # SUPER_ADMIN: unrestricted access, no institution scoping required.
+    if UserRoleCode.SUPER_ADMIN in role_codes:
+        attempt = await svc.get_attempt(db, attempt_id)
         return AttemptResponse.model_validate(attempt)
 
-    # Trainer / admin path: institution_id required for tenant scoping.
+    # STUDENT path: ownership check — institution_id not required.
+    # Route by role, not by profile existence, to avoid dual-role users being
+    # silently downgraded to the student path and losing trainer-scoped access.
+    if UserRoleCode.STUDENT in role_codes:
+        sp_result = await db.execute(
+            select(StudentProfile).where(StudentProfile.user_id == current_user.id)
+        )
+        sp = sp_result.scalar_one_or_none()
+        if sp is not None:
+            result = await db.execute(
+                select(InterviewAttempt).where(
+                    InterviewAttempt.id == attempt_id,
+                    InterviewAttempt.student_profile_id == sp.id,
+                )
+            )
+            student_attempt = result.scalar_one_or_none()
+            if student_attempt is None:
+                raise NotFoundError("InterviewAttempt", str(attempt_id))
+            return AttemptResponse.model_validate(student_attempt)
+
+    # ADMIN / trainer path: institution_id required for tenant scoping.
     if institution_id is None:
         raise ForbiddenError("institution_id is required for trainer access")
     attempt = await svc.get_attempt(db, attempt_id, institution_id=institution_id)
@@ -271,10 +298,19 @@ async def get_attempt(
 async def patch_attempt_status(
     attempt_id: uuid.UUID,
     data: AttemptStatusPatch,
+    institution_id: uuid.UUID | None = Query(default=None),
     db: AsyncSession = Depends(get_db),
     current_user: Any = Depends(require_active_user),
 ) -> AttemptResponse:
-    await _assert_owns_attempt(db, attempt_id, current_user)
+    role_codes = await _get_user_role_codes(db, current_user.id)
+    if UserRoleCode.SUPER_ADMIN not in role_codes:
+        if UserRoleCode.STUDENT in role_codes:
+            await _assert_owns_attempt(db, attempt_id, current_user)
+        else:
+            # ADMIN/trainer: institution_id required to scope the target attempt.
+            if institution_id is None:
+                raise ForbiddenError("institution_id is required for trainer access")
+            await svc.get_attempt(db, attempt_id, institution_id=institution_id)
     try:
         new_status = AttemptStatus(data.attempt_status)
     except ValueError as exc:
@@ -323,10 +359,18 @@ async def deliver_next_question(
 @router.get("/interviews/{attempt_id}/questions", response_model=list[QuestionResponse])
 async def list_questions(
     attempt_id: uuid.UUID,
+    institution_id: uuid.UUID | None = Query(default=None),
     db: AsyncSession = Depends(get_db),
     current_user: Any = Depends(require_active_user),
 ) -> list[QuestionResponse]:
-    await _assert_owns_attempt(db, attempt_id, current_user)
+    role_codes = await _get_user_role_codes(db, current_user.id)
+    if UserRoleCode.SUPER_ADMIN not in role_codes:
+        if UserRoleCode.STUDENT in role_codes:
+            await _assert_owns_attempt(db, attempt_id, current_user)
+        else:
+            if institution_id is None:
+                raise ForbiddenError("institution_id is required for trainer access")
+            await svc.get_attempt(db, attempt_id, institution_id=institution_id)
     questions = await svc.list_questions(db, attempt_id)
     return [QuestionResponse.model_validate(q) for q in questions]
 
@@ -433,12 +477,20 @@ async def record_event(
 @router.get("/interviews/{attempt_id}/events", response_model=list[EventResponse])
 async def list_events(
     attempt_id: uuid.UUID,
+    institution_id: uuid.UUID | None = Query(default=None),
     offset: int = Query(default=0, ge=0),
     limit: int = Query(default=100, ge=1, le=500),
     db: AsyncSession = Depends(get_db),
     current_user: Any = Depends(require_active_user),
 ) -> list[EventResponse]:
-    await _assert_owns_attempt(db, attempt_id, current_user)
+    role_codes = await _get_user_role_codes(db, current_user.id)
+    if UserRoleCode.SUPER_ADMIN not in role_codes:
+        if UserRoleCode.STUDENT in role_codes:
+            await _assert_owns_attempt(db, attempt_id, current_user)
+        else:
+            if institution_id is None:
+                raise ForbiddenError("institution_id is required for trainer access")
+            await svc.get_attempt(db, attempt_id, institution_id=institution_id)
     events = await svc.list_events(db, attempt_id, offset=offset, limit=limit)
     return [EventResponse.model_validate(e) for e in events]
 
@@ -460,19 +512,10 @@ async def get_transcription(
 ) -> list[Any]:
     """Return transcription jobs and speech metrics for all responses in an attempt."""
     from app.models.ai import TranscriptionJob
-    from app.models.interview import CandidateResponse, InterviewAttempt, InterviewQuestion
+    from app.models.interview import CandidateResponse, InterviewQuestion
     from app.schemas.ai import TranscriptionJobResponse
 
-    # Tenant isolation: verify the attempt belongs to the requesting user's student profile.
-    sp = await _get_student_profile(db, current_user.id)
-    ownership_check = await db.execute(
-        select(InterviewAttempt).where(
-            InterviewAttempt.id == attempt_id,
-            InterviewAttempt.student_profile_id == sp.id,
-        )
-    )
-    if ownership_check.scalar_one_or_none() is None:
-        raise NotFoundError("InterviewAttempt", str(attempt_id))
+    await _assert_owns_attempt(db, attempt_id, current_user)
 
     result = await db.execute(
         select(TranscriptionJob)
