@@ -49,7 +49,7 @@ from app.services.auth import hash_password
 # ---------------------------------------------------------------------------
 
 SUPER_ADMIN = {
-    "email": "superadmin@platform.local",
+    "email": "superadmin@prp.com",
     "password": "SuperAdmin@123",
     "display_name": "Super Admin",
     "role": UserRoleCode.SUPER_ADMIN,
@@ -62,7 +62,7 @@ INSTITUTION = {
 }
 
 TRAINER = {
-    "email": "trainer@demo-college.local",
+    "email": "trainer@prp.com",
     "password": "Trainer@123",
     "display_name": "Demo Trainer",
     "role": UserRoleCode.ADMIN,
@@ -70,12 +70,12 @@ TRAINER = {
 
 STUDENTS = [
     {
-        "email": "alice@demo-college.local",
+        "email": "alice.kumar@prp.com",
         "password": "Student@123",
         "display_name": "Alice Kumar",
     },
     {
-        "email": "bob@demo-college.local",
+        "email": "bob.rajan@prp.com",
         "password": "Student@123",
         "display_name": "Bob Rajan",
     },
