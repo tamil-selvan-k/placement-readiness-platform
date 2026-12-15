@@ -1,6 +1,6 @@
 # Progress
 
-> **Last updated:** 2026-12-15T11:50:00Z
+> **Last updated:** 2026-12-15T12:30:00Z
 > **Updated by:** claude
 > **Platform version:** 0.11.0 | **SRS:** 1.3 | **Schema:** 1.3 | **Phase:** 11
 
@@ -19,7 +19,7 @@
 
 ### server — `0.10.0` — P1-P10 complete
 **Tech:** Python FastAPI + SQLAlchemy 2.0 + Alembic + PyJWT + Redis + httpx
-**Last change:** Authz hardening fixes — 9 bugs resolved: (1) SUPER_ADMIN bypass added to `_assert_owns_attempt` via `_get_user_role_codes`; (2) `get_attempt` routes by role not by StudentProfile existence (dual-role fix); (3) `list_questions`/`list_events`/`patch_attempt_status` add trainer institution-scoped bypass path; (4) `get_transcription` consolidated to use `_assert_owns_attempt`; (5) `reports._assert_owns_attempt` changed to NotFoundError (was ForbiddenError — oracle attack); (6) recommendations INNER JOIN → outer join to handle NULL source_evaluation_result_id; (7) `_complete_interview` returns early on failed transition — no longer sends INTERVIEW_COMPLETE on backend rejection; (8) ILIKE wildcards escaped in `search_learning_resources`; (9) `svc.get_attempt` institution path re-implemented via StudentInstitutionMembership join (fixes self-service attempt invisibility). 276 tests passing, ruff+mypy clean.
+**Last change:** Code-review fixes — (1) CORS_ORIGIN_REGEX default changed to "" (security: was non-empty, allowing any *.local origin to make credentialed cross-origin requests without config change); (2) seed --reset extended to delete all 10 FK-dependent tables before dropping institution (TrainingSession, TrainerScopeGrant, InstitutionTransferRequest, ReportExport, AuditLog, InterviewConfiguration, QuestionBank, EvaluationRubric, CreditAllocationBatch, CreditTransaction); (3) pyproject.toml filterwarnings dot escaped; (4) added 2 CORS_ORIGIN_REGEX tests. 293 tests passing, ruff+mypy clean.
 
 **Pending:**
 - Trainer dashboard endpoints (P11)

@@ -31,7 +31,8 @@ from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from sqlalchemy.orm import sessionmaker
 
 from app.config import get_settings
-from app.models.credit import StudentCreditWallet
+from app.models.audit import AuditLog
+from app.models.credit import CreditAllocationBatch, CreditTransaction, StudentCreditWallet
 from app.models.enums import (
     AccountStatus,
     InstitutionStatus,
@@ -41,7 +42,15 @@ from app.models.enums import (
     UserRoleCode,
 )
 from app.models.identity import AppUser, StudentProfile, TrainerProfile, UserRole
-from app.models.institution import Institution, StudentInstitutionMembership
+from app.models.institution import (
+    Institution,
+    InstitutionTransferRequest,
+    StudentInstitutionMembership,
+    TrainerScopeGrant,
+)
+from app.models.interview_config import EvaluationRubric, InterviewConfiguration, QuestionBank
+from app.models.report import ReportExport
+from app.models.session import TrainingSession
 from app.services.auth import hash_password
 
 # ---------------------------------------------------------------------------
@@ -240,21 +249,32 @@ async def reset_seed_data(db: AsyncSession) -> None:
     await db.execute(delete(UserRole).where(UserRole.user_id.in_(user_ids)))
     await db.execute(delete(AppUser).where(AppUser.id.in_(user_ids)))
 
-    # Delete ALL memberships for the seed institution before deleting the institution
-    # (non-seed users may have joined it, causing a FK violation if we delete institution first)
+    # Delete ALL rows that FK-reference the seed institution before dropping it.
+    # Covers tables added by any user after seeding (not just seed-script rows).
     inst_result = await db.execute(
         select(Institution.id).where(Institution.slug == INSTITUTION["slug"])
     )
     inst_id = inst_result.scalar_one_or_none()
     if inst_id:
+        # Nullable FK tables (set institution_id = NULL or delete rows)
+        await db.execute(delete(AuditLog).where(AuditLog.institution_id == inst_id))
+        await db.execute(delete(ReportExport).where(ReportExport.institution_id == inst_id))
+        await db.execute(delete(InterviewConfiguration).where(InterviewConfiguration.institution_id == inst_id))
+        await db.execute(delete(QuestionBank).where(QuestionBank.institution_id == inst_id))
+        await db.execute(delete(EvaluationRubric).where(EvaluationRubric.institution_id == inst_id))
+        await db.execute(delete(CreditAllocationBatch).where(CreditAllocationBatch.target_institution_id == inst_id))
+        await db.execute(delete(CreditTransaction).where(CreditTransaction.originating_institution_id == inst_id))
+        await db.execute(delete(TrainerScopeGrant).where(TrainerScopeGrant.institution_id == inst_id))
+        await db.execute(delete(InstitutionTransferRequest).where(InstitutionTransferRequest.target_institution_id == inst_id))
+        # NOT NULL FK tables
+        await db.execute(delete(TrainingSession).where(TrainingSession.institution_id == inst_id))
+        # Memberships (must come after membership-dependent tables above)
         await db.execute(
             delete(StudentInstitutionMembership).where(
                 StudentInstitutionMembership.institution_id == inst_id
             )
         )
-        await db.execute(
-            delete(Institution).where(Institution.id == inst_id)
-        )
+        await db.execute(delete(Institution).where(Institution.id == inst_id))
 
     await db.flush()
     print("  reset: seed rows removed")

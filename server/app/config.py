@@ -28,10 +28,10 @@ class Settings(BaseSettings):
     #   CORS_ORIGINS=["http://localhost:5173","http://localhost:3000"]
     CORS_ORIGINS: list[str] = ["http://localhost:3000", "http://localhost:5173"]
 
-    # CORS — regex for pattern-matched origins (empty = disabled).
-    # Covers *.local domains and custom dev hostnames automatically:
-    #   CORS_ORIGIN_REGEX=https?://.*\.local(:\d+)?
-    CORS_ORIGIN_REGEX: str = r"https?://[^/]*\.local(:\d+)?"
+    # CORS — regex for pattern-matched origins (empty string = disabled, the default).
+    # Opt in per environment, e.g. in .env:
+    #   CORS_ORIGIN_REGEX=https?://[^/]*\.local(:\d+)?
+    CORS_ORIGIN_REGEX: str = ""
 
     # Cookies — set SECURE_COOKIES=true in production (requires HTTPS)
     SECURE_COOKIES: bool = False
