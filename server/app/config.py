@@ -24,9 +24,14 @@ class Settings(BaseSettings):
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 15
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7
 
-    # CORS — JSON array in .env / env var:
+    # CORS — exact origins (JSON array in .env):
     #   CORS_ORIGINS=["http://localhost:5173","http://localhost:3000"]
     CORS_ORIGINS: list[str] = ["http://localhost:3000", "http://localhost:5173"]
+
+    # CORS — regex for pattern-matched origins (empty = disabled).
+    # Covers *.local domains and custom dev hostnames automatically:
+    #   CORS_ORIGIN_REGEX=https?://.*\.local(:\d+)?
+    CORS_ORIGIN_REGEX: str = r"https?://[^/]*\.local(:\d+)?"
 
     # Cookies — set SECURE_COOKIES=true in production (requires HTTPS)
     SECURE_COOKIES: bool = False
