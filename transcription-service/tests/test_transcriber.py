@@ -154,3 +154,51 @@ class TestTranscribeStream:
         assert len(events) == 1
         assert events[0].is_final is True
         assert events[0].text == ""
+
+
+# ---------------------------------------------------------------------------
+# New test for Bug 6 — BatchedInferencePipeline caching
+# ---------------------------------------------------------------------------
+
+
+class TestBatchedPipelineCaching:
+    """Bug 6: BatchedInferencePipeline must not be re-created on every request."""
+
+    def test_batched_pipeline_not_recreated_per_request(self) -> None:
+        """Call _do_transcribe twice; BatchedInferencePipeline ctor called once."""
+        manager = _make_mock_manager()
+        service = TranscriptionService(
+            model_manager=manager,
+            default_model_id="test",
+            max_concurrent=4,
+            queue_size=8,
+        )
+
+        mock_segment = MagicMock()
+        mock_segment.id = 0
+        mock_segment.start = 0.0
+        mock_segment.end = 1.0
+        mock_segment.text = "hi"
+        mock_segment.avg_logprob = -0.1
+        mock_segment.no_speech_prob = 0.01
+
+        mock_info = MagicMock()
+        mock_info.language = "en"
+        mock_info.duration = 1.0
+
+        wav = _make_wav_bytes()
+        request = TranscriptionRequest(model_id="test")
+
+        with patch("app.transcriber.BatchedInferencePipeline") as mock_pipeline_cls:
+            mock_pipeline = MagicMock()
+            mock_pipeline.transcribe.return_value = (iter([mock_segment]), mock_info)
+            mock_pipeline_cls.return_value = mock_pipeline
+
+            service._do_transcribe(wav, request)
+            # Reset iterator for second call
+            mock_pipeline.transcribe.return_value = (iter([mock_segment]), mock_info)
+            service._do_transcribe(wav, request)
+
+        # Pipeline constructor must have been called only once — the second
+        # _do_transcribe call reused the cached pipeline.
+        mock_pipeline_cls.assert_called_once()

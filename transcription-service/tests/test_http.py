@@ -3,7 +3,7 @@ from __future__ import annotations
 import io
 import struct
 from typing import TYPE_CHECKING
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import numpy as np
 import pytest
@@ -111,11 +111,22 @@ def _make_wav_bytes(duration: float = 0.05, sample_rate: int = 16000) -> bytes:
 
 
 async def test_transcribe_unsupported_format(client: AsyncClient) -> None:
-    """Uploading an unsupported format returns 400."""
-    response = await client.post(
-        "/transcribe",
-        files={"file": ("test.bin", b"\x00\x00\x00\x00\x00\x00", "application/octet-stream")},
-    )
+    """Uploading data with no recognised magic bytes and 'raw' excluded → 400.
+
+    After the Bug-2 fix, unrecognised binary data is accepted as raw PCM when
+    'raw' is in the config's accepted_formats (the default).  To test the
+    rejection path we patch the router's config view to exclude 'raw'.
+    """
+    mock_config = MagicMock()
+    mock_config.audio_accepted_formats = ["wav", "webm", "ogg", "mp3", "flac"]
+    mock_config.model_id = "large-v3"
+    with patch("app.routers.http.get_config", return_value=mock_config):
+        response = await client.post(
+            "/transcribe",
+            files={
+                "file": ("test.bin", b"\x00\x00\x00\x00\x00\x00", "application/octet-stream")
+            },
+        )
     assert response.status_code == 400
     assert "Unsupported" in response.json()["detail"] or "too short" in response.json()["detail"]
 

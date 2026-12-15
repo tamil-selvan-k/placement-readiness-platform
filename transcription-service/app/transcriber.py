@@ -6,7 +6,7 @@ import threading
 import time
 from typing import TYPE_CHECKING
 
-from faster_whisper import BatchedInferencePipeline
+from faster_whisper import BatchedInferencePipeline, WhisperModel
 
 from app.audio import Audio
 from app.protocol import PartialTranscriptEvent, SegmentResult, TranscriptionResult
@@ -47,6 +47,28 @@ class TranscriptionService:
         self._active_count = 0
         self._queued_count = 0
         self._count_lock = threading.Lock()
+        # Pipeline cache: model_id → (id(whisper_instance), pipeline)
+        # Re-created whenever the underlying WhisperModel instance changes
+        # (i.e. after an unload/reload cycle).
+        self._pipeline_cache: dict[str, tuple[int, BatchedInferencePipeline]] = {}
+        self._pipeline_lock = threading.Lock()
+
+    def _get_pipeline(self, model_id: str, model: WhisperModel) -> BatchedInferencePipeline:
+        """Return a cached ``BatchedInferencePipeline`` for *model*.
+
+        The pipeline is a lightweight stateless wrapper; creating a new one on
+        every request is wasteful.  We cache per ``(model_id, id(model))`` so
+        that a reload (new ``WhisperModel`` instance) automatically invalidates
+        the stale entry.
+        """
+        model_key = id(model)
+        with self._pipeline_lock:
+            cached = self._pipeline_cache.get(model_id)
+            if cached is not None and cached[0] == model_key:
+                return cached[1]
+            pipeline = BatchedInferencePipeline(model=model)
+            self._pipeline_cache[model_id] = (model_key, pipeline)
+            return pipeline
 
     def _get_async_semaphore(self) -> asyncio.Semaphore:
         if self._async_semaphore is None:
@@ -99,7 +121,7 @@ class TranscriptionService:
         start = time.perf_counter()
 
         with self._manager.get_model(model_id) as whisper:
-            pipeline = BatchedInferencePipeline(model=whisper)
+            pipeline = self._get_pipeline(model_id, whisper)
             segments_iter, info = pipeline.transcribe(
                 audio.data,
                 language=request.language,
@@ -180,7 +202,7 @@ class TranscriptionService:
 
         try:
             with self._manager.get_model(model_id) as whisper:
-                pipeline = BatchedInferencePipeline(model=whisper)
+                pipeline = self._get_pipeline(model_id, whisper)
                 segments_iter, _info = pipeline.transcribe(
                     audio.data,
                     language=request.language,

@@ -83,7 +83,7 @@ async def transcribe(
     # P0-1: Validate audio format before transcription
     config = get_config()
     try:
-        fmt = AudioValidator.validate_format(content)
+        fmt = AudioValidator.validate_format(content, config.audio_accepted_formats)
         if fmt not in config.audio_accepted_formats:
             raise HTTPException(
                 status_code=400,

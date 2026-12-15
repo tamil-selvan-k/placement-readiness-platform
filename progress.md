@@ -1,6 +1,6 @@
 # Progress
 
-> **Last updated:** 2026-12-15T12:30:00Z
+> **Last updated:** 2026-12-15T14:00:00Z
 > **Updated by:** claude
 > **Platform version:** 0.11.0 | **SRS:** 1.3 | **Schema:** 1.3 | **Phase:** 11
 
@@ -26,7 +26,7 @@
 
 ### transcription-service — `0.3.0` — hardened
 **Tech:** Python FastAPI + faster-whisper (CTranslate2)
-**Last change:** 7 priority fixes — audio protocol validation, incremental transcription (STREAM_END), service auth middleware, async inference, bounded concurrency + backpressure, end-to-end audio tests, model warm-up + readiness probes. 77 tests passing.
+**Last change:** 6 code-review fixes: WS auth bypass (pure ASGI middleware replaces BaseHTTPMiddleware), raw PCM support (validate_format accepts accepted_formats param), resample off-by-one (linspace upper bound len-1), lifecycle race in unload_all (atomic drain), middleware order LIFO fix in main.py, BatchedInferencePipeline caching per model instance; 11 new security/correctness tests. 90 tests passing.
 
 **Pending:**
 - GPU deployment config
@@ -82,3 +82,4 @@ Mon Dec 14 13:56:06 UTC 2026
 Mon Dec 14 13:56:35 UTC 2026
 | 2026-12-14 | Server P10 implemented: post-interview agentic pipeline — EvaluationAgent (tools: get_responses, get_coding_results, get_transcripts) writes EvaluationResult+EvaluationDimensionResult+EvaluationEvidence rows; ReportAgent (tools: get_evaluation_summary, search_learning_resources) writes InterviewReport+StudentRecommendation rows; AgentRunner multi-turn loop (max 12 turns, DB-tracked agent_tool_call rows); BaseLLMAdapter.complete_with_tools() with OpenAI-compatible + Gemini implementations; Alembic migration 0002 (parent_llm_run_id, agent_type, messages_history on llm_run; agent_tool_call table); pipeline triggered in _complete_interview via asyncio.create_task; 5 report endpoints (GET report/evaluations/recommendations, POST/DELETE consent); 18 new tests. 268 tests passing, ruff+mypy clean. |
 | 2026-12-15 | Client P11 implemented: Tailwind v4 design system (12 base UI components: Button/Input/Select/TextArea/Card/Modal/Table/Badge/Toast/Spinner/EmptyState/ErrorState; 4 layout components: Sidebar/Header/PageContainer/BreadcrumbNav); Zustand authStore (access token in-memory only, never localStorage); Axios API client with 401 auto-refresh interceptor + concurrent-request queue; InterviewWsClient reconnecting WS (exponential backoff, 5 retries); React Query hooks (useAuth, useInterviews, useReports, useCredits); createBrowserRouter with 30+ routes + RequireAuth + RequireRole guards; 27 page components (LoginPage + RegisterPage functional, 25 placeholders); vitest test suite — 4 files, 15 tests passing; tsc + eslint + vitest all clean. |
+| 2026-12-15 | transcription-service: 6 code-review fixes — WS auth bypass (pure ASGI middleware), raw PCM support (accepted_formats param), resample linspace off-by-one, lifecycle unload_all race, middleware LIFO order, BatchedInferencePipeline caching; 11 new security/correctness tests; 90 tests passing, ruff+mypy clean. |

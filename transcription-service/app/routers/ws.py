@@ -30,7 +30,7 @@ def _validate_audio_buffer(audio_bytes: bytes) -> str | None:
     """Validate accumulated audio buffer. Returns error message or None if valid."""
     config = get_config()
     try:
-        fmt = AudioValidator.validate_format(audio_bytes)
+        fmt = AudioValidator.validate_format(audio_bytes, config.audio_accepted_formats)
         if fmt not in config.audio_accepted_formats:
             return f"Unsupported audio format: {fmt}"
     except ValueError as exc:

@@ -50,9 +50,10 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
 
-    # P0-3: Service auth middleware (before CORS so auth is checked first)
-    app.add_middleware(ServiceAuthMiddleware, auth_token=config.service_auth_token)
-
+    # Middleware is applied LIFO: the last-added middleware is the outermost
+    # wrapper and therefore runs first on every request.
+    # Add CORS first so it's inner; add ServiceAuth second so it's outer
+    # (runs first) and gates both HTTP and WebSocket connections before CORS.
     app.add_middleware(
         CORSMiddleware,
         allow_origins=config.allowed_origins,
@@ -60,6 +61,9 @@ def create_app() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+
+    # P0-3: Service auth middleware — outermost wrapper, runs first
+    app.add_middleware(ServiceAuthMiddleware, auth_token=config.service_auth_token)
 
     app.include_router(http_router)
     app.include_router(ws_router)

@@ -3,13 +3,10 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING
 
-from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import JSONResponse
 
 if TYPE_CHECKING:
-    from starlette.requests import Request
-    from starlette.responses import Response
-    from starlette.types import ASGIApp
+    from starlette.types import ASGIApp, Receive, Scope, Send
 
 logger = logging.getLogger(__name__)
 
@@ -17,35 +14,59 @@ logger = logging.getLogger(__name__)
 _EXEMPT_PATHS = {"/health", "/health/ready"}
 
 
-class ServiceAuthMiddleware(BaseHTTPMiddleware):
+class ServiceAuthMiddleware:
     """Checks Authorization: Bearer <token> on all requests when configured.
 
-    If service_auth_token is None (not configured), all requests pass through (dev mode).
+    Implemented as a pure ASGI middleware (not BaseHTTPMiddleware) so that
+    WebSocket upgrade requests (scope type "websocket") are also authenticated.
+    BaseHTTPMiddleware short-circuits for non-HTTP scopes, leaving WebSocket
+    endpoints completely unauthenticated.
+
+    If service_auth_token is falsy (None or ""), all requests pass through (dev mode).
     The /health and /health/ready endpoints are always exempt from auth.
     """
 
     def __init__(self, app: ASGIApp, auth_token: str | None = None) -> None:
-        super().__init__(app)
+        self._app = app
         self._auth_token = auth_token
 
-    async def dispatch(
-        self, request: Request, call_next: object
-    ) -> Response:
-        if self._auth_token is not None:
-            path = request.url.path.rstrip("/")
-            if path not in _EXEMPT_PATHS:
-                auth_header = request.headers.get("authorization", "")
-                if not auth_header.startswith("Bearer "):
-                    return JSONResponse(
-                        status_code=401,
-                        content={"detail": "Missing or invalid authorization header"},
-                    )
-                token = auth_header[7:]  # len("Bearer ") == 7
-                if token != self._auth_token:
-                    return JSONResponse(
-                        status_code=401,
-                        content={"detail": "Invalid authentication token"},
-                    )
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] not in {"http", "websocket"}:
+            await self._app(scope, receive, send)
+            return
 
-        response: Response = await call_next(request)  # type: ignore[operator]
-        return response
+        if self._auth_token:
+            path = scope.get("path", "").rstrip("/")
+            if path not in _EXEMPT_PATHS:
+                # Extract Authorization header from scope headers
+                # (available for both HTTP and WebSocket upgrade requests)
+                headers: dict[bytes, bytes] = dict(scope.get("headers", []))
+                auth = headers.get(b"authorization", b"").decode()
+
+                if not auth.startswith("Bearer "):
+                    if scope["type"] == "http":
+                        response = JSONResponse(
+                            status_code=401,
+                            content={"detail": "Missing or invalid authorization header"},
+                        )
+                        await response(scope, receive, send)
+                    else:
+                        # Consume the websocket.connect event before closing
+                        await receive()
+                        await send({"type": "websocket.close", "code": 1008})
+                    return
+
+                token = auth[7:]  # len("Bearer ") == 7
+                if token != self._auth_token:
+                    if scope["type"] == "http":
+                        response = JSONResponse(
+                            status_code=401,
+                            content={"detail": "Invalid authentication token"},
+                        )
+                        await response(scope, receive, send)
+                    else:
+                        await receive()
+                        await send({"type": "websocket.close", "code": 1008})
+                    return
+
+        await self._app(scope, receive, send)

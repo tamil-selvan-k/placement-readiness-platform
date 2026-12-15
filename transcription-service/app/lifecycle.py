@@ -130,10 +130,18 @@ class BaseModelManager[T](ABC):
             return wrapper
 
     def unload_all(self) -> None:
+        """Unload all models in the pool.
+
+        Race-free shutdown: drain ``_models`` atomically while holding the lock
+        so that any concurrent ``get_model()`` call either observes an empty
+        dict (and creates a fresh entry that won't be unloaded) or observes the
+        entry before it was removed (and uses it safely via ref-counting).
+        Calling ``wrapper.unload()`` outside the lock means ``_handle_unload``
+        finds nothing left to pop — no phantom removal of a freshly-created
+        entry.
+        """
         with self._lock:
-            model_ids = list(self._models.keys())
-        for mid in model_ids:
-            with self._lock:
-                wrapper = self._models.get(mid)
-            if wrapper:
-                wrapper.unload()
+            snapshot = dict(self._models)
+            self._models.clear()
+        for wrapper in snapshot.values():
+            wrapper.unload()
