@@ -239,9 +239,23 @@ async def reset_seed_data(db: AsyncSession) -> None:
     )
     await db.execute(delete(UserRole).where(UserRole.user_id.in_(user_ids)))
     await db.execute(delete(AppUser).where(AppUser.id.in_(user_ids)))
-    await db.execute(
-        delete(Institution).where(Institution.slug == INSTITUTION["slug"])
+
+    # Delete ALL memberships for the seed institution before deleting the institution
+    # (non-seed users may have joined it, causing a FK violation if we delete institution first)
+    inst_result = await db.execute(
+        select(Institution.id).where(Institution.slug == INSTITUTION["slug"])
     )
+    inst_id = inst_result.scalar_one_or_none()
+    if inst_id:
+        await db.execute(
+            delete(StudentInstitutionMembership).where(
+                StudentInstitutionMembership.institution_id == inst_id
+            )
+        )
+        await db.execute(
+            delete(Institution).where(Institution.id == inst_id)
+        )
+
     await db.flush()
     print("  reset: seed rows removed")
 
