@@ -1,57 +1,76 @@
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { UseMutationResult, UseQueryResult } from '@tanstack/react-query'
 import api from '../lib/api'
 
-interface Interview {
+export interface InterviewAttempt {
   id: string
-  status: string
-  createdAt: string
+  status: 'CREATED' | 'READY' | 'IN_PROGRESS' | 'COMPLETED' | 'PAUSED' | 'FAILED' | 'EXPIRED' | 'CANCELLED'
+  job_role_id?: string
+  job_role_name?: string
+  created_at: string
+  completed_at?: string
+  overall_score?: number
+  report_id?: string
+  scheduled_at?: string
+  funding_source?: 'SELF_SERVICE' | 'INSTITUTION'
 }
 
-interface InterviewEvent {
+export interface StartInterviewPayload {
+  job_role_id: string
+  config_id?: string
+}
+
+export interface InterviewEvent {
   id: string
   type: string
-  createdAt: string
+  created_at: string
 }
 
-interface Checkpoint {
+export interface Checkpoint {
   id: string
-  sectionIndex: number
+  section_index: number
 }
 
-export function useInterviews(): UseQueryResult<Interview[], Error> {
+export function useAttempts(): UseQueryResult<InterviewAttempt[], Error> {
   return useQuery({
-    queryKey: ['interviews'],
-    queryFn: () => api.get<Interview[]>('/interviews').then((r) => r.data),
+    queryKey: ['attempts'],
+    // TODO: wire to real API once GET /interviews/attempts is implemented
+    queryFn: () => api.get<InterviewAttempt[]>('/interviews/attempts').then((r) => r.data),
   })
 }
 
-export function useInterview(id: string): UseQueryResult<Interview, Error> {
+export function useAttempt(id: string): UseQueryResult<InterviewAttempt, Error> {
   return useQuery({
-    queryKey: ['interviews', id],
-    queryFn: () => api.get<Interview>(`/interviews/${id}`).then((r) => r.data),
+    queryKey: ['attempts', id],
+    queryFn: () => api.get<InterviewAttempt>(`/interviews/attempts/${id}`).then((r) => r.data),
     enabled: !!id,
   })
 }
 
-export function useStartInterview(): UseMutationResult<Interview, Error, { configId: string }> {
+export function useStartInterview(): UseMutationResult<InterviewAttempt, Error, StartInterviewPayload> {
+  const qc = useQueryClient()
   return useMutation({
-    mutationFn: (data: { configId: string }) =>
-      api.post<Interview>('/interviews', data).then((r) => r.data),
+    mutationFn: (data: StartInterviewPayload) =>
+      api.post<InterviewAttempt>('/interviews/start', data).then((r) => r.data),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['attempts'] })
+      qc.invalidateQueries({ queryKey: ['wallet'] })
+    },
   })
 }
 
-export function useNextQuestion(): UseMutationResult<unknown, Error, { attemptId: string }> {
-  return useMutation({
-    mutationFn: ({ attemptId }: { attemptId: string }) =>
-      api.post(`/interviews/${attemptId}/next`).then((r) => r.data),
+export function useInterviews(): UseQueryResult<InterviewAttempt[], Error> {
+  return useQuery({
+    queryKey: ['interviews'],
+    queryFn: () => api.get<InterviewAttempt[]>('/interviews').then((r) => r.data),
   })
 }
 
-export function useRespondToQuestion(): UseMutationResult<unknown, Error, { attemptId: string; response: string }> {
-  return useMutation({
-    mutationFn: ({ attemptId, response }: { attemptId: string; response: string }) =>
-      api.post(`/interviews/${attemptId}/respond`, { response }).then((r) => r.data),
+export function useInterview(id: string): UseQueryResult<InterviewAttempt, Error> {
+  return useQuery({
+    queryKey: ['interviews', id],
+    queryFn: () => api.get<InterviewAttempt>(`/interviews/${id}`).then((r) => r.data),
+    enabled: !!id,
   })
 }
 
@@ -67,6 +86,8 @@ export function useInterviewEvents(attemptId: string): UseQueryResult<InterviewE
 export function useCheckpoint(): UseMutationResult<Checkpoint, Error, { attemptId: string; sectionIndex: number }> {
   return useMutation({
     mutationFn: ({ attemptId, sectionIndex }: { attemptId: string; sectionIndex: number }) =>
-      api.post<Checkpoint>(`/interviews/${attemptId}/checkpoint`, { sectionIndex }).then((r) => r.data),
+      api
+        .post<Checkpoint>(`/interviews/${attemptId}/checkpoint`, { sectionIndex })
+        .then((r) => r.data),
   })
 }

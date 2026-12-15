@@ -1,17 +1,40 @@
-import { useQuery } from '@tanstack/react-query'
-import type { UseQueryResult } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import type { UseMutationResult, UseQueryResult } from '@tanstack/react-query'
 import api from '../lib/api'
 
-interface Wallet {
+export interface Wallet {
   balance: number
   currency: string
 }
 
-interface Transaction {
+export interface Transaction {
   id: string
   amount: number
-  type: string
-  createdAt: string
+  type: 'GRANT' | 'DEBIT' | 'REFUND' | 'REQUEST_APPROVED'
+  description: string
+  created_at: string
+}
+
+export interface TransactionsPage {
+  items: Transaction[]
+  total: number
+  page: number
+  page_size: number
+}
+
+export interface CreditRequest {
+  id: string
+  amount: number
+  reason: string
+  status: 'PENDING' | 'APPROVED' | 'REJECTED'
+  created_at: string
+  reviewed_at?: string
+  review_note?: string
+}
+
+export interface RequestCreditsPayload {
+  amount: number
+  reason: string
 }
 
 export function useWallet(): UseQueryResult<Wallet, Error> {
@@ -21,9 +44,32 @@ export function useWallet(): UseQueryResult<Wallet, Error> {
   })
 }
 
-export function useTransactions(): UseQueryResult<Transaction[], Error> {
+export function useTransactions(page = 1, pageSize = 20): UseQueryResult<TransactionsPage, Error> {
   return useQuery({
-    queryKey: ['transactions'],
-    queryFn: () => api.get<Transaction[]>('/credits/transactions').then((r) => r.data),
+    queryKey: ['transactions', page, pageSize],
+    queryFn: () =>
+      api
+        .get<TransactionsPage>('/credits/transactions', { params: { page, page_size: pageSize } })
+        .then((r) => r.data),
+  })
+}
+
+export function useCreditRequests(): UseQueryResult<CreditRequest[], Error> {
+  return useQuery({
+    queryKey: ['credit-requests'],
+    // TODO: wire to real API once GET /credits/requests is implemented
+    queryFn: () => api.get<CreditRequest[]>('/credits/requests').then((r) => r.data),
+  })
+}
+
+export function useRequestCredits(): UseMutationResult<CreditRequest, Error, RequestCreditsPayload> {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (data: RequestCreditsPayload) =>
+      api.post<CreditRequest>('/credits/request', data).then((r) => r.data),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['credit-requests'] })
+      qc.invalidateQueries({ queryKey: ['wallet'] })
+    },
   })
 }
