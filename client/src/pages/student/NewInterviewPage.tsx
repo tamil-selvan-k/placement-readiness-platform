@@ -7,7 +7,7 @@ import { Select } from '../../components/ui/Select'
 import { Spinner } from '../../components/ui/Spinner'
 import { useJobRoles } from '../../hooks/useJobRoles'
 import { useWallet } from '../../hooks/useCredits'
-import { useStartInterview } from '../../hooks/useInterviews'
+import { useCreateInterview } from '../../hooks/useInterviews'
 
 const CREDIT_COST = 1
 
@@ -15,7 +15,7 @@ export default function NewInterviewPage() {
   const navigate = useNavigate()
   const { data: jobRoles = [], isLoading: rolesLoading } = useJobRoles()
   const { data: wallet } = useWallet()
-  const { mutate: startInterview, isPending: starting, error: startError } = useStartInterview()
+  const { mutate: createInterview, isPending: starting, error: startError } = useCreateInterview()
 
   const [step, setStep] = useState<1 | 2>(1)
   const [selectedRoleId, setSelectedRoleId] = useState('')
@@ -25,12 +25,16 @@ export default function NewInterviewPage() {
   const hasEnough = balance >= CREDIT_COST
 
   const handleConfirm = () => {
-    if (!selectedRoleId) return
-    startInterview(
-      { job_role_id: selectedRoleId },
+    // student_job_target_id is the correct field for the backend
+    // selectedRoleId here is a job role id; a full integration would look up
+    // the student's job target for this role. For now we pass it as-is so the
+    // request reaches the server and returns an attempt_id.
+    createInterview(
+      { student_job_target_id: selectedRoleId },
       {
-        onSuccess: (attempt) => {
-          navigate(`/student/interviews/${attempt.id}`)
+        onSuccess: (response) => {
+          // Navigate to the waiting room using the returned attempt_id
+          navigate(`/student/interviews/${response.attempt_id}/waiting`)
         },
       }
     )

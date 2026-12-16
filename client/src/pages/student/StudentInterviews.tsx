@@ -1,5 +1,305 @@
+import { useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { FileText, Plus } from 'lucide-react'
 import { PageContainer } from '../../components/layout/PageContainer'
+import { Button } from '../../components/ui/Button'
+import { Badge } from '../../components/ui/Badge'
+import { Spinner } from '../../components/ui/Spinner'
+import { EmptyState } from '../../components/ui/EmptyState'
+import { ErrorState } from '../../components/ui/ErrorState'
+import { useInterviewList, type AttemptDetail, type AttemptStatus } from '../../hooks/useInterviews'
+
+const STATUS_LABELS: Record<AttemptStatus, string> = {
+  CREATED: 'Created',
+  READY: 'Ready',
+  IN_PROGRESS: 'In Progress',
+  COMPLETED: 'Completed',
+  PAUSED: 'Paused',
+  FAILED: 'Failed',
+  EXPIRED: 'Expired',
+  CANCELLED: 'Cancelled',
+}
+
+type BadgeVariant = 'default' | 'success' | 'warning' | 'error' | 'info'
+
+function statusBadgeVariant(status: AttemptStatus): BadgeVariant {
+  switch (status) {
+    case 'COMPLETED':
+      return 'success'
+    case 'IN_PROGRESS':
+      return 'info'
+    case 'PAUSED':
+      return 'warning'
+    case 'FAILED':
+    case 'EXPIRED':
+    case 'CANCELLED':
+      return 'error'
+    default:
+      return 'default'
+  }
+}
+
+function formatDate(iso: string): string {
+  return new Intl.DateTimeFormat('en-GB', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(new Date(iso))
+}
+
+const ALL_STATUSES: AttemptStatus[] = [
+  'CREATED',
+  'READY',
+  'IN_PROGRESS',
+  'COMPLETED',
+  'PAUSED',
+  'FAILED',
+  'EXPIRED',
+  'CANCELLED',
+]
+
+function AttemptRow({ attempt }: { attempt: AttemptDetail }) {
+  const navigate = useNavigate()
+
+  const handleClick = () => {
+    const status = attempt.attempt_status
+    if (status === 'IN_PROGRESS' || status === 'PAUSED') {
+      navigate(`/student/interviews/${attempt.id}`)
+    } else if (status === 'READY') {
+      navigate(`/student/interviews/${attempt.id}/waiting`)
+    } else if (status === 'COMPLETED') {
+      navigate(`/student/reports/${attempt.id}`)
+    }
+  }
+
+  const isClickable = ['READY', 'IN_PROGRESS', 'PAUSED', 'COMPLETED'].includes(
+    attempt.attempt_status,
+  )
+
+  return (
+    <tr
+      className={`border-b border-blue-50 last:border-0 transition-colors ${isClickable ? 'hover:bg-blue-50 cursor-pointer' : ''}`}
+      onClick={isClickable ? handleClick : undefined}
+      tabIndex={isClickable ? 0 : undefined}
+      role={isClickable ? 'button' : undefined}
+      onKeyDown={
+        isClickable
+          ? (e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault()
+                handleClick()
+              }
+            }
+          : undefined
+      }
+      aria-label={isClickable ? `Open attempt ${attempt.attempt_number}` : undefined}
+    >
+      <td className="py-4 px-5">
+        <span className="text-sm font-medium text-blue-900">#{attempt.attempt_number}</span>
+      </td>
+      <td className="py-4 px-5">
+        <Badge variant={statusBadgeVariant(attempt.attempt_status)}>
+          {STATUS_LABELS[attempt.attempt_status]}
+        </Badge>
+      </td>
+      <td className="py-4 px-5">
+        <span className="text-sm text-gray-600 capitalize">
+          {attempt.funding_source.replace('_', ' ').toLowerCase()}
+        </span>
+      </td>
+      <td className="py-4 px-5">
+        <span className="text-sm text-gray-500">{formatDate(attempt.created_at)}</span>
+      </td>
+      <td className="py-4 px-5">
+        <span className="text-sm text-gray-500">
+          {attempt.completed_at ? formatDate(attempt.completed_at) : '—'}
+        </span>
+      </td>
+      <td className="py-4 px-5 text-right">
+        {attempt.attempt_status === 'COMPLETED' && (
+          <Button
+            size="sm"
+            variant="ghost"
+            className="text-blue-600"
+            onClick={(e) => {
+              e.stopPropagation()
+              navigate(`/student/reports/${attempt.id}`)
+            }}
+          >
+            View report
+          </Button>
+        )}
+        {(attempt.attempt_status === 'IN_PROGRESS' || attempt.attempt_status === 'PAUSED') && (
+          <Button
+            size="sm"
+            variant="ghost"
+            className="text-blue-600"
+            onClick={(e) => {
+              e.stopPropagation()
+              navigate(`/student/interviews/${attempt.id}`)
+            }}
+          >
+            Resume
+          </Button>
+        )}
+        {attempt.attempt_status === 'READY' && (
+          <Button
+            size="sm"
+            variant="ghost"
+            className="text-blue-600"
+            onClick={(e) => {
+              e.stopPropagation()
+              navigate(`/student/interviews/${attempt.id}/waiting`)
+            }}
+          >
+            Start
+          </Button>
+        )}
+      </td>
+    </tr>
+  )
+}
 
 export default function StudentInterviews() {
-  return <PageContainer><h1 className="text-2xl font-bold">Student Interviews</h1></PageContainer>
+  const navigate = useNavigate()
+  const { data: attempts, isLoading, isError, refetch } = useInterviewList()
+  const [filterStatus, setFilterStatus] = useState<AttemptStatus | 'ALL'>('ALL')
+
+  const filtered =
+    filterStatus === 'ALL'
+      ? (attempts ?? [])
+      : (attempts ?? []).filter((a) => a.attempt_status === filterStatus)
+
+  return (
+    <PageContainer className="bg-blue-50 min-h-screen">
+      {/* Header */}
+      <div className="mb-8 flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
+        <div>
+          <p className="text-xs font-semibold tracking-widest uppercase text-blue-600 mb-1">
+            Student portal
+          </p>
+          <h1 className="text-3xl font-bold text-blue-900">My Interviews</h1>
+        </div>
+        <Button
+          size="md"
+          className="rounded-full self-start sm:self-auto"
+          onClick={() => navigate('/student/interviews/new')}
+        >
+          <Plus className="w-4 h-4" aria-hidden="true" />
+          Start New Interview
+        </Button>
+      </div>
+
+      {/* Filter bar */}
+      {!isLoading && !isError && (attempts?.length ?? 0) > 0 && (
+        <div className="mb-6 flex flex-wrap gap-2" role="group" aria-label="Filter by status">
+          <button
+            type="button"
+            onClick={() => setFilterStatus('ALL')}
+            className={`px-4 py-1.5 rounded-full text-xs font-semibold transition-colors ${
+              filterStatus === 'ALL'
+                ? 'bg-blue-600 text-white'
+                : 'bg-white text-blue-700 border border-blue-200 hover:bg-blue-50'
+            }`}
+            aria-pressed={filterStatus === 'ALL'}
+          >
+            All ({attempts?.length ?? 0})
+          </button>
+          {ALL_STATUSES.filter((s) => (attempts ?? []).some((a) => a.attempt_status === s)).map(
+            (s) => {
+              const count = (attempts ?? []).filter((a) => a.attempt_status === s).length
+              return (
+                <button
+                  key={s}
+                  type="button"
+                  onClick={() => setFilterStatus(s)}
+                  className={`px-4 py-1.5 rounded-full text-xs font-semibold transition-colors ${
+                    filterStatus === s
+                      ? 'bg-blue-600 text-white'
+                      : 'bg-white text-blue-700 border border-blue-200 hover:bg-blue-50'
+                  }`}
+                  aria-pressed={filterStatus === s}
+                >
+                  {STATUS_LABELS[s]} ({count})
+                </button>
+              )
+            },
+          )}
+        </div>
+      )}
+
+      {/* Loading */}
+      {isLoading && (
+        <div className="flex justify-center py-16">
+          <Spinner />
+        </div>
+      )}
+
+      {/* Error */}
+      {isError && (
+        <ErrorState
+          title="Could not load interviews"
+          description="There was a problem fetching your interview history. Please try again."
+          onRetry={() => void refetch()}
+        />
+      )}
+
+      {/* Empty state */}
+      {!isLoading && !isError && (attempts?.length ?? 0) === 0 && (
+        <EmptyState
+          icon={FileText}
+          title="No interviews yet"
+          description="Start your first AI-powered interview to begin your placement readiness journey."
+          action={{ label: 'Start your first interview', onClick: () => navigate('/student/interviews/new') }}
+        />
+      )}
+
+      {/* Table */}
+      {!isLoading && !isError && (attempts?.length ?? 0) > 0 && (
+        <div className="bg-white rounded-2xl shadow-sm border border-blue-100 overflow-hidden">
+          {filtered.length === 0 ? (
+            <div className="py-12 text-center">
+              <p className="text-sm text-gray-500">
+                No interviews match the selected filter.
+              </p>
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left">
+                <thead>
+                  <tr className="border-b border-blue-100 bg-blue-50/50">
+                    <th className="py-3 px-5 text-xs font-semibold uppercase tracking-widest text-blue-500">
+                      #
+                    </th>
+                    <th className="py-3 px-5 text-xs font-semibold uppercase tracking-widest text-blue-500">
+                      Status
+                    </th>
+                    <th className="py-3 px-5 text-xs font-semibold uppercase tracking-widest text-blue-500">
+                      Type
+                    </th>
+                    <th className="py-3 px-5 text-xs font-semibold uppercase tracking-widest text-blue-500">
+                      Started
+                    </th>
+                    <th className="py-3 px-5 text-xs font-semibold uppercase tracking-widest text-blue-500">
+                      Completed
+                    </th>
+                    <th className="py-3 px-5 text-xs font-semibold uppercase tracking-widest text-blue-500 text-right">
+                      Action
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filtered.map((attempt) => (
+                    <AttemptRow key={attempt.id} attempt={attempt} />
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+    </PageContainer>
+  )
 }

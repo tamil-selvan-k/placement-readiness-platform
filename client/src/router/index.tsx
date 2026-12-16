@@ -11,6 +11,7 @@ import StudentDashboard from '../pages/student/StudentDashboard'
 import StudentProfile from '../pages/student/StudentProfile'
 import StudentInterviews from '../pages/student/StudentInterviews'
 import InterviewPage from '../pages/student/InterviewPage'
+import InterviewWaitingRoom from '../pages/student/InterviewWaitingRoom'
 import NewInterviewPage from '../pages/student/NewInterviewPage'
 import ReportPage from '../pages/student/ReportPage'
 import CreditsPage from '../pages/student/CreditsPage'
@@ -63,6 +64,7 @@ export const router = createBrowserRouter([
       { path: 'profile', element: <StudentProfile /> },
       { path: 'interviews', element: <StudentInterviews /> },
       { path: 'interviews/new', element: <NewInterviewPage /> },
+      { path: 'interviews/:id/waiting', element: <InterviewWaitingRoom /> },
       { path: 'interviews/:id', element: <InterviewPage /> },
       { path: 'reports/:id', element: <ReportPage /> },
       { path: 'credits', element: <CreditsPage /> },

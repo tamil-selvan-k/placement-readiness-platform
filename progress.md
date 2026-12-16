@@ -1,16 +1,16 @@
 # Progress
 
-> **Last updated:** 2026-12-16T20:00:00Z
+> **Last updated:** 2026-12-16T21:00:00Z
 > **Updated by:** claude
-> **Platform version:** 0.14.2 | **SRS:** 1.3 | **Schema:** 1.3.1 | **Phase:** 14
+> **Platform version:** 0.14.3 | **SRS:** 1.3 | **Schema:** 1.3.1 | **Phase:** 14
 
 ---
 
 ## Services
 
-### client — `0.14.1` — P14 complete + UX/security hardening
+### client — `0.14.2` — Interview UI (list, waiting room, store, WS hook)
 **Tech:** React 19 + TypeScript + Vite + Tailwind v4 + React Router v6 + TanStack Query v5 + Zustand
-**Last change:** Code-review + UX hardening — login JWT now embeds institution_id; UserMeResponse includes institution_id; useAllUsers safe null-guard prevents TypeError crash; Vite /api proxy gets ws:true for dev WS support; useStudentsInScope catches 403 gracefully; WS INTERNAL_ERROR for catch-all exceptions; all input/textarea/select controls get text-gray-900 bg-white (text was invisible on some platforms); interview page UX overhaul: End Interview confirmation dialog, low-time warning banner, Cmd+Enter shortcut, word count, follow-up prominent display, CSS waveform animation, mobile-first layout. 295 server + 52 client tests, tsc + ruff + mypy all clean.\n\n**Previous (P13+14 review):** fixed 8 bugs: GroupKey interface corrected (key_value/expires_at/redemption_count/key_status); GenerateKeyPayload uses valid_hours; handleImportExecute no longer advances to step 3 on error; useAllUsers and useStudentsInScope filter client-side (server GET /users ignores role param); StudentsPage removes broken useAttempts cross-student filter; missing-endpoint hooks (useGroup/useGroupMembers/useGroupKeys/useSchedules) set retry:false; REVOKED key status color added. tsc + eslint + vitest all clean.\n\n**Previous:** Phase 14 — Super Admin Experience: AdminDashboard (5 stat cards, recent institutions, quick-nav); InstitutionsPage + InstitutionDetailPage (create/list/detail/status update); TrainersPage + TrainerDetailPage (create, suspend/reactivate, scope grants); ConfigurationsPage (interview config + credit policy); QuestionsPage (question banks + questions CRUD, publish/archive); RubricsPage (rubric + dimension management); TransfersPage (approve/reject with decision notes); AnalyticsPage (credit stats, utilisation bars, institution table); useAdmin.ts hook (28 hooks); 10 admin tests (AdminDashboard.test.tsx); 52 total tests; tsc + eslint + vitest all clean.
+**Last change:** Interview UI implementation — StudentInterviews full list page (status filter bar, table with contextual actions, loading/error/empty states); InterviewWaitingRoom page (attempt detail, prep tips, auto-redirect by status, expired/cancelled error banner); interviewStore Zustand store (currentAttemptId, sessionState, currentQuestion, currentSection, timeRemaining, connectionStatus); useInterviewWS hook wrapping InterviewWsClient with typed client→server and server→client message types; useInterviews expanded with useInterviewList, useAttemptDetail, useCreateInterview (correct AttemptDetail/CreateAttemptResponse types from server schemas); NewInterviewPage fixed to navigate to waiting room with correct attempt_id; router wired with interviews/:id/waiting before interviews/:id to prevent collision. 52 client tests, tsc + eslint clean.
 
 **Pending:**
 - Phase 15: Audit, observability & hardening

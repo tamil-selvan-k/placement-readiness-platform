@@ -1,0 +1,218 @@
+import { useParams, useNavigate } from 'react-router-dom'
+import { Clock, ArrowRight, Layers, AlertTriangle } from 'lucide-react'
+import { PageContainer } from '../../components/layout/PageContainer'
+import { Button } from '../../components/ui/Button'
+import { Spinner } from '../../components/ui/Spinner'
+import { ErrorState } from '../../components/ui/ErrorState'
+import { useAttemptDetail } from '../../hooks/useInterviews'
+
+function formatDate(iso: string): string {
+  return new Intl.DateTimeFormat('en-GB', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(new Date(iso))
+}
+
+/** Tips shown in the waiting room before the interview starts. */
+const PREPARATION_TIPS = [
+  'Find a quiet place with a stable internet connection.',
+  'Have a glass of water nearby.',
+  'Read each question carefully before answering.',
+  'Speak clearly and at a measured pace.',
+  'It is okay to take a few seconds to think before answering.',
+]
+
+export default function InterviewWaitingRoom() {
+  const { id = '' } = useParams<{ id: string }>()
+  const navigate = useNavigate()
+  const { data: attempt, isLoading, isError, refetch } = useAttemptDetail(id)
+
+  if (isLoading) {
+    return (
+      <PageContainer className="bg-blue-50 min-h-screen">
+        <div className="flex justify-center py-16">
+          <Spinner />
+        </div>
+      </PageContainer>
+    )
+  }
+
+  if (isError || !attempt) {
+    return (
+      <PageContainer className="bg-blue-50 min-h-screen">
+        <ErrorState
+          title="Interview not found"
+          description="We could not load this interview attempt. It may have expired or you may not have permission to access it."
+          onRetry={() => void refetch()}
+        />
+      </PageContainer>
+    )
+  }
+
+  const { attempt_status } = attempt
+
+  // If already in progress or paused, redirect directly to session
+  if (attempt_status === 'IN_PROGRESS' || attempt_status === 'PAUSED') {
+    navigate(`/student/interviews/${id}`, { replace: true })
+    return null
+  }
+
+  // If completed, redirect to report
+  if (attempt_status === 'COMPLETED') {
+    navigate(`/student/reports/${id}`, { replace: true })
+    return null
+  }
+
+  const isExpiredOrCancelled =
+    attempt_status === 'EXPIRED' ||
+    attempt_status === 'CANCELLED' ||
+    attempt_status === 'FAILED'
+
+  return (
+    <PageContainer className="bg-blue-50 min-h-screen">
+      <div className="mb-8">
+        <p className="text-xs font-semibold tracking-widest uppercase text-blue-600 mb-1">
+          Interview preparation
+        </p>
+        <h1 className="text-3xl font-bold text-blue-900">Ready to begin?</h1>
+      </div>
+
+      {isExpiredOrCancelled && (
+        <div
+          role="alert"
+          className="mb-6 flex items-start gap-3 p-4 bg-red-50 border border-red-200 rounded-2xl"
+        >
+          <AlertTriangle className="w-5 h-5 text-red-500 flex-shrink-0 mt-0.5" aria-hidden="true" />
+          <div>
+            <p className="text-sm font-semibold text-red-800">
+              This interview is no longer available
+            </p>
+            <p className="text-sm text-red-700">
+              Status: <span className="font-medium">{attempt_status}</span>. Please start a new
+              interview.
+            </p>
+          </div>
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        {/* Main details card */}
+        <div className="lg:col-span-2 space-y-6">
+          {/* Attempt meta */}
+          <div className="bg-white rounded-2xl shadow-sm border border-blue-100 p-6">
+            <h2 className="text-base font-semibold text-blue-900 mb-4">Interview details</h2>
+            <dl className="space-y-3">
+              <div className="flex items-center justify-between">
+                <dt className="text-sm text-gray-500">Attempt number</dt>
+                <dd className="text-sm font-medium text-blue-900">#{attempt.attempt_number}</dd>
+              </div>
+              <div className="flex items-center justify-between">
+                <dt className="text-sm text-gray-500">Status</dt>
+                <dd className="text-sm font-medium text-blue-900 capitalize">
+                  {attempt_status.replace(/_/g, ' ').toLowerCase()}
+                </dd>
+              </div>
+              <div className="flex items-center justify-between">
+                <dt className="text-sm text-gray-500">Type</dt>
+                <dd className="text-sm font-medium text-blue-900 capitalize">
+                  {attempt.funding_source.replace(/_/g, ' ').toLowerCase()}
+                </dd>
+              </div>
+              <div className="flex items-center justify-between">
+                <dt className="text-sm text-gray-500">Created</dt>
+                <dd className="text-sm font-medium text-blue-900">{formatDate(attempt.created_at)}</dd>
+              </div>
+            </dl>
+          </div>
+
+          {/* Preparation tips */}
+          <div className="bg-white rounded-2xl shadow-sm border border-blue-100 p-6">
+            <h2 className="text-base font-semibold text-blue-900 mb-4">Before you start</h2>
+            <ul className="space-y-3">
+              {PREPARATION_TIPS.map((tip, i) => (
+                <li key={i} className="flex items-start gap-3 text-sm text-gray-700">
+                  <span className="flex-shrink-0 w-5 h-5 rounded-full bg-blue-100 text-blue-600 text-xs font-bold flex items-center justify-center mt-0.5">
+                    {i + 1}
+                  </span>
+                  {tip}
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+
+        {/* Sidebar */}
+        <div className="space-y-6">
+          {/* What to expect */}
+          <div className="bg-white rounded-2xl shadow-sm border border-blue-100 p-6">
+            <h2 className="text-base font-semibold text-blue-900 mb-4">What to expect</h2>
+            <div className="space-y-3">
+              <div className="flex items-start gap-3">
+                <Clock className="w-4 h-4 text-blue-500 mt-0.5 flex-shrink-0" aria-hidden="true" />
+                <p className="text-sm text-gray-600">
+                  The interview runs for a set time. The exact duration depends on your
+                  configuration.
+                </p>
+              </div>
+              <div className="flex items-start gap-3">
+                <Layers className="w-4 h-4 text-blue-500 mt-0.5 flex-shrink-0" aria-hidden="true" />
+                <p className="text-sm text-gray-600">
+                  Questions are organised into sections. The AI may ask follow-up questions based on
+                  your answers.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          {/* Important notes */}
+          <div className="bg-blue-800 rounded-2xl p-6 text-white">
+            <h2 className="text-sm font-semibold tracking-widest uppercase text-blue-200 mb-3">
+              Important
+            </h2>
+            <ul className="space-y-2 text-sm text-blue-100">
+              <li>Once started, the timer cannot be paused.</li>
+              <li>If you lose connection, you have 30 seconds to reconnect before the session expires.</li>
+              <li>Your responses are submitted as you answer each question.</li>
+            </ul>
+          </div>
+
+          {/* CTA */}
+          {!isExpiredOrCancelled && (
+            <Button
+              size="lg"
+              className="w-full rounded-full"
+              onClick={() => navigate(`/student/interviews/${id}`)}
+              disabled={attempt_status !== 'READY'}
+            >
+              Start Interview
+              <ArrowRight className="w-4 h-4" aria-hidden="true" />
+            </Button>
+          )}
+
+          {isExpiredOrCancelled && (
+            <Button
+              size="lg"
+              variant="secondary"
+              className="w-full rounded-full"
+              onClick={() => navigate('/student/interviews/new')}
+            >
+              Start a new interview
+            </Button>
+          )}
+
+          <Button
+            size="md"
+            variant="ghost"
+            className="w-full"
+            onClick={() => navigate('/student/interviews')}
+          >
+            Back to my interviews
+          </Button>
+        </div>
+      </div>
+    </PageContainer>
+  )
+}
