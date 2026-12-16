@@ -322,12 +322,16 @@ export interface TrainerStudent {
 }
 
 export function useStudentsInScope(): UseQueryResult<TrainerStudent[], Error> {
+  // TODO: replace with a trainer-scoped endpoint once available.
+  // GET /users requires SUPER_ADMIN; trainers receive 403.
+  // For now, return empty list gracefully so credit/assign modals degrade safely.
   return useQuery({
     queryKey: ['trainer-students'],
     queryFn: () =>
       api
         .get<TrainerStudent[]>('/users?role=STUDENT')
-        .then((r) => r.data),
+        .then((r) => r.data)
+        .catch(() => [] as TrainerStudent[]),
     retry: false,
   })
 }

@@ -86,7 +86,7 @@ export function useAllUsers(role?: string): UseQueryResult<AdminUser[], Error> {
     // Server GET /users has no role filter param — filter client-side
     queryFn: () =>
       api.get<AdminUser[]>('/users').then((r) =>
-        role ? r.data.filter((u) => u.roles.includes(role)) : r.data
+        role ? r.data.filter((u) => (u.roles ?? []).includes(role)) : r.data
       ),
   })
 }

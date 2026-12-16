@@ -14,6 +14,7 @@ from app.schemas.users import (
     UserResponse,
     UserStatusPatch,
 )
+from app.services.auth import _resolve_institution_id
 from app.services.users import (
     get_student_profile,
     get_user_roles,
@@ -32,12 +33,14 @@ async def get_me(
 ) -> Any:
     """Get current user profile."""
     roles = await get_user_roles(db, current_user.id)
+    institution_id = await _resolve_institution_id(db, current_user.id)
     return UserMeResponse(
         id=current_user.id,
         email=current_user.email,
         display_name=current_user.display_name,
         account_status=current_user.account_status.value,
         roles=roles,
+        institution_id=institution_id,
         created_at=current_user.created_at,
     )
 
@@ -51,12 +54,14 @@ async def update_me(
     """Update current user display name and phone number."""
     user = await patch_user_me(db, current_user, data)
     roles = await get_user_roles(db, user.id)
+    institution_id = await _resolve_institution_id(db, user.id)
     return UserMeResponse(
         id=user.id,
         email=user.email,
         display_name=user.display_name,
         account_status=user.account_status.value,
         roles=roles,
+        institution_id=institution_id,
         created_at=user.created_at,
     )
 

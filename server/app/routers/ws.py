@@ -727,7 +727,7 @@ async def interview_ws(
         return
     except Exception as exc:
         await websocket.accept()
-        await _send_error(websocket, "NOT_FOUND", str(exc))
+        await _send_error(websocket, "INTERNAL_ERROR", str(exc))
         await websocket.close(code=4003, reason=str(exc))
         return
 

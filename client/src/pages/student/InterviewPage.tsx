@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useCallback } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
-import { CheckCircle, Mic, MicOff, Send, Wifi, WifiOff, Loader } from 'lucide-react'
+import { CheckCircle, Mic, MicOff, Send, Wifi, WifiOff, Loader, AlertTriangle } from 'lucide-react'
 import { interviewWsClient } from '../../lib/wsClient'
 import { useAuthStore } from '../../stores/authStore'
 import { useWsStore } from '../../stores/wsStore'
@@ -46,6 +46,14 @@ function formatSeconds(secs: number): string {
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
 }
 
+function formatSectionName(sec: string): string {
+  return sec.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
+}
+
+function wordCount(text: string): number {
+  return text.trim() ? text.trim().split(/\s+/).length : 0
+}
+
 function ConnectionBadge({ status }: { status: string }) {
   if (status === 'connected') {
     return (
@@ -57,9 +65,9 @@ function ConnectionBadge({ status }: { status: string }) {
   }
   if (status === 'connecting') {
     return (
-      <span className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1 rounded-full bg-yellow-100 text-yellow-700">
+      <span className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1 rounded-full bg-yellow-100 text-yellow-700 animate-pulse">
         <Loader className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
-        Reconnecting
+        Reconnecting…
       </span>
     )
   }
@@ -68,6 +76,37 @@ function ConnectionBadge({ status }: { status: string }) {
       <WifiOff className="w-3.5 h-3.5" aria-hidden="true" />
       Disconnected
     </span>
+  )
+}
+
+function ConfirmEndDialog({ onConfirm, onCancel }: { onConfirm: () => void; onCancel: () => void }) {
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="end-dialog-title"
+    >
+      <div className="bg-white rounded-2xl shadow-xl border border-red-100 p-8 max-w-sm w-full mx-4">
+        <div className="flex justify-center mb-4">
+          <AlertTriangle className="w-12 h-12 text-red-400" aria-hidden="true" />
+        </div>
+        <h2 id="end-dialog-title" className="text-lg font-bold text-gray-900 text-center mb-2">
+          End this interview?
+        </h2>
+        <p className="text-sm text-gray-500 text-center mb-6">
+          This cannot be undone. Your answers so far will be submitted for evaluation.
+        </p>
+        <div className="flex gap-3">
+          <Button variant="ghost" className="flex-1" onClick={onCancel}>
+            Keep going
+          </Button>
+          <Button variant="danger" className="flex-1" onClick={onConfirm}>
+            End interview
+          </Button>
+        </div>
+      </div>
+    </div>
   )
 }
 
@@ -89,23 +128,22 @@ export default function InterviewPage() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [isComplete, setIsComplete] = useState(false)
   const [reconnectedMsg, setReconnectedMsg] = useState(false)
+  const [showEndConfirm, setShowEndConfirm] = useState(false)
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null)
   const threadEndRef = useRef<HTMLDivElement>(null)
 
   const isLowTime = overallRemaining > 0 && overallRemaining < 60
+  const isCriticalTime = overallRemaining > 0 && overallRemaining < 30
   const isCoding = currentQuestion?.question_type === 'CODING'
+  const latestFollowUp = followUps[followUps.length - 1]
 
-  // Connect on mount, disconnect on unmount
   useEffect(() => {
     if (!attemptId) return
     interviewWsClient.connect(attemptId, accessToken ?? undefined)
-    return () => {
-      interviewWsClient.disconnect()
-    }
+    return () => { interviewWsClient.disconnect() }
   }, [attemptId, accessToken])
 
-  // Register WS message handlers
   useEffect(() => {
     const offQuestion = interviewWsClient.on('QUESTION_DELIVER', (data) => {
       const q = data as QuestionDeliverData
@@ -116,69 +154,52 @@ export default function InterviewPage() {
       setThread([])
       interviewWsClient.send('QUESTION_DELIVERED_ACK', { question_id: q.question_id })
     })
-
     const offSection = interviewWsClient.on('SECTION_TRANSITION', (data) => {
       const d = data as { section: Section }
       setCurrentSection(d.section)
     })
-
     const offFollowUp = interviewWsClient.on('FOLLOW_UP', (data) => {
       const d = data as FollowUpData
       setFollowUps((prev) => [...prev, d])
     })
-
     const offComplete = interviewWsClient.on('INTERVIEW_COMPLETE', () => {
       setIsComplete(true)
     })
-
     const offTimer = interviewWsClient.on('TIMER_UPDATE', (data) => {
       const d = data as TimerData
       setOverallRemaining(d.overall_remaining)
       setSectionRemaining(d.section_remaining)
     })
-
     const offError = interviewWsClient.on('ERROR', (data) => {
       const d = data as { message: string }
       setErrorMsg(d.message)
     })
-
     const offReconnected = interviewWsClient.on('RECONNECTED', () => {
       setReconnectedMsg(true)
       setTimeout(() => setReconnectedMsg(false), 3000)
     })
-
     return () => {
-      offQuestion()
-      offSection()
-      offFollowUp()
-      offComplete()
-      offTimer()
-      offError()
-      offReconnected()
+      offQuestion(); offSection(); offFollowUp(); offComplete()
+      offTimer(); offError(); offReconnected()
     }
   }, [])
 
-  // Proctoring event listeners
   useEffect(() => {
     const onVisibility = () => {
-      if (document.visibilityState === 'hidden') {
+      if (document.visibilityState === 'hidden')
         interviewWsClient.send('PROCTORING_EVENT', { subtype: 'TAB_SWITCH' })
-      }
     }
     const onBlur = () => interviewWsClient.send('PROCTORING_EVENT', { subtype: 'WINDOW_BLUR' })
     const onFullscreen = () => {
-      if (!document.fullscreenElement) {
+      if (!document.fullscreenElement)
         interviewWsClient.send('PROCTORING_EVENT', { subtype: 'FULLSCREEN_EXIT' })
-      }
     }
     const onCopyPaste = () => interviewWsClient.send('PROCTORING_EVENT', { subtype: 'COPY_PASTE' })
-
     document.addEventListener('visibilitychange', onVisibility)
     window.addEventListener('blur', onBlur)
     document.addEventListener('fullscreenchange', onFullscreen)
     document.addEventListener('copy', onCopyPaste)
     document.addEventListener('paste', onCopyPaste)
-
     return () => {
       document.removeEventListener('visibilitychange', onVisibility)
       window.removeEventListener('blur', onBlur)
@@ -188,7 +209,6 @@ export default function InterviewPage() {
     }
   }, [])
 
-  // Auto-scroll thread
   useEffect(() => {
     threadEndRef.current?.scrollIntoView({ behavior: 'smooth' })
   }, [thread, followUps])
@@ -211,17 +231,22 @@ export default function InterviewPage() {
       })
     }
 
-    setThread((prev) => [
-      ...prev,
-      { question: currentQuestion.question_text, answer },
-    ])
+    setThread((prev) => [...prev, { question: currentQuestion.question_text, answer }])
     setResponse('')
     setCodeResponse('')
   }, [currentQuestion, isCoding, response, codeResponse])
 
-  const handleCompleteInterview = () => {
-    interviewWsClient.send('INTERVIEW_COMPLETE_REQUEST', {})
-  }
+  // Cmd/Ctrl+Enter to submit
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+        e.preventDefault()
+        handleSubmitResponse()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [handleSubmitResponse])
 
   const handleToggleRecording = async () => {
     if (isRecording) {
@@ -230,9 +255,7 @@ export default function InterviewPage() {
       interviewWsClient.send('VOICE_END', { text: 'END' })
       return
     }
-
     if (!navigator.mediaDevices) return
-
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
       const mr = new MediaRecorder(stream, { mimeType: 'audio/webm' })
@@ -252,7 +275,6 @@ export default function InterviewPage() {
     }
   }
 
-  // Completion screen
   if (isComplete) {
     return (
       <div className="min-h-screen bg-blue-50 flex items-center justify-center">
@@ -264,11 +286,7 @@ export default function InterviewPage() {
           <p className="text-gray-500 mb-8">
             Your interview has been submitted. Your report will be ready shortly.
           </p>
-          <Button
-            size="lg"
-            className="rounded-full w-full"
-            onClick={() => navigate(`/student/reports/${attemptId}`)}
-          >
+          <Button size="lg" className="rounded-full w-full" onClick={() => navigate(`/student/reports/${attemptId}`)}>
             View Report
           </Button>
         </div>
@@ -278,37 +296,76 @@ export default function InterviewPage() {
 
   return (
     <div className="min-h-screen bg-blue-50">
+      {showEndConfirm && (
+        <ConfirmEndDialog
+          onConfirm={() => {
+            setShowEndConfirm(false)
+            interviewWsClient.send('INTERVIEW_COMPLETE_REQUEST', {})
+          }}
+          onCancel={() => setShowEndConfirm(false)}
+        />
+      )}
+
       {/* Top bar */}
-      <div className="bg-white border-b border-blue-100 px-6 py-3 flex items-center justify-between">
-        <div className="flex items-center gap-4">
-          <span className="text-sm font-semibold text-blue-900">Interview Session</span>
+      <div className="bg-white border-b border-blue-100 px-4 md:px-6 py-3 flex items-center justify-between gap-4">
+        <div className="flex items-center gap-3 min-w-0">
+          <span className="text-sm font-semibold text-blue-900 whitespace-nowrap">Interview</span>
           <ConnectionBadge status={wsStatus} />
-        </div>
-        <div className="flex items-center gap-4">
           {reconnectedMsg && (
-            <span className="text-xs text-green-600 font-medium">Reconnected</span>
+            <span className="text-xs text-green-600 font-medium hidden sm:inline">Reconnected ✓</span>
           )}
-          <Button
-            variant="danger"
-            size="sm"
-            className="rounded-full"
-            onClick={handleCompleteInterview}
-          >
-            End Interview
-          </Button>
         </div>
+
+        {/* Compact timers in header for mobile */}
+        <div className="flex items-center gap-3 md:hidden">
+          <span
+            className={`text-sm font-mono font-bold tabular-nums ${
+              isCriticalTime ? 'text-red-600 animate-pulse' : isLowTime ? 'text-orange-500' : 'text-blue-900'
+            }`}
+            aria-live="polite"
+            aria-label={`Overall time remaining: ${formatSeconds(overallRemaining)}`}
+          >
+            {formatSeconds(overallRemaining)}
+          </span>
+        </div>
+
+        <Button
+          variant="danger"
+          size="sm"
+          className="rounded-full flex-shrink-0"
+          onClick={() => setShowEndConfirm(true)}
+        >
+          End Interview
+        </Button>
       </div>
+
+      {/* Low-time warning banner */}
+      {isLowTime && (
+        <div
+          role="alert"
+          className={`mx-4 md:mx-6 mt-3 p-3 rounded-xl text-sm font-medium flex items-center gap-2 ${
+            isCriticalTime
+              ? 'bg-red-600 text-white animate-pulse'
+              : 'bg-orange-100 text-orange-800 border border-orange-200'
+          }`}
+        >
+          <AlertTriangle className="w-4 h-4 flex-shrink-0" aria-hidden="true" />
+          {isCriticalTime
+            ? `Less than 30 seconds remaining — wrap up now!`
+            : `Less than 1 minute remaining`}
+        </div>
+      )}
 
       {errorMsg && (
         <div
-          className="mx-6 mt-3 p-3 bg-red-50 border border-red-200 rounded-xl text-sm text-red-700 flex items-center justify-between"
+          className="mx-4 md:mx-6 mt-3 p-3 bg-red-50 border border-red-200 rounded-xl text-sm text-red-700 flex items-center justify-between"
           role="alert"
         >
           {errorMsg}
           <button
             type="button"
             onClick={() => setErrorMsg(null)}
-            className="ml-4 text-red-400 hover:text-red-600"
+            className="ml-4 text-red-400 hover:text-red-600 text-lg leading-none"
             aria-label="Dismiss error"
           >
             ×
@@ -316,15 +373,13 @@ export default function InterviewPage() {
         </div>
       )}
 
-      <div className="flex flex-col lg:flex-row gap-6 p-6">
-        {/* Left column — navigation & timers */}
-        <aside className="w-full lg:w-64 flex-shrink-0 space-y-5">
+      <div className="flex flex-col-reverse lg:flex-row gap-5 p-4 md:p-6">
+        {/* Left sidebar — shown below content on mobile, beside on desktop */}
+        <aside className="w-full lg:w-56 flex-shrink-0 space-y-4">
           {/* Section stepper */}
           <div className="bg-white rounded-2xl shadow-sm border border-blue-100 p-5">
-            <p className="text-xs font-semibold tracking-widest uppercase text-blue-600 mb-4">
-              Progress
-            </p>
-            <ol className="space-y-2">
+            <p className="text-xs font-semibold tracking-widest uppercase text-blue-500 mb-4">Progress</p>
+            <ol className="space-y-2.5">
               {SECTIONS.map((sec, i) => {
                 const idx = SECTIONS.indexOf(currentSection)
                 const done = i < idx
@@ -332,23 +387,15 @@ export default function InterviewPage() {
                 return (
                   <li key={sec} className="flex items-center gap-3">
                     <div
-                      className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold flex-shrink-0 ${
-                        done
-                          ? 'bg-green-500 text-white'
-                          : active
-                          ? 'bg-blue-600 text-white'
-                          : 'bg-blue-100 text-blue-400'
+                      className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold flex-shrink-0 transition-colors ${
+                        done ? 'bg-green-500 text-white' : active ? 'bg-blue-600 text-white ring-4 ring-blue-100' : 'bg-slate-100 text-slate-400'
                       }`}
                       aria-current={active ? 'step' : undefined}
                     >
                       {done ? '✓' : i + 1}
                     </div>
-                    <span
-                      className={`text-xs font-medium ${
-                        active ? 'text-blue-900' : done ? 'text-green-700' : 'text-gray-400'
-                      }`}
-                    >
-                      {sec.replace('_', ' ')}
+                    <span className={`text-xs font-medium ${active ? 'text-blue-900' : done ? 'text-green-700' : 'text-slate-400'}`}>
+                      {formatSectionName(sec)}
                     </span>
                   </li>
                 )
@@ -356,24 +403,22 @@ export default function InterviewPage() {
             </ol>
           </div>
 
-          {/* Timers */}
-          <div className="bg-blue-800 rounded-2xl shadow-sm p-5 text-white">
-            <p className="text-xs font-semibold tracking-widest uppercase text-blue-200 mb-3">
-              Overall time
-            </p>
+          {/* Timers — hidden on mobile (shown in header instead) */}
+          <div className="hidden md:block bg-blue-800 rounded-2xl shadow-sm p-5 text-white">
+            <p className="text-xs font-semibold tracking-widest uppercase text-blue-300 mb-2">Overall</p>
             <p
-              className={`text-3xl font-bold font-mono ${isLowTime ? 'text-red-300' : 'text-white'}`}
+              className={`text-3xl font-bold font-mono tabular-nums transition-colors ${
+                isCriticalTime ? 'text-red-300 animate-pulse' : isLowTime ? 'text-orange-300' : 'text-white'
+              }`}
               data-testid="overall-timer"
               aria-live="polite"
               aria-label={`Overall time remaining: ${formatSeconds(overallRemaining)}`}
             >
               {formatSeconds(overallRemaining)}
             </p>
-            <p className="text-xs font-semibold tracking-widest uppercase text-blue-200 mt-4 mb-2">
-              Section time
-            </p>
+            <p className="text-xs font-semibold tracking-widest uppercase text-blue-300 mt-4 mb-2">Section</p>
             <p
-              className="text-xl font-bold font-mono text-blue-100"
+              className="text-xl font-bold font-mono tabular-nums text-blue-100"
               data-testid="section-timer"
               aria-live="polite"
               aria-label={`Section time remaining: ${formatSeconds(sectionRemaining)}`}
@@ -383,52 +428,40 @@ export default function InterviewPage() {
           </div>
         </aside>
 
-        {/* Right column — question & response */}
-        <main className="flex-1 space-y-5">
+        {/* Main content */}
+        <main className="flex-1 space-y-4 min-w-0">
           {/* Current question */}
           {currentQuestion ? (
             <div className="bg-white rounded-2xl shadow-sm border border-blue-100 p-6">
-              <div className="flex items-center gap-3 mb-3">
+              <div className="flex items-center gap-2 mb-3 flex-wrap">
                 <span className="bg-blue-100 text-blue-700 text-xs font-semibold px-3 py-1 rounded-full">
-                  {currentQuestion.section.replace('_', ' ')}
+                  {formatSectionName(currentQuestion.section)}
                 </span>
-                {isCoding && currentQuestion.problem_title && (
-                  <span className="text-sm font-semibold text-blue-900">
-                    {currentQuestion.problem_title}
+                {currentQuestion.question_type === 'CODING' && (
+                  <span className="bg-purple-100 text-purple-700 text-xs font-semibold px-3 py-1 rounded-full">
+                    Coding
                   </span>
                 )}
+                {currentQuestion.problem_title && (
+                  <span className="text-sm font-semibold text-blue-900">{currentQuestion.problem_title}</span>
+                )}
               </div>
-              <p className="text-blue-900 font-medium leading-relaxed">
+              <p className="text-blue-900 font-medium leading-relaxed text-base">
                 {currentQuestion.question_text}
               </p>
             </div>
           ) : (
-            <div className="bg-white rounded-2xl shadow-sm border border-blue-100 p-8 text-center">
-              <Loader className="w-6 h-6 text-blue-400 animate-spin mx-auto mb-2" aria-hidden="true" />
-              <p className="text-gray-400 text-sm">Waiting for question…</p>
+            <div className="bg-white rounded-2xl shadow-sm border border-blue-100 p-10 text-center">
+              <Loader className="w-6 h-6 text-blue-400 animate-spin mx-auto mb-3" aria-hidden="true" />
+              <p className="text-gray-400 text-sm">Waiting for your first question…</p>
             </div>
           )}
 
-          {/* Follow-up thread */}
-          {(thread.length > 0 || followUps.length > 0) && (
-            <div className="bg-white rounded-2xl shadow-sm border border-blue-100 p-5 max-h-64 overflow-y-auto">
-              <p className="text-xs font-semibold tracking-widest uppercase text-blue-600 mb-3">
-                Conversation thread
-              </p>
-              {thread.map((pair, i) => (
-                <div key={i} className="mb-3">
-                  <p className="text-sm font-medium text-blue-900 mb-1">Q: {pair.question}</p>
-                  <p className="text-sm text-gray-600 pl-3 border-l-2 border-blue-200">
-                    A: {pair.answer}
-                  </p>
-                </div>
-              ))}
-              {followUps.map((fu, i) => (
-                <div key={`fu-${i}`} className="mt-2 p-3 bg-blue-50 rounded-xl">
-                  <p className="text-sm font-medium text-blue-900">Follow-up: {fu.question_text}</p>
-                </div>
-              ))}
-              <div ref={threadEndRef} />
+          {/* Active follow-up — shown prominently above response area */}
+          {latestFollowUp && (
+            <div className="bg-blue-600 rounded-2xl p-5 text-white shadow-md">
+              <p className="text-xs font-semibold tracking-widest uppercase text-blue-200 mb-2">Follow-up</p>
+              <p className="font-semibold leading-relaxed">{latestFollowUp.question_text}</p>
             </div>
           )}
 
@@ -444,15 +477,13 @@ export default function InterviewPage() {
                     >
                       Code — {currentQuestion.language ?? 'any language'}
                     </label>
-                    <span className="text-xs text-gray-400">
-                      {codeResponse.length} chars
-                    </span>
+                    <span className="text-xs text-gray-400 tabular-nums">{codeResponse.length} chars</span>
                   </div>
                   <textarea
                     id="code-response"
                     value={codeResponse}
                     onChange={(e) => setCodeResponse(e.target.value)}
-                    rows={12}
+                    rows={14}
                     className="w-full font-mono text-sm border border-blue-200 rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-blue-500 resize-y bg-gray-950 text-green-400 placeholder-gray-600"
                     placeholder="// Write your code here…"
                     spellCheck={false}
@@ -461,18 +492,23 @@ export default function InterviewPage() {
                 </div>
               ) : (
                 <div>
-                  <label
-                    htmlFor="text-response"
-                    className="block text-xs font-semibold tracking-widest uppercase text-blue-600 mb-2"
-                  >
-                    Your response
-                  </label>
+                  <div className="flex items-center justify-between mb-2">
+                    <label
+                      htmlFor="text-response"
+                      className="text-xs font-semibold tracking-widest uppercase text-blue-600"
+                    >
+                      Your response
+                    </label>
+                    <span className="text-xs text-gray-400 tabular-nums">
+                      {wordCount(response)} word{wordCount(response) !== 1 ? 's' : ''}
+                    </span>
+                  </div>
                   <textarea
                     id="text-response"
                     value={response}
                     onChange={(e) => setResponse(e.target.value)}
-                    rows={5}
-                    className="w-full text-sm border border-blue-200 rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-blue-500 resize-y text-blue-900"
+                    rows={6}
+                    className="w-full text-sm border border-blue-200 rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-blue-500 resize-y text-blue-900 bg-white placeholder:text-gray-400"
                     placeholder="Type your answer here…"
                     aria-label="Text response"
                   />
@@ -485,35 +521,26 @@ export default function InterviewPage() {
                   type="button"
                   onClick={handleToggleRecording}
                   className={`flex items-center gap-2 px-4 py-2 rounded-full text-sm font-medium transition-colors ${
-                    isRecording
-                      ? 'bg-red-600 text-white hover:bg-red-700'
-                      : 'bg-blue-100 text-blue-700 hover:bg-blue-200'
+                    isRecording ? 'bg-red-600 text-white hover:bg-red-700' : 'bg-blue-100 text-blue-700 hover:bg-blue-200'
                   }`}
                   aria-pressed={isRecording}
                   aria-label={isRecording ? 'Stop recording' : 'Start voice recording'}
                 >
-                  {isRecording ? (
-                    <MicOff className="w-4 h-4" aria-hidden="true" />
-                  ) : (
-                    <Mic className="w-4 h-4" aria-hidden="true" />
-                  )}
+                  {isRecording ? <MicOff className="w-4 h-4" aria-hidden="true" /> : <Mic className="w-4 h-4" aria-hidden="true" />}
                   {isRecording ? 'Stop recording' : 'Record answer'}
                 </button>
 
-                {/* Animated waveform */}
+                {/* CSS-animated waveform — no Math.random flicker */}
                 {isRecording && (
-                  <div
-                    className="flex items-end gap-0.5 h-6"
-                    aria-label="Recording in progress"
-                    aria-live="polite"
-                  >
-                    {[1, 2, 3, 4, 5].map((bar) => (
+                  <div className="flex items-end gap-0.5 h-5" aria-label="Recording in progress" aria-live="polite">
+                    {[0, 1, 2, 3, 4].map((i) => (
                       <div
-                        key={bar}
+                        key={i}
                         className="w-1 bg-red-500 rounded-full"
                         style={{
-                          height: `${Math.random() * 60 + 40}%`,
-                          animation: `pulse ${0.4 + bar * 0.1}s ease-in-out infinite alternate`,
+                          height: '100%',
+                          animation: `waveBar 0.6s ease-in-out infinite alternate`,
+                          animationDelay: `${i * 0.1}s`,
                         }}
                       />
                     ))}
@@ -521,7 +548,7 @@ export default function InterviewPage() {
                 )}
               </div>
 
-              <div className="flex items-center gap-3 pt-2 border-t border-blue-50">
+              <div className="flex items-center justify-between pt-2 border-t border-blue-50">
                 <Button
                   size="md"
                   className="rounded-full"
@@ -531,11 +558,40 @@ export default function InterviewPage() {
                   <Send className="w-4 h-4" aria-hidden="true" />
                   Submit {isCoding ? 'code' : 'response'}
                 </Button>
+                <span className="text-xs text-gray-400 hidden sm:inline">
+                  or press <kbd className="px-1.5 py-0.5 text-xs bg-slate-100 rounded border border-slate-200 font-mono">⌘ Enter</kbd>
+                </span>
               </div>
             </div>
           )}
+
+          {/* Conversation thread — collapsed history */}
+          {thread.length > 0 && (
+            <details className="bg-white rounded-2xl shadow-sm border border-blue-100 overflow-hidden">
+              <summary className="px-5 py-3 text-xs font-semibold tracking-widest uppercase text-blue-500 cursor-pointer hover:bg-blue-50 select-none">
+                Conversation history ({thread.length} exchange{thread.length !== 1 ? 's' : ''})
+              </summary>
+              <div className="px-5 pb-5 max-h-64 overflow-y-auto space-y-3 mt-2">
+                {thread.map((pair, i) => (
+                  <div key={i}>
+                    <p className="text-sm font-medium text-blue-900 mb-1">Q: {pair.question}</p>
+                    <p className="text-sm text-gray-600 pl-3 border-l-2 border-blue-200">A: {pair.answer}</p>
+                  </div>
+                ))}
+                <div ref={threadEndRef} />
+              </div>
+            </details>
+          )}
         </main>
       </div>
+
+      {/* Keyframe for waveform bars */}
+      <style>{`
+        @keyframes waveBar {
+          from { transform: scaleY(0.3); }
+          to   { transform: scaleY(1); }
+        }
+      `}</style>
     </div>
   )
 }

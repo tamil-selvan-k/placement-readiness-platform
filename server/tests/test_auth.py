@@ -373,7 +373,8 @@ async def test_full_auth_flow() -> None:
             db.execute = AsyncMock(side_effect=[no_user_result, no_user_result, no_user_result, _roles_result()])
         elif current_request == 1:
             # Login: execute(find user by email) -> execute(get roles)
-            db.execute = AsyncMock(side_effect=[user_found_result, _roles_result()])
+            # -> execute(StudentProfile for institution_id) -> execute(TrainerProfile fallback)
+            db.execute = AsyncMock(side_effect=[user_found_result, _roles_result(), no_user_result, no_user_result])
         elif current_request == 2:
             # Refresh: execute(find user by id) -> execute(get roles)
             # -> execute(StudentProfile for institution_id) -> execute(TrainerProfile fallback)
@@ -556,7 +557,10 @@ async def test_access_token_cookie_set_on_login() -> None:
         user_result.scalar_one_or_none.return_value = mock_user
         roles_result = MagicMock()
         roles_result.scalars.return_value.all.return_value = [mock_role]
-        db.execute = AsyncMock(side_effect=[user_result, roles_result])
+        no_result = MagicMock()
+        no_result.scalar_one_or_none.return_value = None
+        # Login: find user -> get roles -> StudentProfile (institution_id) -> TrainerProfile fallback
+        db.execute = AsyncMock(side_effect=[user_result, roles_result, no_result, no_result])
         yield db
 
     app.dependency_overrides[get_db] = _mock_get_db

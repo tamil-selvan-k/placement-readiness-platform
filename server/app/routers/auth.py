@@ -24,6 +24,7 @@ from app.schemas.auth import (
 )
 from app.services.auth import (
     _get_user_roles,
+    _resolve_institution_id,
     authenticate_user,
     create_access_token,
     create_refresh_token,
@@ -87,7 +88,8 @@ async def login(
     """
     user = await authenticate_user(db, data.email, data.password)
     roles = await _get_user_roles(db, user.id)
-    access_token = create_access_token(user.id, roles)
+    institution_id = await _resolve_institution_id(db, user.id)
+    access_token = create_access_token(user.id, roles, institution_id)
     refresh_token = create_refresh_token(user.id)
     _set_auth_cookies(response, access_token, refresh_token)
     return TokenResponse(access_token=access_token)

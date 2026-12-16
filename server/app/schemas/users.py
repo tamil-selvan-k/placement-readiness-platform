@@ -12,6 +12,7 @@ class UserMeResponse(BaseModel):
     display_name: str
     account_status: str
     roles: list[str]
+    institution_id: uuid.UUID | None = None
     created_at: datetime
 
     model_config = {"from_attributes": True}

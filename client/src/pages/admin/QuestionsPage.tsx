@@ -347,7 +347,7 @@ export default function QuestionsPage() {
               value={bankForm.description}
               onChange={(e) => setBankForm((f) => ({ ...f, description: e.target.value }))}
               placeholder="Questions for software engineering interviews"
-              className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 resize-none"
+              className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 resize-none"
               rows={3}
             />
           </div>
@@ -356,7 +356,7 @@ export default function QuestionsPage() {
             <select
               value={bankForm.scope_type}
               onChange={(e) => setBankForm((f) => ({ ...f, scope_type: e.target.value }))}
-              className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
             >
               <option value="GLOBAL">GLOBAL</option>
               <option value="INSTITUTION">INSTITUTION</option>
@@ -405,7 +405,7 @@ export default function QuestionsPage() {
               value={questionForm.question_text}
               onChange={(e) => setQuestionForm((f) => ({ ...f, question_text: e.target.value }))}
               placeholder="Explain the difference between a stack and a queue."
-              className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 resize-none"
+              className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 resize-none"
               rows={4}
               required
             />
@@ -416,7 +416,7 @@ export default function QuestionsPage() {
               <select
                 value={questionForm.question_type}
                 onChange={(e) => setQuestionForm((f) => ({ ...f, question_type: e.target.value }))}
-                className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
               >
                 <option value="TECHNICAL">TECHNICAL</option>
                 <option value="BEHAVIOURAL">BEHAVIOURAL</option>
@@ -430,7 +430,7 @@ export default function QuestionsPage() {
               <select
                 value={questionForm.difficulty_level}
                 onChange={(e) => setQuestionForm((f) => ({ ...f, difficulty_level: e.target.value }))}
-                className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
               >
                 <option value="EASY">EASY</option>
                 <option value="MEDIUM">MEDIUM</option>
