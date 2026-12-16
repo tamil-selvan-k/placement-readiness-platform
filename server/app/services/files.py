@@ -11,7 +11,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import get_settings
 from app.models.enums import FileScanStatus, FileUploadStatus
 from app.models.file import FileAsset
-from app.services.storage import LocalStorageBackend, get_storage_backend, new_object_key
+from app.services.storage import (
+    LocalStorageBackend,
+    get_storage_backend,
+    new_object_key,
+)
 
 # Max file size: 50 MB
 MAX_FILE_SIZE = 50 * 1024 * 1024
@@ -150,7 +154,10 @@ async def get_download_url(asset: FileAsset) -> str | None:
         return None
     settings = get_settings()
     backend = get_storage_backend()
-    return await backend.presign_get(asset.object_key, settings.S3_PRESIGN_EXPIRY_SECONDS)
+    url = await backend.presign_get(asset.object_key, settings.S3_PRESIGN_EXPIRY_SECONDS)
+    # For local backend: substitute the asset-id placeholder with the real id.
+    url = url.replace(LocalStorageBackend._GET_PLACEHOLDER, str(asset.id))
+    return url
 
 
 # ---------------------------------------------------------------------------

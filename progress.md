@@ -1,6 +1,6 @@
 # Progress
 
-> **Last updated:** 2026-12-16T17:30:00Z
+> **Last updated:** 2026-12-16T18:00:00Z
 > **Updated by:** claude
 > **Platform version:** 0.14.2 | **SRS:** 1.3 | **Schema:** 1.3.1 | **Phase:** 14
 
@@ -15,9 +15,9 @@
 **Pending:**
 - Phase 15: Audit, observability & hardening
 
-### server — `0.11.1` — S3 file attachment system (bug fixes)
+### server — `0.11.2` — S3 file attachment system (code-review hardening)
 **Tech:** Python FastAPI + SQLAlchemy 2.0 + Alembic + PyJWT + Redis + httpx + boto3
-**Last change:** S3 file attachment system — StorageBackend protocol with LocalStorageBackend (dev) and S3StorageBackend (prod/boto3); FileUploadStatus enum (PENDING→UPLOADED→PROCESSING→PROCESSED/FAILED) added to FileAsset model (upload_status, presign_expires_at, deleted_at columns); config.py gains STORAGE_BACKEND, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_REGION, S3_BUCKET_NAME, S3_PRESIGN_EXPIRY_SECONDS; services/storage.py + services/files.py updated with create_presign/confirm_upload/get_download_url/mark_* helpers; routers/files.py gains POST /files/presign, PUT /files/{id}/content (local only), POST /files/{id}/confirm, GET /files, GET /files/{id}, DELETE /files/{id} (soft); legacy POST /files/upload kept for CSV import path. 295 tests passing, ruff+mypy clean.
+**Last change:** Staff-SDE code-review fixes applied to file attachment system: (1) resume extraction now uses `backend.download()` for both local and S3 modes — was incorrectly gated on `isinstance(LocalStorageBackend)` so never fired in production; (2) `PUT /files/{id}/content` now rejects non-PENDING assets (prevents silent tampering of processed files); (3) added `MAX_FILE_SIZE` guard on request body to prevent OOM from large uploads; (4) `GET /files/local-content/{safe_key}` (no ownership check) replaced with `GET /files/{asset_id}/local-download` (DB lookup + ownership check + correct MIME type); (5) confirm endpoint uses `.with_for_update()` to prevent race condition between concurrent confirms; (6) `PresignResponse.expires_at` changed to `datetime | None` (source column is nullable); (7) `reset_storage_backend()` added to storage module for test teardown; `download()` method added to both backends and Protocol. 295 tests passing, ruff+mypy clean.
 
 **Pending:**
 - Trainer dashboard endpoints (P11)

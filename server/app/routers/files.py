@@ -23,6 +23,7 @@ from app.schemas.files import (
     PresignResponse,
 )
 from app.services.files import (
+    MAX_FILE_SIZE,
     confirm_upload,
     create_presign,
     get_download_url,
@@ -68,9 +69,8 @@ async def presign(
 
     The client must PUT the raw file bytes to ``upload_url`` before calling
     ``POST /files/{asset_id}/confirm``.
-    For the local backend ``upload_method`` is ``PUT`` and the URL points
-    at this server's own ``PUT /files/{asset_id}/content`` endpoint.
-    For S3 ``upload_method`` is ``PUT`` and the URL is an S3 presigned URL.
+    Local backend: upload_url is PUT /files/{asset_id}/content on this server.
+    S3 backend: upload_url is an AWS S3 presigned PUT URL.
     """
     asset, upload_url = await create_presign(
         db,
@@ -99,7 +99,7 @@ async def upload_local_content(
     This endpoint replaces the S3 presigned PUT URL in local/dev mode.
     After calling this, POST /files/{asset_id}/confirm to mark it UPLOADED.
     """
-    from app.exceptions import ForbiddenError, NotFoundError
+    from app.exceptions import ForbiddenError, NotFoundError, ValidationError
     from app.services.storage import LocalStorageBackend, get_storage_backend
 
     backend = get_storage_backend()
@@ -118,7 +118,18 @@ async def upload_local_content(
     if str(asset.uploaded_by_user_id) != str(current_user.id):
         raise ForbiddenError("Not your file")
 
+    # Guard: only overwrite while still PENDING — prevents silent tampering of
+    # already-uploaded or processed bytes.
+    if asset.upload_status != FileUploadStatus.PENDING:
+        raise ForbiddenError("Asset is no longer PENDING — content cannot be replaced")
+
     body = await request.body()
+
+    if len(body) > MAX_FILE_SIZE:
+        raise ValidationError(
+            f"File exceeds maximum size of {MAX_FILE_SIZE // (1024 * 1024)} MB"
+        )
+
     backend.write_local(asset.object_key, body)
 
     # Persist the actual file size now that we have the bytes.
@@ -135,16 +146,21 @@ async def confirm(
 ) -> Any:
     """Confirm that a presigned upload completed.
 
-    Transitions the asset from PENDING → UPLOADED and queues resume
-    extraction if the file looks like a CV/resume.
+    Transitions the asset from PENDING → UPLOADED.  Row-level lock prevents
+    duplicate confirmations from two concurrent requests both seeing PENDING.
+    Queues resume extraction for resume-like files (works for both local and S3).
     """
     from app.exceptions import ForbiddenError, NotFoundError
 
+    # with_for_update() prevents two concurrent confirms both reading PENDING and
+    # both enqueuing a resume extraction / both writing UPLOADED.
     result = await db.execute(
-        sa.select(FileAsset).where(
+        sa.select(FileAsset)
+        .where(
             FileAsset.id == asset_id,
             FileAsset.deleted_at.is_(None),
         )
+        .with_for_update()
     )
     asset = result.scalar_one_or_none()
     if asset is None:
@@ -155,15 +171,16 @@ async def confirm(
     asset = await confirm_upload(db, asset)
 
     if _looks_like_resume(asset.original_filename, asset.mime_type):
-        from app.services.storage import LocalStorageBackend, get_storage_backend
+        from app.services.storage import get_storage_backend
 
         backend = get_storage_backend()
         sp_result = await db.execute(
             sa.select(StudentProfile).where(StudentProfile.user_id == current_user.id)
         )
         student_profile = sp_result.scalar_one_or_none()
-        if student_profile is not None and isinstance(backend, LocalStorageBackend):
-            raw = backend.read_local(asset.object_key) or b""
+        if student_profile is not None:
+            # Download bytes via backend — works for both local and S3.
+            raw = await backend.download(asset.object_key)
             try:
                 file_text = raw.decode("utf-8")
             except UnicodeDecodeError:
@@ -214,6 +231,44 @@ async def list_attachments(
     return out
 
 
+@router.get("/{asset_id}/local-download")
+async def download_local(
+    asset_id: str,
+    current_user: Any = Depends(require_active_user),
+    db: AsyncSession = Depends(get_db),
+) -> Any:
+    """Serve a file stored in local mode (dev only) with ownership check.
+
+    Returns the raw bytes with the asset's original content-type.
+    This endpoint is what LocalStorageBackend.presign_get points to.
+    """
+    from fastapi.responses import Response
+
+    from app.exceptions import ForbiddenError, NotFoundError
+    from app.services.storage import LocalStorageBackend, get_storage_backend
+
+    backend = get_storage_backend()
+    if not isinstance(backend, LocalStorageBackend):
+        raise ForbiddenError("Not in local mode")
+
+    result = await db.execute(
+        sa.select(FileAsset).where(
+            FileAsset.id == asset_id,
+            FileAsset.deleted_at.is_(None),
+        )
+    )
+    asset = result.scalar_one_or_none()
+    if asset is None:
+        raise NotFoundError("File asset not found")
+    if str(asset.uploaded_by_user_id) != str(current_user.id):
+        raise ForbiddenError("Not your file")
+
+    data = backend.read_local(asset.object_key)
+    if data is None:
+        raise NotFoundError("File not found in local storage")
+    return Response(content=data, media_type=asset.mime_type)
+
+
 @router.get("/{asset_id}", response_model=AttachmentResponse)
 async def get_attachment(
     asset_id: str,
@@ -258,7 +313,6 @@ async def delete_attachment(
     from datetime import UTC, datetime
 
     from app.exceptions import ForbiddenError, NotFoundError
-    from app.services.storage import get_storage_backend
 
     result = await db.execute(
         sa.select(FileAsset).where(
@@ -278,6 +332,8 @@ async def delete_attachment(
     await db.commit()
 
     if asset.upload_status != FileUploadStatus.PENDING:
+        from app.services.storage import get_storage_backend
+
         backend = get_storage_backend()
         try:
             await backend.delete(asset.object_key)
@@ -292,38 +348,6 @@ async def delete_attachment(
                 asset.object_key,
                 asset_id,
             )
-
-
-# ---------------------------------------------------------------------------
-# Local-backend raw content GET (dev only)
-# ---------------------------------------------------------------------------
-
-
-@router.get("/local-content/{safe_key}")
-async def get_local_content(
-    safe_key: str,
-    current_user: Any = Depends(require_active_user),
-) -> Any:
-    """Serve a file stored in local mode (dev only).
-
-    Returns the raw bytes with the original content-type.
-    """
-    from fastapi.responses import Response
-
-    from app.exceptions import ForbiddenError, NotFoundError
-    from app.services.storage import LocalStorageBackend, get_storage_backend
-
-    backend = get_storage_backend()
-    if not isinstance(backend, LocalStorageBackend):
-        raise ForbiddenError("Not in local mode")
-
-    # Reconstruct the object_key from the safe_key (reverse of replace("/", "_"))
-    # We serve without an exact ownership check here because the URL itself
-    # is a capability (guessability is low due to UUID component).
-    data = backend.read_local(safe_key)
-    if data is None:
-        raise NotFoundError("File not found")
-    return Response(content=data, media_type="application/octet-stream")
 
 
 # ---------------------------------------------------------------------------

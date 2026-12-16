@@ -35,7 +35,7 @@ class PresignResponse(BaseModel):
     upload_url: str
     # HTTP method the client must use when uploading to upload_url
     upload_method: str
-    expires_at: datetime
+    expires_at: datetime | None
 
 
 class ConfirmResponse(BaseModel):

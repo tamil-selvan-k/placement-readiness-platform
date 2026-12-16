@@ -29,6 +29,8 @@ class StorageBackend(Protocol):
 
     async def head(self, object_key: str) -> dict[str, int | bool]: ...
 
+    async def download(self, object_key: str) -> bytes: ...
+
     @property
     def bucket(self) -> str: ...
 
@@ -42,9 +44,12 @@ class LocalStorageBackend:
     presign_put returns a URL pointing at the server's own
     PUT /files/{asset_id}/content endpoint — the caller must replace
     the {asset_id} placeholder after the FileAsset row is created.
+    presign_get similarly returns a template with _GET_PLACEHOLDER; callers
+    substitute the real asset id before returning the URL to the client.
     """
 
     _PLACEHOLDER = "__ASSET_ID__"
+    _GET_PLACEHOLDER = "__ASSET_ID_GET__"
 
     def __init__(self, base_url: str = "http://localhost:8000") -> None:
         self._base_url = base_url.rstrip("/")
@@ -65,9 +70,8 @@ class LocalStorageBackend:
         return f"{self._base_url}/files/{self._PLACEHOLDER}/content"
 
     async def presign_get(self, object_key: str, expires_in: int) -> str:
-        # Serve via dedicated endpoint
-        safe_key = object_key.replace("/", "_")
-        return f"{self._base_url}/files/local-content/{safe_key}"
+        # Returns a template URL; get_download_url substitutes the real asset id.
+        return f"{self._base_url}/files/{self._GET_PLACEHOLDER}/local-download"
 
     async def delete(self, object_key: str) -> None:
         path = os.path.join(_LOCAL_UPLOAD_DIR, object_key.replace("/", "_"))
@@ -83,6 +87,9 @@ class LocalStorageBackend:
         if not os.path.exists(path):
             return {"exists": False, "size_bytes": 0}
         return {"exists": True, "size_bytes": os.path.getsize(path)}
+
+    async def download(self, object_key: str) -> bytes:
+        return self.read_local(object_key) or b""
 
     def write_local(self, object_key: str, data: bytes) -> None:
         """Write raw bytes to local storage (used by PUT /files/{id}/content)."""
@@ -194,6 +201,16 @@ class S3StorageBackend:
                 return {"exists": False, "size_bytes": 0}
             raise
 
+    async def download(self, object_key: str) -> bytes:
+        """Download and return the full object body from S3."""
+        import asyncio
+
+        def _get() -> bytes:
+            resp = self._client.get_object(Bucket=self._bucket, Key=object_key)
+            return resp["Body"].read()  # type: ignore[no-any-return]
+
+        return await asyncio.to_thread(_get)
+
 
 _backend: StorageBackend | None = None
 
@@ -214,6 +231,12 @@ def get_storage_backend() -> StorageBackend:
             base_url = os.environ.get(_LOCAL_BASE_URL_ENV, "http://localhost:8000")
             _backend = LocalStorageBackend(base_url=base_url)
     return _backend
+
+
+def reset_storage_backend() -> None:
+    """Reset the cached backend singleton — call in test teardown when switching backends."""
+    global _backend
+    _backend = None
 
 
 def new_object_key(filename: str) -> str:
