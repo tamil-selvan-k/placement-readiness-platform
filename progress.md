@@ -1,6 +1,6 @@
 # Progress
 
-> **Last updated:** 2026-12-16T18:15:00Z
+> **Last updated:** 2026-12-16T18:30:00Z
 > **Updated by:** claude
 > **Platform version:** 0.14.2 | **SRS:** 1.3 | **Schema:** 1.3.1 | **Phase:** 14
 
@@ -15,11 +15,11 @@
 **Pending:**
 - Phase 15: Audit, observability & hardening
 
-### server — `0.11.3` — presign expiry enforcement
+### server — `0.11.4` — missing column migration + renumbered check constraints
 **Tech:** Python FastAPI + SQLAlchemy 2.0 + Alembic + PyJWT + Redis + httpx + boto3
-**Last change:** `confirm_upload()` now rejects confirms that arrive after `presign_expires_at` — raises ValidationError with the exact expiry timestamp. S3 enforces this at the URL level itself; this fix covers the local backend and any retry paths that bypass S3. 295 tests passing, ruff+mypy clean.
+**Last change:** Migration 0001 used Base.metadata.create_all() so upload_status/presign_expires_at/deleted_at columns were never created on existing DBs — fixed by inserting migration 0004 (ALTER TABLE ADD COLUMN) and renumbering the CHECK constraint migration to 0005. alembic upgrade head now succeeds cleanly on databases created before the file attachment feature. 295 tests passing, ruff+mypy clean.
 
-**Previous (0.11.2):** Staff-SDE code-review fixes — resume extraction fixed for S3 mode; non-PENDING overwrite blocked; MAX_FILE_SIZE guard; local-download ownership check; SELECT FOR UPDATE on confirm; PresignResponse.expires_at nullable; reset_storage_backend() + download() added.
+**Previous (0.11.3):** confirm_upload() rejects confirms after presign_expires_at; CHECK constraints on upload_status and scan_status via migration.
 
 **Pending:**
 - Trainer dashboard endpoints (P11)
