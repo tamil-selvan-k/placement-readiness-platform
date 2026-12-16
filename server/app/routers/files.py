@@ -119,6 +119,10 @@ async def upload_local_content(
     body = await request.body()
     backend.write_local(asset.object_key, body)
 
+    # Persist the actual file size now that we have the bytes.
+    asset.size_bytes = len(body)
+    await db.commit()
+
 
 @router.post("/{asset_id}/confirm", response_model=ConfirmResponse)
 async def confirm(
@@ -266,12 +270,14 @@ async def delete_attachment(
     if str(asset.uploaded_by_user_id) != str(current_user.id):
         raise ForbiddenError("Not your file")
 
-    backend = get_storage_backend()
-    if asset.upload_status != FileUploadStatus.PENDING:
-        await backend.delete(asset.object_key)
-
+    # Soft-delete the DB row first. If the storage delete then fails we have an
+    # orphan object in S3 (recoverable), not a ghost row that looks still-live.
     asset.deleted_at = datetime.now(UTC)
     await db.commit()
+
+    if asset.upload_status != FileUploadStatus.PENDING:
+        backend = get_storage_backend()
+        await backend.delete(asset.object_key)
 
 
 # ---------------------------------------------------------------------------

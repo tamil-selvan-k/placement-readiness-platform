@@ -27,6 +27,8 @@ class StorageBackend(Protocol):
 
     async def exists(self, object_key: str) -> bool: ...
 
+    async def head(self, object_key: str) -> dict[str, int | bool]: ...
+
     @property
     def bucket(self) -> str: ...
 
@@ -76,6 +78,12 @@ class LocalStorageBackend:
         path = os.path.join(_LOCAL_UPLOAD_DIR, object_key.replace("/", "_"))
         return os.path.exists(path)
 
+    async def head(self, object_key: str) -> dict[str, int | bool]:
+        path = os.path.join(_LOCAL_UPLOAD_DIR, object_key.replace("/", "_"))
+        if not os.path.exists(path):
+            return {"exists": False, "size_bytes": 0}
+        return {"exists": True, "size_bytes": os.path.getsize(path)}
+
     def write_local(self, object_key: str, data: bytes) -> None:
         """Write raw bytes to local storage (used by PUT /files/{id}/content)."""
         os.makedirs(_LOCAL_UPLOAD_DIR, exist_ok=True)
@@ -122,6 +130,7 @@ class S3StorageBackend:
     async def presign_put(
         self, object_key: str, mime_type: str, expires_in: int
     ) -> str:
+        # generate_presigned_url is a local computation — no network I/O, safe to call directly.
         url: str = self._client.generate_presigned_url(
             "put_object",
             Params={"Bucket": self._bucket, "Key": object_key, "ContentType": mime_type},
@@ -130,6 +139,7 @@ class S3StorageBackend:
         return url
 
     async def presign_get(self, object_key: str, expires_in: int) -> str:
+        # generate_presigned_url is a local computation — no network I/O, safe to call directly.
         url: str = self._client.generate_presigned_url(
             "get_object",
             Params={"Bucket": self._bucket, "Key": object_key},
@@ -138,14 +148,51 @@ class S3StorageBackend:
         return url
 
     async def delete(self, object_key: str) -> None:
-        self._client.delete_object(Bucket=self._bucket, Key=object_key)
+        import asyncio
+
+        # delete_object makes an HTTP call — run off the event loop thread.
+        # S3 delete_object returns 204 even for non-existent keys, no exception handling needed.
+        await asyncio.to_thread(
+            self._client.delete_object, Bucket=self._bucket, Key=object_key
+        )
 
     async def exists(self, object_key: str) -> bool:
+        """Return True if the object exists in S3; False if not found."""
+        import asyncio
+
+        from botocore.exceptions import ClientError
+
         try:
-            self._client.head_object(Bucket=self._bucket, Key=object_key)
+            await asyncio.to_thread(
+                self._client.head_object, Bucket=self._bucket, Key=object_key
+            )
             return True
-        except self._client.exceptions.ClientError:
-            return False
+        except ClientError as exc:
+            code = exc.response["Error"]["Code"]
+            if code in ("404", "NoSuchKey"):
+                return False
+            raise
+
+    async def head(self, object_key: str) -> dict[str, int | bool]:
+        """Return {exists, size_bytes} for an object.
+
+        Used by confirm_upload to verify existence and capture ContentLength
+        in a single round-trip instead of calling exists() + a separate size fetch.
+        """
+        import asyncio
+
+        from botocore.exceptions import ClientError
+
+        try:
+            resp = await asyncio.to_thread(
+                self._client.head_object, Bucket=self._bucket, Key=object_key
+            )
+            return {"exists": True, "size_bytes": resp.get("ContentLength", 0)}
+        except ClientError as exc:
+            code = exc.response["Error"]["Code"]
+            if code in ("404", "NoSuchKey"):
+                return {"exists": False, "size_bytes": 0}
+            raise
 
 
 _backend: StorageBackend | None = None

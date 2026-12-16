@@ -105,9 +105,13 @@ async def confirm_upload(
 
     backend = get_storage_backend()
     if backend.provider_name == "s3":
-        found = await backend.exists(asset.object_key)
-        if not found:
+        # head() verifies the object exists AND returns ContentLength in one round-trip.
+        meta = await backend.head(asset.object_key)
+        if not meta["exists"]:
             raise NotFoundError(f"Object not found in S3: {asset.object_key}")
+        # Use S3's reported size unless the caller explicitly overrides.
+        if size_bytes is None and meta["size_bytes"]:
+            size_bytes = int(meta["size_bytes"])
 
     asset.upload_status = FileUploadStatus.UPLOADED
     asset.scan_status = FileScanStatus.PENDING
