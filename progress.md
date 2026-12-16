@@ -1,6 +1,6 @@
 # Progress
 
-> **Last updated:** 2026-12-16T19:00:00Z
+> **Last updated:** 2026-12-16T20:00:00Z
 > **Updated by:** claude
 > **Platform version:** 0.14.2 | **SRS:** 1.3 | **Schema:** 1.3.1 | **Phase:** 14
 
@@ -15,9 +15,9 @@
 **Pending:**
 - Phase 15: Audit, observability & hardening
 
-### server — `0.11.5` — max code-review hardening pass
+### server — `0.11.6` — xhigh code-review pass (6 findings)
 **Tech:** Python FastAPI + SQLAlchemy 2.0 + Alembic + PyJWT + Redis + httpx + boto3
-**Last change:** Applied all 12 findings from max-level Staff SDE code review: (1) migration 0004 rewritten with ADD COLUMN IF NOT EXISTS + correct DEFAULT 'UPLOADED' quoting — fixes fresh-install upgrade failure; (2) model reverted to create_constraint=False — prevents duplicate columns on fresh installs; (3) migration 0005 downgrade adds type_="check"; (4) confirm endpoint wraps backend.download() in try/except — asset stays UPLOADED after S3 transient error; (5) LocalStorageBackend.download() raises FileNotFoundError on missing + uses asyncio.to_thread; (6) S3StorageBackend creates fresh client per threaded call — fixes credential-refresh race; (7) falsy-zero fix: size_bytes is not None check for ContentLength=0 files; (8) upload_local_content adds SELECT FOR UPDATE + presign expiry check; (9) download_local blocks PENDING/FAILED and QUARANTINED assets; (10) delete always calls backend.delete() (removes PENDING orphan fix); (11) get_download_url blocks QUARANTINED assets; (12) _decode_for_extraction() helper prevents binary PDF/DOCX garbage reaching LLM. 295 tests, ruff+mypy clean.
+**Last change:** Applied 6 findings from xhigh Staff SDE code review: (1) confirm skips S3 download for non-text MIME types (PDF/DOCX) — avoids fetching 50 MB only to discard; (2) upload_local_content reads request body before SELECT FOR UPDATE — lock no longer held across network transfer; (3) upload_local_content wraps write_local in asyncio.to_thread — disk write no longer blocks event loop; (4) download_local wraps read_local in asyncio.to_thread — same fix for read path; (5) S3StorageBackend.head() returns None when ContentLength absent — guard in confirm_upload now semantically correct; (6) _decode_for_extraction logs at DEBUG not WARNING for binary types — no log noise for expected PDF/DOCX uploads. 295 tests, ruff+mypy clean.
 
 **Previous (0.11.4):** Missing column migration + renumbered check constraints.
 

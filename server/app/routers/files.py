@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
@@ -48,6 +49,14 @@ _RESUME_EXTENSIONS: frozenset[str] = frozenset(
 )
 
 
+def _is_text_extractable(mime_type: str) -> bool:
+    """Return True only for MIME types _decode_for_extraction can actually decode.
+
+    Avoids downloading binary files (PDF, DOCX) from S3 when we have no parser for them.
+    """
+    return mime_type == "text/plain" or mime_type.startswith("text/")
+
+
 def _looks_like_resume(filename: str, mime_type: str) -> bool:
     if mime_type in _RESUME_MIME_TYPES:
         return True
@@ -68,7 +77,7 @@ def _decode_for_extraction(mime_type: str, raw: bytes) -> str | None:
             return raw.decode("utf-8")
         except UnicodeDecodeError:
             return raw.decode("latin-1", errors="replace")
-    logger.warning(
+    logger.debug(
         "Resume extraction skipped for binary MIME type %r — "
         "add a parser (pypdf, python-docx) to handle this format",
         mime_type,
@@ -121,6 +130,14 @@ async def upload_local_content(
     if not isinstance(backend, LocalStorageBackend):
         raise ForbiddenError("Direct content upload is only available in local mode")
 
+    # Read the full body and validate size BEFORE acquiring the row lock so the
+    # lock is not held across the entire client upload network transfer.
+    body = await request.body()
+    if len(body) > MAX_FILE_SIZE:
+        raise ValidationError(
+            f"File exceeds maximum size of {MAX_FILE_SIZE // (1024 * 1024)} MB"
+        )
+
     # SELECT FOR UPDATE: prevents a concurrent POST /confirm from transitioning
     # the asset to UPLOADED between our status check and the byte write.
     result = await db.execute(
@@ -148,14 +165,9 @@ async def upload_local_content(
     if asset.upload_status != FileUploadStatus.PENDING:
         raise ForbiddenError("Asset is no longer PENDING — content cannot be replaced")
 
-    body = await request.body()
-
-    if len(body) > MAX_FILE_SIZE:
-        raise ValidationError(
-            f"File exceeds maximum size of {MAX_FILE_SIZE // (1024 * 1024)} MB"
-        )
-
-    backend.write_local(asset.object_key, body)
+    # Offload synchronous disk write to a thread so the event loop is not blocked
+    # for large files (up to 50 MB).
+    await asyncio.to_thread(backend.write_local, asset.object_key, body)
 
     asset.size_bytes = len(body)
     await db.commit()
@@ -192,7 +204,9 @@ async def confirm(
 
     asset = await confirm_upload(db, asset)
 
-    if _looks_like_resume(asset.original_filename, asset.mime_type):
+    # Only download for text types — PDF/DOCX have no parser yet, so fetching
+    # up to 50 MB only to discard it wastes S3 bandwidth on every confirm.
+    if _looks_like_resume(asset.original_filename, asset.mime_type) and _is_text_extractable(asset.mime_type):
         from app.services.storage import get_storage_backend
 
         backend = get_storage_backend()
@@ -305,7 +319,8 @@ async def download_local(
     if asset.scan_status == FileScanStatus.QUARANTINED:
         raise ForbiddenError("File has been quarantined and cannot be downloaded")
 
-    data = backend.read_local(asset.object_key)
+    # Offload synchronous disk read to a thread to avoid blocking the event loop.
+    data = await asyncio.to_thread(backend.read_local, asset.object_key)
     if data is None:
         raise NotFoundError("File not found in local storage")
     return Response(content=data, media_type=asset.mime_type)

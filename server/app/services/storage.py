@@ -225,7 +225,7 @@ class S3StorageBackend:
             resp = await asyncio.to_thread(
                 client.head_object, Bucket=self._bucket, Key=object_key
             )
-            return {"exists": True, "size_bytes": resp.get("ContentLength", 0)}
+            return {"exists": True, "size_bytes": resp.get("ContentLength")}
         except ClientError as exc:
             code = exc.response["Error"]["Code"]
             if code in ("404", "NoSuchKey"):
