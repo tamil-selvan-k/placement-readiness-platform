@@ -1,8 +1,8 @@
 # Progress
 
-> **Last updated:** 2026-12-16T13:00:00Z
+> **Last updated:** 2026-12-16T16:00:00Z
 > **Updated by:** claude
-> **Platform version:** 0.14.1 | **SRS:** 1.3 | **Schema:** 1.3 | **Phase:** 14
+> **Platform version:** 0.14.2 | **SRS:** 1.3 | **Schema:** 1.3.1 | **Phase:** 14
 
 ---
 
@@ -15,9 +15,9 @@
 **Pending:**
 - Phase 15: Audit, observability & hardening
 
-### server — `0.10.1` — P1-P10 complete + code-review fixes
-**Tech:** Python FastAPI + SQLAlchemy 2.0 + Alembic + PyJWT + Redis + httpx
-**Last change:** 5 code-review bug fixes — (1) start_interview: attempt now transitions CREATED→READY before returning so WS handler accepts the connection; (2) token-type validation: get_current_user/get_optional_user/_authenticate_ws_token now reject refresh tokens used as access tokens; (3) institution_id preserved after refresh: _resolve_institution_id helper queries StudentInstitutionMembership/TrainerProfile; (4) WS follow-up: replaced placeholder text with real svc.generate_follow_up() call; (5) credit.py invalid action: CreditRequestStatus(action) wrapped in try/except → ValidationError. NIT fix: WS close codes now sent after accept(). 295 tests passing, ruff+mypy clean.
+### server — `0.11.0` — S3 file attachment system
+**Tech:** Python FastAPI + SQLAlchemy 2.0 + Alembic + PyJWT + Redis + httpx + boto3
+**Last change:** S3 file attachment system — StorageBackend protocol with LocalStorageBackend (dev) and S3StorageBackend (prod/boto3); FileUploadStatus enum (PENDING→UPLOADED→PROCESSING→PROCESSED/FAILED) added to FileAsset model (upload_status, presign_expires_at, deleted_at columns); config.py gains STORAGE_BACKEND, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_REGION, S3_BUCKET_NAME, S3_PRESIGN_EXPIRY_SECONDS; services/storage.py + services/files.py updated with create_presign/confirm_upload/get_download_url/mark_* helpers; routers/files.py gains POST /files/presign, PUT /files/{id}/content (local only), POST /files/{id}/confirm, GET /files, GET /files/{id}, DELETE /files/{id} (soft); legacy POST /files/upload kept for CSV import path. 295 tests passing, ruff+mypy clean.
 
 **Pending:**
 - Trainer dashboard endpoints (P11)

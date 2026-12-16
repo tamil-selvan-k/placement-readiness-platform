@@ -58,6 +58,15 @@ class Settings(BaseSettings):
     CODING_PLATFORM_PROVIDER: str = "mock"
     CODING_PLATFORM_API_KEY: str = ""
 
+    # File storage — set STORAGE_BACKEND=s3 to use S3; leave "local" for dev
+    STORAGE_BACKEND: str = "local"
+    AWS_ACCESS_KEY_ID: str = ""
+    AWS_SECRET_ACCESS_KEY: str = ""
+    AWS_REGION: str = "us-east-1"
+    S3_BUCKET_NAME: str = "placement-readiness-files"
+    # Seconds a presigned PUT/GET URL remains valid
+    S3_PRESIGN_EXPIRY_SECONDS: int = 3600
+
 
 def get_settings() -> Settings:
     """Return application settings (cached at module level)."""

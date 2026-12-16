@@ -1,0 +1,175 @@
+"""Storage backend abstraction: local disk (dev) and S3 (production)."""
+
+from __future__ import annotations
+
+import contextlib
+import os
+import uuid
+from typing import Protocol, runtime_checkable
+
+from app.config import get_settings
+
+_LOCAL_UPLOAD_DIR = "/tmp/uploads"
+_LOCAL_BASE_URL_ENV = "LOCAL_STORAGE_BASE_URL"
+
+
+@runtime_checkable
+class StorageBackend(Protocol):
+    """Protocol satisfied by both LocalStorageBackend and S3StorageBackend."""
+
+    async def presign_put(
+        self, object_key: str, mime_type: str, expires_in: int
+    ) -> str: ...
+
+    async def presign_get(self, object_key: str, expires_in: int) -> str: ...
+
+    async def delete(self, object_key: str) -> None: ...
+
+    async def exists(self, object_key: str) -> bool: ...
+
+    @property
+    def bucket(self) -> str: ...
+
+    @property
+    def provider_name(self) -> str: ...
+
+
+class LocalStorageBackend:
+    """Dev-only backend that stores files in /tmp/uploads.
+
+    presign_put returns a URL pointing at the server's own
+    PUT /files/{asset_id}/content endpoint — the caller must replace
+    the {asset_id} placeholder after the FileAsset row is created.
+    """
+
+    _PLACEHOLDER = "__ASSET_ID__"
+
+    def __init__(self, base_url: str = "http://localhost:8000") -> None:
+        self._base_url = base_url.rstrip("/")
+        os.makedirs(_LOCAL_UPLOAD_DIR, exist_ok=True)
+
+    @property
+    def bucket(self) -> str:
+        return "local"
+
+    @property
+    def provider_name(self) -> str:
+        return "local"
+
+    async def presign_put(
+        self, object_key: str, mime_type: str, expires_in: int
+    ) -> str:
+        # Returns a template URL; callers substitute the asset id.
+        return f"{self._base_url}/files/{self._PLACEHOLDER}/content"
+
+    async def presign_get(self, object_key: str, expires_in: int) -> str:
+        # Serve via dedicated endpoint
+        safe_key = object_key.replace("/", "_")
+        return f"{self._base_url}/files/local-content/{safe_key}"
+
+    async def delete(self, object_key: str) -> None:
+        path = os.path.join(_LOCAL_UPLOAD_DIR, object_key.replace("/", "_"))
+        with contextlib.suppress(FileNotFoundError):
+            os.remove(path)
+
+    async def exists(self, object_key: str) -> bool:
+        path = os.path.join(_LOCAL_UPLOAD_DIR, object_key.replace("/", "_"))
+        return os.path.exists(path)
+
+    def write_local(self, object_key: str, data: bytes) -> None:
+        """Write raw bytes to local storage (used by PUT /files/{id}/content)."""
+        os.makedirs(_LOCAL_UPLOAD_DIR, exist_ok=True)
+        path = os.path.join(_LOCAL_UPLOAD_DIR, object_key.replace("/", "_"))
+        with open(path, "wb") as fh:
+            fh.write(data)
+
+    def read_local(self, object_key: str) -> bytes | None:
+        path = os.path.join(_LOCAL_UPLOAD_DIR, object_key.replace("/", "_"))
+        if not os.path.exists(path):
+            return None
+        with open(path, "rb") as fh:
+            return fh.read()
+
+
+class S3StorageBackend:
+    """Production backend using AWS S3 presigned URLs."""
+
+    def __init__(
+        self,
+        bucket: str,
+        region: str,
+        access_key_id: str,
+        secret_access_key: str,
+    ) -> None:
+        import boto3
+
+        self._bucket = bucket
+        self._client = boto3.client(
+            "s3",
+            region_name=region,
+            aws_access_key_id=access_key_id or None,
+            aws_secret_access_key=secret_access_key or None,
+        )
+
+    @property
+    def bucket(self) -> str:
+        return self._bucket
+
+    @property
+    def provider_name(self) -> str:
+        return "s3"
+
+    async def presign_put(
+        self, object_key: str, mime_type: str, expires_in: int
+    ) -> str:
+        url: str = self._client.generate_presigned_url(
+            "put_object",
+            Params={"Bucket": self._bucket, "Key": object_key, "ContentType": mime_type},
+            ExpiresIn=expires_in,
+        )
+        return url
+
+    async def presign_get(self, object_key: str, expires_in: int) -> str:
+        url: str = self._client.generate_presigned_url(
+            "get_object",
+            Params={"Bucket": self._bucket, "Key": object_key},
+            ExpiresIn=expires_in,
+        )
+        return url
+
+    async def delete(self, object_key: str) -> None:
+        self._client.delete_object(Bucket=self._bucket, Key=object_key)
+
+    async def exists(self, object_key: str) -> bool:
+        try:
+            self._client.head_object(Bucket=self._bucket, Key=object_key)
+            return True
+        except self._client.exceptions.ClientError:
+            return False
+
+
+_backend: StorageBackend | None = None
+
+
+def get_storage_backend() -> StorageBackend:
+    """Return the singleton storage backend (initialised once from settings)."""
+    global _backend
+    if _backend is None:
+        settings = get_settings()
+        if settings.STORAGE_BACKEND == "s3":
+            _backend = S3StorageBackend(
+                bucket=settings.S3_BUCKET_NAME,
+                region=settings.AWS_REGION,
+                access_key_id=settings.AWS_ACCESS_KEY_ID,
+                secret_access_key=settings.AWS_SECRET_ACCESS_KEY,
+            )
+        else:
+            base_url = os.environ.get(_LOCAL_BASE_URL_ENV, "http://localhost:8000")
+            _backend = LocalStorageBackend(base_url=base_url)
+    return _backend
+
+
+def new_object_key(filename: str) -> str:
+    """Generate a unique, path-safe object key for a new upload."""
+    ext = os.path.splitext(filename)[1] if filename else ""
+    return f"uploads/{uuid.uuid4()}{ext}"

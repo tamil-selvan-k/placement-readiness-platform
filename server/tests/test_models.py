@@ -97,7 +97,7 @@ def test_expected_tables_present() -> None:
 
 
 def test_enum_count() -> None:
-    """The schema defines 65 enum types."""
+    """The schema defines 65 enum types (plus FileUploadStatus added in v1.3.1)."""
     import enum
     import inspect
 
@@ -109,7 +109,7 @@ def test_enum_count() -> None:
         for name, obj in inspect.getmembers(enums)
         if inspect.isclass(obj) and issubclass(obj, enum.Enum) and name not in _base_names
     ]
-    assert len(enum_classes) == 65, f"Expected 65 enums, got {len(enum_classes)}"
+    assert len(enum_classes) == 66, f"Expected 66 enums, got {len(enum_classes)}"
 
 
 # --- Alembic offline SQL generation test (Gap 7.2) ---

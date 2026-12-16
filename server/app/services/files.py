@@ -1,15 +1,17 @@
-"""File asset service: upload, store metadata."""
+"""File asset service: upload, presign, confirm, and store metadata."""
 
 import hashlib
 import os
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from fastapi import UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.enums import FileScanStatus
+from app.config import get_settings
+from app.models.enums import FileScanStatus, FileUploadStatus
 from app.models.file import FileAsset
+from app.services.storage import LocalStorageBackend, get_storage_backend, new_object_key
 
 # Max file size: 50 MB
 MAX_FILE_SIZE = 50 * 1024 * 1024
@@ -22,9 +24,137 @@ ALLOWED_MIME_TYPES = {
     "image/png",
     "image/webp",
     "text/plain",
+    "application/msword",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
 }
-# Local storage directory (would be replaced by S3 adapter in production)
-UPLOAD_DIR = "/tmp/uploads"
+
+
+# ---------------------------------------------------------------------------
+# Presigned-upload flow (new)
+# ---------------------------------------------------------------------------
+
+
+async def create_presign(
+    db: AsyncSession,
+    filename: str,
+    mime_type: str,
+    uploaded_by_user_id: uuid.UUID,
+    size_bytes: int | None = None,
+) -> tuple[FileAsset, str]:
+    """Create a FileAsset (PENDING) and return a presigned PUT URL.
+
+    Returns (asset, upload_url).  For the local backend the returned
+    upload_url contains a placeholder ``__ASSET_ID__`` which is replaced
+    with the real asset id before returning to the caller.
+    """
+    from app.exceptions import ValidationError
+
+    if mime_type not in ALLOWED_MIME_TYPES:
+        raise ValidationError(f"MIME type '{mime_type}' is not allowed")
+
+    settings = get_settings()
+    backend = get_storage_backend()
+    expires_in = settings.S3_PRESIGN_EXPIRY_SECONDS
+    expires_at = datetime.now(UTC) + timedelta(seconds=expires_in)
+
+    object_key = new_object_key(filename)
+    upload_url = await backend.presign_put(object_key, mime_type, expires_in)
+
+    asset = FileAsset(
+        uploaded_by_user_id=uploaded_by_user_id,
+        storage_provider=backend.provider_name,
+        bucket_name=backend.bucket,
+        object_key=object_key,
+        original_filename=filename,
+        mime_type=mime_type,
+        size_bytes=size_bytes or 0,
+        upload_status=FileUploadStatus.PENDING,
+        scan_status=FileScanStatus.PENDING,
+        presign_expires_at=expires_at,
+        created_at=datetime.now(UTC),
+    )
+    db.add(asset)
+    await db.flush()
+    await db.commit()
+    await db.refresh(asset)
+
+    # For local backend: substitute the placeholder with the real asset id
+    upload_url = upload_url.replace(
+        LocalStorageBackend._PLACEHOLDER, str(asset.id)
+    )
+
+    return asset, upload_url
+
+
+async def confirm_upload(
+    db: AsyncSession,
+    asset: FileAsset,
+    size_bytes: int | None = None,
+) -> FileAsset:
+    """Mark a PENDING asset as UPLOADED.
+
+    For S3 backend we verify the object exists; for local we trust the
+    caller (the server itself wrote the bytes in PUT /files/{id}/content).
+    """
+    from app.exceptions import NotFoundError, ValidationError
+
+    if asset.upload_status != FileUploadStatus.PENDING:
+        raise ValidationError(
+            f"Asset {asset.id} is in status {asset.upload_status!r}, expected PENDING"
+        )
+
+    backend = get_storage_backend()
+    if backend.provider_name == "s3":
+        found = await backend.exists(asset.object_key)
+        if not found:
+            raise NotFoundError(f"Object not found in S3: {asset.object_key}")
+
+    asset.upload_status = FileUploadStatus.UPLOADED
+    asset.scan_status = FileScanStatus.PENDING
+    if size_bytes is not None:
+        asset.size_bytes = size_bytes
+    await db.commit()
+    await db.refresh(asset)
+    return asset
+
+
+async def mark_processing(db: AsyncSession, asset: FileAsset) -> FileAsset:
+    asset.upload_status = FileUploadStatus.PROCESSING
+    await db.commit()
+    return asset
+
+
+async def mark_processed(db: AsyncSession, asset: FileAsset) -> FileAsset:
+    asset.upload_status = FileUploadStatus.PROCESSED
+    await db.commit()
+    return asset
+
+
+async def mark_failed(db: AsyncSession, asset: FileAsset) -> FileAsset:
+    asset.upload_status = FileUploadStatus.FAILED
+    await db.commit()
+    return asset
+
+
+async def get_download_url(asset: FileAsset) -> str | None:
+    """Return a presigned GET URL, or None if not yet uploaded."""
+    if asset.upload_status not in (
+        FileUploadStatus.UPLOADED,
+        FileUploadStatus.PROCESSING,
+        FileUploadStatus.PROCESSED,
+    ):
+        return None
+    settings = get_settings()
+    backend = get_storage_backend()
+    return await backend.presign_get(asset.object_key, settings.S3_PRESIGN_EXPIRY_SECONDS)
+
+
+# ---------------------------------------------------------------------------
+# Legacy server-side upload (kept for CSV imports and /files/upload endpoint)
+# ---------------------------------------------------------------------------
+
+# Local storage directory (legacy — only used by the old upload_file function)
+_UPLOAD_DIR = "/tmp/uploads"
 
 
 async def upload_file(
@@ -42,13 +172,11 @@ async def upload_file(
 
     mime_type = file.content_type or "application/octet-stream"
 
-    # Compute SHA-256 checksum
     checksum = hashlib.sha256(content).hexdigest()
 
-    # Store the file
-    os.makedirs(UPLOAD_DIR, exist_ok=True)
+    os.makedirs(_UPLOAD_DIR, exist_ok=True)
     object_key = f"{uuid.uuid4()}/{file.filename or 'file'}"
-    dest = os.path.join(UPLOAD_DIR, object_key.replace("/", "_"))
+    dest = os.path.join(_UPLOAD_DIR, object_key.replace("/", "_"))
     with open(dest, "wb") as f:
         f.write(content)
 
@@ -61,6 +189,7 @@ async def upload_file(
         mime_type=mime_type,
         size_bytes=size,
         checksum_sha256=checksum,
+        upload_status=FileUploadStatus.UPLOADED,
         scan_status=FileScanStatus.CLEAN,
         created_at=datetime.now(UTC),
     )

@@ -414,6 +414,14 @@ class FileScanStatus(StrEnum):
     FAILED = "FAILED"
 
 
+class FileUploadStatus(StrEnum):
+    PENDING = "PENDING"       # presign issued, awaiting client upload
+    UPLOADED = "UPLOADED"     # client confirmed upload to storage
+    PROCESSING = "PROCESSING" # background job running (e.g. resume extraction)
+    PROCESSED = "PROCESSED"   # processing complete
+    FAILED = "FAILED"         # upload or processing failed
+
+
 class QuestionRelevance(StrEnum):
     PRIMARY = "PRIMARY"
     SECONDARY = "SECONDARY"
