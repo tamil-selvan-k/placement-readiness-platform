@@ -123,7 +123,8 @@ async def confirm_upload(
         if not meta["exists"]:
             raise NotFoundError(f"Object not found in S3: {asset.object_key}")
         # Use S3's reported size unless the caller explicitly overrides.
-        if size_bytes is None and meta["size_bytes"]:
+        # Use `is not None` not truthiness — ContentLength of 0 is valid.
+        if size_bytes is None and meta["size_bytes"] is not None:
             size_bytes = int(meta["size_bytes"])
 
     asset.upload_status = FileUploadStatus.UPLOADED
@@ -154,12 +155,15 @@ async def mark_failed(db: AsyncSession, asset: FileAsset) -> FileAsset:
 
 
 async def get_download_url(asset: FileAsset) -> str | None:
-    """Return a presigned GET URL, or None if not yet uploaded."""
+    """Return a presigned GET URL, or None if not yet uploaded or quarantined."""
     if asset.upload_status not in (
         FileUploadStatus.UPLOADED,
         FileUploadStatus.PROCESSING,
         FileUploadStatus.PROCESSED,
     ):
+        return None
+    # Never hand out a download URL for a quarantined (AV-flagged) file.
+    if asset.scan_status == FileScanStatus.QUARANTINED:
         return None
     settings = get_settings()
     backend = get_storage_backend()

@@ -35,7 +35,7 @@ class FileAsset(Base):
     checksum_sha256: Mapped[str | None] = mapped_column(sa.CHAR(64), nullable=True)
     scan_status: Mapped[FileScanStatus] = mapped_column(
         sa.Enum(
-            FileScanStatus, name="file_scan_status", create_constraint=True, native_enum=False
+            FileScanStatus, name="file_scan_status", create_constraint=False, native_enum=False
         ),
         nullable=False,
         server_default=text("'PENDING'"),
@@ -44,7 +44,7 @@ class FileAsset(Base):
         sa.Enum(
             FileUploadStatus,
             name="file_upload_status",
-            create_constraint=True,
+            create_constraint=False,
             native_enum=False,
         ),
         nullable=False,

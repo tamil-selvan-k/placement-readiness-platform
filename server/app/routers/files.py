@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 import sqlalchemy as sa
@@ -12,7 +13,7 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.dependencies import get_db, require_active_user
-from app.models.enums import FileUploadStatus
+from app.models.enums import FileScanStatus, FileUploadStatus
 from app.models.file import FileAsset
 from app.models.identity import StudentProfile
 from app.schemas.files import (
@@ -54,6 +55,27 @@ def _looks_like_resume(filename: str, mime_type: str) -> bool:
     return any(lower.endswith(ext) for ext in _RESUME_EXTENSIONS)
 
 
+def _decode_for_extraction(mime_type: str, raw: bytes) -> str | None:
+    """Decode raw bytes to plain text for resume extraction.
+
+    Returns None for binary formats (PDF, DOCX, DOC) that require a dedicated
+    parser — passing their binary data through UTF-8/latin-1 produces garbled
+    content and wastes LLM budget.  Add pypdf / python-docx support here when
+    proper parsing is needed.
+    """
+    if mime_type == "text/plain" or mime_type.startswith("text/"):
+        try:
+            return raw.decode("utf-8")
+        except UnicodeDecodeError:
+            return raw.decode("latin-1", errors="replace")
+    logger.warning(
+        "Resume extraction skipped for binary MIME type %r — "
+        "add a parser (pypdf, python-docx) to handle this format",
+        mime_type,
+    )
+    return None
+
+
 # ---------------------------------------------------------------------------
 # Presigned-upload flow
 # ---------------------------------------------------------------------------
@@ -65,13 +87,7 @@ async def presign(
     current_user: Any = Depends(require_active_user),
     db: AsyncSession = Depends(get_db),
 ) -> Any:
-    """Create a FileAsset (PENDING) and return a presigned PUT URL.
-
-    The client must PUT the raw file bytes to ``upload_url`` before calling
-    ``POST /files/{asset_id}/confirm``.
-    Local backend: upload_url is PUT /files/{asset_id}/content on this server.
-    S3 backend: upload_url is an AWS S3 presigned PUT URL.
-    """
+    """Create a FileAsset (PENDING) and return a presigned PUT URL."""
     asset, upload_url = await create_presign(
         db,
         filename=body.filename,
@@ -94,9 +110,8 @@ async def upload_local_content(
     current_user: Any = Depends(require_active_user),
     db: AsyncSession = Depends(get_db),
 ) -> None:
-    """Accept raw bytes for local-backend presigned uploads.
+    """Accept raw bytes for local-backend presigned uploads (dev only).
 
-    This endpoint replaces the S3 presigned PUT URL in local/dev mode.
     After calling this, POST /files/{asset_id}/confirm to mark it UPLOADED.
     """
     from app.exceptions import ForbiddenError, NotFoundError, ValidationError
@@ -106,11 +121,15 @@ async def upload_local_content(
     if not isinstance(backend, LocalStorageBackend):
         raise ForbiddenError("Direct content upload is only available in local mode")
 
+    # SELECT FOR UPDATE: prevents a concurrent POST /confirm from transitioning
+    # the asset to UPLOADED between our status check and the byte write.
     result = await db.execute(
-        sa.select(FileAsset).where(
+        sa.select(FileAsset)
+        .where(
             FileAsset.id == asset_id,
             FileAsset.deleted_at.is_(None),
         )
+        .with_for_update()
     )
     asset = result.scalar_one_or_none()
     if asset is None:
@@ -118,8 +137,14 @@ async def upload_local_content(
     if str(asset.uploaded_by_user_id) != str(current_user.id):
         raise ForbiddenError("Not your file")
 
-    # Guard: only overwrite while still PENDING — prevents silent tampering of
-    # already-uploaded or processed bytes.
+    # Reject if the presign has expired — mirrors the check in confirm_upload.
+    if asset.presign_expires_at is not None and datetime.now(UTC) > asset.presign_expires_at:
+        raise ValidationError(
+            f"Presign for asset {asset_id} expired at "
+            f"{asset.presign_expires_at.isoformat()}"
+        )
+
+    # Reject non-PENDING assets — prevents silent overwrite of confirmed bytes.
     if asset.upload_status != FileUploadStatus.PENDING:
         raise ForbiddenError("Asset is no longer PENDING — content cannot be replaced")
 
@@ -132,7 +157,6 @@ async def upload_local_content(
 
     backend.write_local(asset.object_key, body)
 
-    # Persist the actual file size now that we have the bytes.
     asset.size_bytes = len(body)
     await db.commit()
 
@@ -144,16 +168,14 @@ async def confirm(
     current_user: Any = Depends(require_active_user),
     db: AsyncSession = Depends(get_db),
 ) -> Any:
-    """Confirm that a presigned upload completed.
+    """Confirm that a presigned upload completed (PENDING → UPLOADED).
 
-    Transitions the asset from PENDING → UPLOADED.  Row-level lock prevents
-    duplicate confirmations from two concurrent requests both seeing PENDING.
-    Queues resume extraction for resume-like files (works for both local and S3).
+    Row-level lock prevents duplicate confirmations racing on PENDING.
+    Resume extraction is queued for text resumes; binary formats (PDF, DOCX)
+    require a dedicated parser and are skipped until one is added.
     """
     from app.exceptions import ForbiddenError, NotFoundError
 
-    # with_for_update() prevents two concurrent confirms both reading PENDING and
-    # both enqueuing a resume extraction / both writing UPLOADED.
     result = await db.execute(
         sa.select(FileAsset)
         .where(
@@ -179,16 +201,24 @@ async def confirm(
         )
         student_profile = sp_result.scalar_one_or_none()
         if student_profile is not None:
-            # Download bytes via backend — works for both local and S3.
-            raw = await backend.download(asset.object_key)
+            # Wrap download + extraction in try/except: confirm_upload has already
+            # committed UPLOADED, so a download failure must not return 500 — the
+            # client has no way to retry confirm and would be permanently stuck.
             try:
-                file_text = raw.decode("utf-8")
-            except UnicodeDecodeError:
-                file_text = raw.decode("latin-1", errors="replace")
+                raw = await backend.download(asset.object_key)
+                file_text = _decode_for_extraction(asset.mime_type, raw)
+                if file_text is not None:
+                    from app.services.resume import extract_resume
 
-            from app.services.resume import extract_resume
-
-            background_tasks.add_task(extract_resume, db, student_profile.id, file_text)
+                    background_tasks.add_task(
+                        extract_resume, db, student_profile.id, file_text
+                    )
+            except Exception:
+                logger.exception(
+                    "Resume extraction skipped — download failed for asset_id=%s "
+                    "(asset is UPLOADED; client can proceed normally)",
+                    asset_id,
+                )
 
     return asset
 
@@ -240,7 +270,7 @@ async def download_local(
     """Serve a file stored in local mode (dev only) with ownership check.
 
     Returns the raw bytes with the asset's original content-type.
-    This endpoint is what LocalStorageBackend.presign_get points to.
+    This is the endpoint LocalStorageBackend.presign_get points to.
     """
     from fastapi.responses import Response
 
@@ -262,6 +292,18 @@ async def download_local(
         raise NotFoundError("File asset not found")
     if str(asset.uploaded_by_user_id) != str(current_user.id):
         raise ForbiddenError("Not your file")
+
+    # Only serve bytes for assets that have completed the confirm lifecycle.
+    if asset.upload_status not in (
+        FileUploadStatus.UPLOADED,
+        FileUploadStatus.PROCESSING,
+        FileUploadStatus.PROCESSED,
+    ):
+        raise NotFoundError("File is not yet available for download")
+
+    # Never serve quarantined content.
+    if asset.scan_status == FileScanStatus.QUARANTINED:
+        raise ForbiddenError("File has been quarantined and cannot be downloaded")
 
     data = backend.read_local(asset.object_key)
     if data is None:
@@ -310,8 +352,6 @@ async def delete_attachment(
     db: AsyncSession = Depends(get_db),
 ) -> None:
     """Soft-delete a file asset and remove it from storage."""
-    from datetime import UTC, datetime
-
     from app.exceptions import ForbiddenError, NotFoundError
 
     result = await db.execute(
@@ -326,28 +366,29 @@ async def delete_attachment(
     if str(asset.uploaded_by_user_id) != str(current_user.id):
         raise ForbiddenError("Not your file")
 
-    # Soft-delete the DB row first. If the storage delete then fails we have an
-    # orphan object in S3 (recoverable), not a ghost row that looks still-live.
+    # Soft-delete the DB row first so the asset is immediately invisible to the
+    # user regardless of whether storage cleanup succeeds.
     asset.deleted_at = datetime.now(UTC)
     await db.commit()
 
-    if asset.upload_status != FileUploadStatus.PENDING:
-        from app.services.storage import get_storage_backend
+    # Always attempt storage delete — including PENDING assets that may have had
+    # bytes written via PUT /files/{id}/content before confirm was called.
+    from app.services.storage import get_storage_backend
 
-        backend = get_storage_backend()
-        try:
-            await backend.delete(asset.object_key)
-        except Exception:
-            # DB row is already committed as deleted — the file is gone from the
-            # user's view.  Log the orphan for async cleanup (S3 lifecycle rules
-            # or a periodic sweep) and return 204 rather than confusing the
-            # client with a 500 for work that is already complete on the DB side.
-            logger.exception(
-                "Storage delete failed for object_key=%r asset_id=%s — "
-                "row is soft-deleted; orphan must be purged separately",
-                asset.object_key,
-                asset_id,
-            )
+    backend = get_storage_backend()
+    try:
+        await backend.delete(asset.object_key)
+    except Exception:
+        # DB row is already committed as deleted — file is gone from the user's
+        # view.  Log the orphan; S3 lifecycle rules or a periodic sweep will
+        # clean it up.  Return 204 so the client isn't confused by a 500 for
+        # work that is already complete on the DB side.
+        logger.exception(
+            "Storage delete failed for object_key=%r asset_id=%s — "
+            "row is soft-deleted; orphan must be purged separately",
+            asset.object_key,
+            asset_id,
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -362,10 +403,7 @@ async def upload(
     current_user: Any = Depends(require_active_user),
     db: AsyncSession = Depends(get_db),
 ) -> Any:
-    """Upload a file via multipart form-data (legacy / server-side use only).
-
-    If the file looks like a resume, triggers resume extraction as a background task.
-    """
+    """Upload a file via multipart form-data (legacy / server-side use only)."""
     file_bytes = await file.read()
     await file.seek(0)
 
@@ -380,18 +418,15 @@ async def upload(
         )
         student_profile = sp_result.scalar_one_or_none()
         if student_profile is not None:
-            from app.services.resume import extract_resume
+            file_text = _decode_for_extraction(mime_type, file_bytes)
+            if file_text is not None:
+                from app.services.resume import extract_resume
 
-            try:
-                file_text = file_bytes.decode("utf-8")
-            except UnicodeDecodeError:
-                file_text = file_bytes.decode("latin-1", errors="replace")
-
-            background_tasks.add_task(
-                extract_resume,
-                db,
-                student_profile.id,
-                file_text,
-            )
+                background_tasks.add_task(
+                    extract_resume,
+                    db,
+                    student_profile.id,
+                    file_text,
+                )
 
     return asset

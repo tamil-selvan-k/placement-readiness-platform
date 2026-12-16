@@ -31,5 +31,5 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.drop_constraint("ck_file_asset_scan_status", "file_asset")
-    op.drop_constraint("ck_file_asset_upload_status", "file_asset")
+    op.drop_constraint("ck_file_asset_scan_status", "file_asset", type_="check")
+    op.drop_constraint("ck_file_asset_upload_status", "file_asset", type_="check")

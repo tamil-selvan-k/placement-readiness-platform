@@ -5,7 +5,7 @@ from __future__ import annotations
 import contextlib
 import os
 import uuid
-from typing import Protocol, runtime_checkable
+from typing import Any, Protocol, runtime_checkable
 
 from app.config import get_settings
 
@@ -89,7 +89,13 @@ class LocalStorageBackend:
         return {"exists": True, "size_bytes": os.path.getsize(path)}
 
     async def download(self, object_key: str) -> bytes:
-        return self.read_local(object_key) or b""
+        import asyncio
+
+        # Use to_thread so disk I/O doesn't block the event loop (matches S3 backend).
+        data = await asyncio.to_thread(self.read_local, object_key)
+        if data is None:
+            raise FileNotFoundError(f"Object not found in local storage: {object_key}")
+        return data
 
     def write_local(self, object_key: str, data: bytes) -> None:
         """Write raw bytes to local storage (used by PUT /files/{id}/content)."""
@@ -116,14 +122,21 @@ class S3StorageBackend:
         access_key_id: str,
         secret_access_key: str,
     ) -> None:
-        import boto3
-
         self._bucket = bucket
+        self._region = region
+        # Store as None when empty so boto3 falls back to the credential chain.
+        self._access_key_id = access_key_id or None
+        self._secret_access_key = secret_access_key or None
+        # Main-thread client used ONLY for local-computation presign calls
+        # (generate_presigned_url makes no network I/O).  Network-bound ops
+        # (delete/head/download) create a fresh client inside asyncio.to_thread
+        # to avoid credential-refresh races on shared botocore internal state.
+        import boto3
         self._client = boto3.client(
             "s3",
-            region_name=region,
-            aws_access_key_id=access_key_id or None,
-            aws_secret_access_key=secret_access_key or None,
+            region_name=self._region,
+            aws_access_key_id=self._access_key_id,
+            aws_secret_access_key=self._secret_access_key,
         )
 
     @property
@@ -154,13 +167,29 @@ class S3StorageBackend:
         )
         return url
 
+    def _new_client(self) -> Any:
+        """Return a fresh boto3 S3 client for use inside asyncio.to_thread.
+
+        boto3 clients are not safe to share across threads when STS credentials
+        are in use (concurrent threads can race inside botocore's credential-
+        refresh path).  Creating a new client per threaded call is cheap
+        (no network I/O) and avoids the race entirely.
+        """
+        import boto3
+        return boto3.client(
+            "s3",
+            region_name=self._region,
+            aws_access_key_id=self._access_key_id,
+            aws_secret_access_key=self._secret_access_key,
+        )
+
     async def delete(self, object_key: str) -> None:
         import asyncio
 
-        # delete_object makes an HTTP call — run off the event loop thread.
-        # S3 delete_object returns 204 even for non-existent keys, no exception handling needed.
+        client = self._new_client()
+        # delete_object returns 204 even for non-existent keys — no error handling needed.
         await asyncio.to_thread(
-            self._client.delete_object, Bucket=self._bucket, Key=object_key
+            client.delete_object, Bucket=self._bucket, Key=object_key
         )
 
     async def exists(self, object_key: str) -> bool:
@@ -169,9 +198,10 @@ class S3StorageBackend:
 
         from botocore.exceptions import ClientError
 
+        client = self._new_client()
         try:
             await asyncio.to_thread(
-                self._client.head_object, Bucket=self._bucket, Key=object_key
+                client.head_object, Bucket=self._bucket, Key=object_key
             )
             return True
         except ClientError as exc:
@@ -190,9 +220,10 @@ class S3StorageBackend:
 
         from botocore.exceptions import ClientError
 
+        client = self._new_client()
         try:
             resp = await asyncio.to_thread(
-                self._client.head_object, Bucket=self._bucket, Key=object_key
+                client.head_object, Bucket=self._bucket, Key=object_key
             )
             return {"exists": True, "size_bytes": resp.get("ContentLength", 0)}
         except ClientError as exc:
@@ -205,8 +236,10 @@ class S3StorageBackend:
         """Download and return the full object body from S3."""
         import asyncio
 
+        client = self._new_client()
+
         def _get() -> bytes:
-            resp = self._client.get_object(Bucket=self._bucket, Key=object_key)
+            resp = client.get_object(Bucket=self._bucket, Key=object_key)
             return resp["Body"].read()  # type: ignore[no-any-return]
 
         return await asyncio.to_thread(_get)
