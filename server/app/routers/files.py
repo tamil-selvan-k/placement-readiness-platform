@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from typing import TYPE_CHECKING, Any
 
 import sqlalchemy as sa
@@ -29,6 +30,7 @@ from app.services.files import (
 )
 
 router = APIRouter(prefix="/files", tags=["files"])
+logger = logging.getLogger(__name__)
 
 # MIME types / extensions that indicate a resume / CV document
 _RESUME_MIME_TYPES: frozenset[str] = frozenset(
@@ -277,7 +279,19 @@ async def delete_attachment(
 
     if asset.upload_status != FileUploadStatus.PENDING:
         backend = get_storage_backend()
-        await backend.delete(asset.object_key)
+        try:
+            await backend.delete(asset.object_key)
+        except Exception:
+            # DB row is already committed as deleted — the file is gone from the
+            # user's view.  Log the orphan for async cleanup (S3 lifecycle rules
+            # or a periodic sweep) and return 204 rather than confusing the
+            # client with a 500 for work that is already complete on the DB side.
+            logger.exception(
+                "Storage delete failed for object_key=%r asset_id=%s — "
+                "row is soft-deleted; orphan must be purged separately",
+                asset.object_key,
+                asset_id,
+            )
 
 
 # ---------------------------------------------------------------------------
