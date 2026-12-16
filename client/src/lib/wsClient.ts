@@ -13,9 +13,12 @@ export class InterviewWsClient {
   connect(attemptId: string, token?: string): void {
     this.attemptId = attemptId
     this.token = token
-    const baseUrl = (import.meta.env.VITE_API_URL ?? 'http://localhost:8000')
-      .replace(/^http/, 'ws')
-    const url = `${baseUrl}/interviews/${attemptId}/ws${token ? `?token=${token}` : ''}`
+    const apiBase = (import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '')
+    const wsBase = apiBase
+      ? apiBase.replace(/^http/, 'ws')
+      : `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}`
+    // /api prefix mirrors the nginx and Vite proxy rules that forward /api/* → FastAPI
+    const url = `${wsBase}/api/interviews/${attemptId}/ws${token ? `?token=${token}` : ''}`
     useWsStore.getState().setStatus('connecting')
     useWsStore.getState().setAttemptId(attemptId)
     this.ws = new WebSocket(url)

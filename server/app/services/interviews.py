@@ -493,7 +493,12 @@ async def start_interview(
     await db.commit()
     await db.refresh(attempt)
 
-    # 8. Initialize Redis state
+    # 8. Transition to READY so the WS handler can accept the connection
+    attempt.attempt_status = AttemptStatus.READY
+    await db.commit()
+    await db.refresh(attempt)
+
+    # 9. Initialize Redis state
     await state_manager.initialize(attempt.id, plan)
 
     return attempt

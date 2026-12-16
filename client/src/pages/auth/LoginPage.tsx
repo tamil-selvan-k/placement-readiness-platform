@@ -23,10 +23,9 @@ export default function LoginPage() {
     login(
       { email, password },
       {
-        onSuccess: () => {
-          const role = useAuthStore.getState().user?.role
-          if (role === 'STUDENT') navigate('/student/')
-          else if (role === 'TRAINER') navigate('/trainer/')
+        onSuccess: (user) => {
+          if (user.role === 'STUDENT') navigate('/student/')
+          else if (user.role === 'TRAINER') navigate('/trainer/')
           else navigate('/admin/')
         },
       }

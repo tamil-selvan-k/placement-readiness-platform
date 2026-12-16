@@ -198,7 +198,7 @@ async def test_authenticate_ws_token_success(mock_db: AsyncMock) -> None:
     sp = _make_student_profile(user_id=user.id)
     mock_db.execute.side_effect = [_found(user), _found(sp)]
 
-    with patch("app.services.auth.decode_token", return_value={"sub": str(user.id)}):
+    with patch("app.services.auth.decode_token", return_value={"sub": str(user.id), "type": "access"}):
         result_user, result_sp = await _authenticate_ws_token("valid_token", mock_db)
 
     assert result_user is user
@@ -217,7 +217,7 @@ async def test_authenticate_ws_token_invalid_jwt(mock_db: AsyncMock) -> None:
 async def test_authenticate_ws_token_missing_sub(mock_db: AsyncMock) -> None:
     """Token without 'sub' claim raises UnauthorizedError."""
     with (
-        patch("app.services.auth.decode_token", return_value={}),
+        patch("app.services.auth.decode_token", return_value={"type": "access"}),
         pytest.raises(UnauthorizedError, match="Invalid token payload"),
     ):
         await _authenticate_ws_token("no_sub_token", mock_db)
@@ -227,7 +227,7 @@ async def test_authenticate_ws_token_user_not_found(mock_db: AsyncMock) -> None:
     """User not in DB raises UnauthorizedError."""
     mock_db.execute.return_value = _found(None)
     with (
-        patch("app.services.auth.decode_token", return_value={"sub": str(uuid.uuid4())}),
+        patch("app.services.auth.decode_token", return_value={"sub": str(uuid.uuid4()), "type": "access"}),
         pytest.raises(UnauthorizedError, match="User not found"),
     ):
         await _authenticate_ws_token("valid_token", mock_db)
@@ -238,7 +238,7 @@ async def test_authenticate_ws_token_no_student_profile(mock_db: AsyncMock) -> N
     user = _make_user()
     mock_db.execute.side_effect = [_found(user), _found(None)]
     with (
-        patch("app.services.auth.decode_token", return_value={"sub": str(user.id)}),
+        patch("app.services.auth.decode_token", return_value={"sub": str(user.id), "type": "access"}),
         pytest.raises(UnauthorizedError, match="student profile"),
     ):
         await _authenticate_ws_token("valid_token", mock_db)
@@ -704,7 +704,8 @@ async def test_handle_response_submit_within_budget_sends_follow_up(
     question.parent_interview_question_id = None  # top-level
 
     follow_up_q = _make_question(section="INTRODUCTION", attempt_id=attempt_id)
-    follow_up_q.question_text_snapshot = "Follow-up question pending AI generation"
+    follow_up_q.question_text_snapshot = "Tell me more about your approach to testing."
+    follow_up_q.parent_interview_question_id = q_id
 
     # State with no follow-ups used yet
     state_data = json.dumps(
@@ -728,12 +729,10 @@ async def test_handle_response_submit_within_budget_sends_follow_up(
         ]
     }
 
-    # DB execute calls (record_response is patched so its DB calls don't go to mock_db):
-    # 1. load question by id -> question
-    # 2. get_last_sequence -> MagicMock with sequence_number=1
+    # DB execute calls: load question for section info, then get_attempt for budget check
     mock_db.execute.side_effect = [
-        _found(question),                          # load question for section info
-        _found(MagicMock(sequence_number=1)),       # get_last_sequence
+        _found(question),  # load question for section info
+        _found(attempt),   # svc.get_attempt for plan/budget check
     ]
 
     sent: list[dict[str, Any]] = []
@@ -755,9 +754,8 @@ async def test_handle_response_submit_within_budget_sends_follow_up(
             "app.services.interviews.record_response",
             AsyncMock(return_value=MagicMock()),
         ),
-        patch("app.services.interviews.get_attempt", AsyncMock(return_value=attempt)),
         patch(
-            "app.services.interviews.deliver_next_question",
+            "app.services.interviews.generate_follow_up",
             AsyncMock(return_value=follow_up_q),
         ),
     ):
@@ -767,7 +765,7 @@ async def test_handle_response_submit_within_budget_sends_follow_up(
 
     follow_up_msgs = [m for m in sent if m.get("type") == "FOLLOW_UP"]
     assert len(follow_up_msgs) == 1
-    assert follow_up_msgs[0]["text"] == "Follow-up question pending AI generation"
+    assert follow_up_msgs[0]["text"] == follow_up_q.question_text_snapshot
     assert follow_up_msgs[0]["parent_question_id"] == str(q_id)
 
 
@@ -1418,7 +1416,7 @@ async def test_on_disconnect_non_active_connection_does_not_pause(
 
 
 # ---------------------------------------------------------------------------
-# 15. _complete_interview — failed transition (authz-hardening fix)
+# 16. _complete_interview — failed transition (authz-hardening fix)
 # ---------------------------------------------------------------------------
 
 

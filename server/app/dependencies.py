@@ -56,6 +56,9 @@ async def get_current_user(
     except Exception as exc:
         raise UnauthorizedError("Invalid or expired token") from exc
 
+    if payload.get("type") != "access":
+        raise UnauthorizedError("Invalid token type")
+
     user_id = payload.get("sub")
     if not user_id:
         raise UnauthorizedError("Invalid token payload")
@@ -126,6 +129,9 @@ async def get_optional_user(
     try:
         payload = decode_token(token)
     except Exception:
+        return None
+
+    if payload.get("type") != "access":
         return None
 
     user_id = payload.get("sub")

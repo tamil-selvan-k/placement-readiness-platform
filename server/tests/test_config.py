@@ -13,9 +13,28 @@ def test_default_settings() -> None:
 
 
 def test_settings_cors_origins() -> None:
-    """CORS_ORIGINS should include localhost:3000 by default."""
-    settings = get_settings()
-    assert "http://localhost:3000" in settings.CORS_ORIGINS
+    """CORS_ORIGINS default includes both common dev ports (3000 and 5173).
+    Uses monkeypatching to bypass .env so the class default is exercised."""
+    import os
+
+    saved = os.environ.pop("CORS_ORIGINS", None)
+    try:
+        from pydantic_settings import SettingsConfigDict
+
+        from app.config import Settings
+
+        class _TestSettings(Settings):
+            model_config = SettingsConfigDict(env_file=None)
+
+        defaults = _TestSettings(
+            DATABASE_URL="postgresql+asyncpg://user:pass@localhost/db",
+            JWT_SECRET_KEY="test-secret",
+        )
+        assert "http://localhost:3000" in defaults.CORS_ORIGINS
+        assert "http://localhost:5173" in defaults.CORS_ORIGINS
+    finally:
+        if saved is not None:
+            os.environ["CORS_ORIGINS"] = saved
 
 
 def test_cors_origin_regex_default_is_empty() -> None:

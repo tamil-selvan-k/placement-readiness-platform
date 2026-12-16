@@ -1,24 +1,23 @@
 # Progress
 
-> **Last updated:** 2026-12-15T17:55:00Z
+> **Last updated:** 2026-12-16T10:30:00Z
 > **Updated by:** claude
-> **Platform version:** 0.12.0 | **SRS:** 1.3 | **Schema:** 1.3 | **Phase:** 12
+> **Platform version:** 0.14.0 | **SRS:** 1.3 | **Schema:** 1.3 | **Phase:** 14
 
 ---
 
 ## Services
 
-### client — `0.12.0` — P12 complete
+### client — `0.14.0` — P14 complete
 **Tech:** React 19 + TypeScript + Vite + Tailwind v4 + React Router v6 + TanStack Query v5 + Zustand
-**Last change:** Phase 12 — Student Experience: dashboard, profile/resume, credits, job targets, live interview UI (WS messages, voice recording, proctoring capture, timers), report viewer, recommendations, group membership + redeem key; 5 new hooks (useProfile, useJobRoles, useJobTarget, useGroupMemberships; extended useCredits/useInterviews/useReports); NewInterviewPage + router update; 7 test files / 32 tests passing. tsc + eslint + vitest all clean.
+**Last change:** Phase 13+14 review — fixed 8 bugs: GroupKey interface corrected (key_value/expires_at/redemption_count/key_status); GenerateKeyPayload uses valid_hours; handleImportExecute no longer advances to step 3 on error; useAllUsers and useStudentsInScope filter client-side (server GET /users ignores role param); StudentsPage removes broken useAttempts cross-student filter; missing-endpoint hooks (useGroup/useGroupMembers/useGroupKeys/useSchedules) set retry:false; REVOKED key status color added. tsc + eslint + vitest all clean.\n\n**Previous:** Phase 14 — Super Admin Experience: AdminDashboard (5 stat cards, recent institutions, quick-nav); InstitutionsPage + InstitutionDetailPage (create/list/detail/status update); TrainersPage + TrainerDetailPage (create, suspend/reactivate, scope grants); ConfigurationsPage (interview config + credit policy); QuestionsPage (question banks + questions CRUD, publish/archive); RubricsPage (rubric + dimension management); TransfersPage (approve/reject with decision notes); AnalyticsPage (credit stats, utilisation bars, institution table); useAdmin.ts hook (28 hooks); 10 admin tests (AdminDashboard.test.tsx); 52 total tests; tsc + eslint + vitest all clean.
 
-**Pending:** 
-- Phase 13: Trainer experience pages
-- Phase 14: Admin experience pages
+**Pending:**
+- Phase 15: Audit, observability & hardening
 
-### server — `0.10.0` — P1-P10 complete
+### server — `0.10.1` — P1-P10 complete + code-review fixes
 **Tech:** Python FastAPI + SQLAlchemy 2.0 + Alembic + PyJWT + Redis + httpx
-**Last change:** Code-review fixes — (1) CORS_ORIGIN_REGEX default changed to "" (security: was non-empty, allowing any *.local origin to make credentialed cross-origin requests without config change); (2) seed --reset extended to delete all 10 FK-dependent tables before dropping institution (TrainingSession, TrainerScopeGrant, InstitutionTransferRequest, ReportExport, AuditLog, InterviewConfiguration, QuestionBank, EvaluationRubric, CreditAllocationBatch, CreditTransaction); (3) pyproject.toml filterwarnings dot escaped; (4) added 2 CORS_ORIGIN_REGEX tests. 293 tests passing, ruff+mypy clean.
+**Last change:** 5 code-review bug fixes — (1) start_interview: attempt now transitions CREATED→READY before returning so WS handler accepts the connection; (2) token-type validation: get_current_user/get_optional_user/_authenticate_ws_token now reject refresh tokens used as access tokens; (3) institution_id preserved after refresh: _resolve_institution_id helper queries StudentInstitutionMembership/TrainerProfile; (4) WS follow-up: replaced placeholder text with real svc.generate_follow_up() call; (5) credit.py invalid action: CreditRequestStatus(action) wrapped in try/except → ValidationError. NIT fix: WS close codes now sent after accept(). 295 tests passing, ruff+mypy clean.
 
 **Pending:**
 - Trainer dashboard endpoints (P11)
@@ -83,3 +82,7 @@ Mon Dec 14 13:56:35 UTC 2026
 | 2026-12-15 | Client P11 implemented: Tailwind v4 design system (12 base UI components: Button/Input/Select/TextArea/Card/Modal/Table/Badge/Toast/Spinner/EmptyState/ErrorState; 4 layout components: Sidebar/Header/PageContainer/BreadcrumbNav); Zustand authStore (access token in-memory only, never localStorage); Axios API client with 401 auto-refresh interceptor + concurrent-request queue; InterviewWsClient reconnecting WS (exponential backoff, 5 retries); React Query hooks (useAuth, useInterviews, useReports, useCredits); createBrowserRouter with 30+ routes + RequireAuth + RequireRole guards; 27 page components (LoginPage + RegisterPage functional, 25 placeholders); vitest test suite — 4 files, 15 tests passing; tsc + eslint + vitest all clean. |
 | 2026-12-15 | transcription-service: 6 code-review fixes — WS auth bypass (pure ASGI middleware), raw PCM support (accepted_formats param), resample linspace off-by-one, lifecycle unload_all race, middleware LIFO order, BatchedInferencePipeline caching; 11 new security/correctness tests; 90 tests passing, ruff+mypy clean. |
 | 2026-12-15 | Client P12 — Student Experience: StudentDashboard (profile completion, credits widget, job target, interview history, latest report summary, knowledge gap chips); StudentProfile (display_name edit, resume upload + extraction status accordion, group memberships + redeem key form, job target with optional JD); CreditsPage (balance display, paginated transaction history, credit request form, requests list); NewInterviewPage (2-step: select role, confirm credit cost); LiveInterviewPage/InterviewPage (WS messages QUESTION_DELIVER/TIMER_UPDATE/SECTION_TRANSITION/FOLLOW_UP/INTERVIEW_COMPLETE/ERROR/RECONNECTED, voice recording via MediaRecorder, proctoring events, section stepper, dual timers, completion screen); ReportPage (SVG gauge, score bars, dimension accordion, strengths/gaps, coding/speech metrics, consent toggle); RecommendationsPage (priority-sorted cards with accept/dismiss/complete actions + learning resource links); 5 new hooks; NewInterviewPage route added; 3 test files / 17 new tests; 32 total; tsc + eslint + vitest all clean. Sodak blue palette applied. |
+| 2026-12-16 | Server code-review fixes (5 IMPORTANT + 1 NIT): start_interview CREATED→READY transition; token-type guard blocks refresh tokens as access; institution_id preserved on refresh via _resolve_institution_id; WS follow-up calls real LLM via generate_follow_up(); credit invalid-action → 400 ValidationError; WS close codes sent after accept(). 295 tests passing, ruff+mypy clean. |
+| 2026-12-16 | Client P13 — Trainer Experience: TrainerDashboard, SessionsPage, SessionDetailPage (Groups/Enrollments/Schedules + CSV import), GroupDetailPage (Members/Keys), StudentsPage, InterviewsPage, CreditsPage, ReportsPage; useTrainer hook (15 hooks); 10 new tests; 42 total tests passing; tsc + eslint + vitest all clean. |
+| 2026-12-16 | Client P14 — Super Admin Experience: AdminDashboard, InstitutionsPage, InstitutionDetailPage, TrainersPage, TrainerDetailPage, ConfigurationsPage, QuestionsPage, RubricsPage, TransfersPage, AnalyticsPage; useAdmin.ts hook (28 hooks); 10 admin tests; 52 total tests passing; tsc + eslint + vitest all clean. |
+| 2026-12-16 | Client P13+P14 review — 8 bugs fixed: GroupKey interface/payload field names corrected to match server schema; handleImportExecute step-3 advance guarded; useAllUsers/useStudentsInScope server role-param bypass fixed with client-side filtering; StudentsPage broken cross-student attempt filter removed; missing-endpoint hooks set retry:false; REVOKED key status color added. 52 tests passing. |

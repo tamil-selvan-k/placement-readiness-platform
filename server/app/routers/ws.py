@@ -21,7 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import async_session_factory
 from app.dependencies import get_db, get_redis
-from app.exceptions import ForbiddenError, NotFoundError, UnauthorizedError
+from app.exceptions import ForbiddenError, NotFoundError, UnauthorizedError, ValidationError
 from app.models.enums import (
     AttemptStatus,
     InterviewEventCategory,
@@ -73,6 +73,9 @@ async def _authenticate_ws_token(
     except Exception as exc:
         raise UnauthorizedError("Invalid or expired token") from exc
 
+    if payload.get("type") != "access":
+        raise UnauthorizedError("Invalid token type")
+
     raw_sub = payload.get("sub")
     if not raw_sub:
         raise UnauthorizedError("Invalid token payload")
@@ -104,8 +107,6 @@ async def _validate_attempt_for_ws(
     student_profile_id: uuid.UUID,
 ) -> InterviewAttempt:
     """Validate attempt belongs to *student_profile_id* and has a WS-compatible status."""
-    from app.exceptions import ValidationError
-
     result = await db.execute(
         select(InterviewAttempt).where(InterviewAttempt.id == attempt_id)
     )
@@ -516,45 +517,26 @@ async def _handle_response_submit(
         used_s = fu_per_s.get(question.section_code, 0)
 
         if used_q < max_per_q and used_s < max_per_s:
-            # Within budget — create placeholder follow-up (§8.5: "Follow-up question pending AI generation")
-            last_seq = await _get_last_sequence(db, attempt_id)
-            fu_q = InterviewQuestion(
-                interview_attempt_id=attempt_id,
-                parent_interview_question_id=question_id,
-                source_type=InterviewQuestionSource.AI_GENERATED,
-                question_text_snapshot="Follow-up question pending AI generation",
-                difficulty_level=str(question.difficulty_level),
-                sequence_number=last_seq + 1,
-                section_code=question.section_code,
-                question_status=InterviewQuestionStatus.PLANNED,
-                follow_up_index=used_q + 1,
-            )
-            db.add(fu_q)
-            await db.commit()
-            await db.refresh(fu_q)
-
-            # Update Redis follow-up counters
-            fu_per_q[str(question_id)] = used_q + 1
-            fu_per_s[question.section_code] = used_s + 1
-            await state_manager.update_state(
-                attempt_id,
-                {
-                    "follow_ups_used_per_question": fu_per_q,
-                    "follow_ups_used_per_section": fu_per_s,
-                },
-            )
-
-            # Deliver the follow-up
-            delivered = await svc.deliver_next_question(db, state_manager, attempt_id)
-            await _send_json(
-                ws,
-                {
-                    "type": "FOLLOW_UP",
-                    "question_id": str(delivered.id),
-                    "text": delivered.question_text_snapshot,
-                    "parent_question_id": str(question_id),
-                },
-            )
+            try:
+                delivered = await svc.generate_follow_up(
+                    db, state_manager, attempt_id, question_id,
+                    response_summary=response_text,
+                )
+            except Exception as exc:
+                await _send_error(ws, "FOLLOW_UP_FAILED", str(exc))
+                return
+            if delivered.parent_interview_question_id is not None:
+                await _send_json(
+                    ws,
+                    {
+                        "type": "FOLLOW_UP",
+                        "question_id": str(delivered.id),
+                        "text": delivered.question_text_snapshot,
+                        "parent_question_id": str(question_id),
+                    },
+                )
+            else:
+                await _send_question_deliver(ws, delivered, state_manager)
             return
 
     # Budget exhausted or is a follow-up — advance to next question / section / complete
@@ -722,14 +704,30 @@ async def interview_ws(
     attempt: InterviewAttempt
     try:
         if not resolved_token:
+            await websocket.accept()
+            await _send_error(websocket, "AUTH_ERROR", "Missing authentication token")
             await websocket.close(code=4001, reason="Missing authentication token")
             return
         user, sp = await _authenticate_ws_token(resolved_token, db)
         attempt = await _validate_attempt_for_ws(db, attempt_id, sp.id)
     except (UnauthorizedError, ForbiddenError) as exc:
+        await websocket.accept()
+        await _send_error(websocket, "AUTH_ERROR", str(exc))
         await websocket.close(code=4001, reason=str(exc))
         return
-    except (NotFoundError, Exception) as exc:
+    except ValidationError as exc:
+        await websocket.accept()
+        await _send_error(websocket, "INVALID_STATE", str(exc))
+        await websocket.close(code=4002, reason=str(exc))
+        return
+    except NotFoundError as exc:
+        await websocket.accept()
+        await _send_error(websocket, "NOT_FOUND", str(exc))
+        await websocket.close(code=4003, reason=str(exc))
+        return
+    except Exception as exc:
+        await websocket.accept()
+        await _send_error(websocket, "NOT_FOUND", str(exc))
         await websocket.close(code=4003, reason=str(exc))
         return
 

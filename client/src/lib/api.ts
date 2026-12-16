@@ -8,7 +8,7 @@ export interface ApiError {
   detail?: unknown
 }
 
-const baseURL = import.meta.env.VITE_API_URL ?? 'http://localhost:8000'
+const baseURL = (import.meta.env.VITE_API_URL ?? '/api').replace(/\/$/, '')
 
 const api: AxiosInstance = axios.create({
   baseURL,
@@ -16,7 +16,8 @@ const api: AxiosInstance = axios.create({
 })
 
 let isRefreshing = false
-let refreshQueue: Array<(token: string) => void> = []
+type QueueEntry = { resolve: (token: string) => void; reject: (err: unknown) => void }
+let refreshQueue: QueueEntry[] = []
 
 api.interceptors.request.use((config: InternalAxiosRequestConfig) => {
   const token = useAuthStore.getState().accessToken
@@ -34,10 +35,13 @@ api.interceptors.response.use(
     if (error.response?.status === 401 && !originalRequest._retry) {
       originalRequest._retry = true
       if (isRefreshing) {
-        return new Promise((resolve) => {
-          refreshQueue.push((token) => {
-            originalRequest.headers.Authorization = `Bearer ${token}`
-            resolve(api(originalRequest))
+        return new Promise((resolve, reject) => {
+          refreshQueue.push({
+            resolve: (token) => {
+              originalRequest.headers.Authorization = `Bearer ${token}`
+              resolve(api(originalRequest))
+            },
+            reject,
           })
         })
       }
@@ -50,11 +54,13 @@ api.interceptors.response.use(
         )
         const newToken = data.access_token
         useAuthStore.getState().setAccessToken(newToken)
-        refreshQueue.forEach((cb) => cb(newToken))
+        refreshQueue.forEach(({ resolve }) => resolve(newToken))
         refreshQueue = []
         originalRequest.headers.Authorization = `Bearer ${newToken}`
         return api(originalRequest)
-      } catch {
+      } catch (refreshError) {
+        refreshQueue.forEach(({ reject }) => reject(refreshError))
+        refreshQueue = []
         useAuthStore.getState().logout()
         return Promise.reject(error)
       } finally {

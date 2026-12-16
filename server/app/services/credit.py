@@ -500,7 +500,10 @@ async def review_credit_request(
             f"Cannot review request with status {req.request_status}"
         )
 
-    new_status = CreditRequestStatus(action)
+    try:
+        new_status = CreditRequestStatus(action)
+    except ValueError as exc:
+        raise ValidationError(f"Invalid action: {action!r}") from exc
     req.request_status = new_status
     req.reviewed_by_trainer_id = trainer_profile_id
     req.reviewed_at = datetime.now(UTC)

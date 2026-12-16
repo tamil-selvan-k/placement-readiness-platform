@@ -145,6 +145,48 @@ async def _get_user_roles(db: AsyncSession, user_id: uuid.UUID) -> list[str]:
     return [r.role_code.value for r in roles]
 
 
+async def _resolve_institution_id(db: AsyncSession, user_id: uuid.UUID) -> uuid.UUID | None:
+    """Return the most recent active institution_id for a user (student or trainer)."""
+    from app.models.enums import MembershipStatus
+    from app.models.identity import StudentProfile, TrainerProfile
+    from app.models.institution import StudentInstitutionMembership, TrainerScopeGrant
+
+    sp_result = await db.execute(select(StudentProfile).where(StudentProfile.user_id == user_id))
+    sp = sp_result.scalar_one_or_none()
+    if sp is not None:
+        sim_result = await db.execute(
+            select(StudentInstitutionMembership)
+            .where(
+                StudentInstitutionMembership.student_profile_id == sp.id,
+                StudentInstitutionMembership.membership_status == MembershipStatus.ACTIVE,
+            )
+            .order_by(StudentInstitutionMembership.starts_at.desc())
+            .limit(1)
+        )
+        sim = sim_result.scalar_one_or_none()
+        if sim is not None:
+            return sim.institution_id
+
+    tp_result = await db.execute(select(TrainerProfile).where(TrainerProfile.user_id == user_id))
+    tp = tp_result.scalar_one_or_none()
+    if tp is not None:
+        tsg_result = await db.execute(
+            select(TrainerScopeGrant)
+            .where(
+                TrainerScopeGrant.trainer_profile_id == tp.id,
+                TrainerScopeGrant.institution_id.is_not(None),
+                TrainerScopeGrant.grant_status == MembershipStatus.ACTIVE,
+            )
+            .order_by(TrainerScopeGrant.created_at.desc())
+            .limit(1)
+        )
+        tsg = tsg_result.scalar_one_or_none()
+        if tsg is not None:
+            return tsg.institution_id
+
+    return None
+
+
 async def refresh_access_token(db: AsyncSession, refresh_token: str) -> TokenResponse:
     """Validate a refresh token and issue new access + refresh tokens."""
     payload = decode_token(refresh_token)
@@ -164,5 +206,6 @@ async def refresh_access_token(db: AsyncSession, refresh_token: str) -> TokenRes
         raise UnauthorizedError("Account is not active")
 
     roles = await _get_user_roles(db, user.id)
+    institution_id: uuid.UUID | None = await _resolve_institution_id(db, user.id)
 
-    return TokenResponse(access_token=create_access_token(user.id, roles))
+    return TokenResponse(access_token=create_access_token(user.id, roles, institution_id=institution_id))

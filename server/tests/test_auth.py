@@ -376,7 +376,8 @@ async def test_full_auth_flow() -> None:
             db.execute = AsyncMock(side_effect=[user_found_result, _roles_result()])
         elif current_request == 2:
             # Refresh: execute(find user by id) -> execute(get roles)
-            db.execute = AsyncMock(side_effect=[user_found_result, _roles_result()])
+            # -> execute(StudentProfile for institution_id) -> execute(TrainerProfile fallback)
+            db.execute = AsyncMock(side_effect=[user_found_result, _roles_result(), no_user_result, no_user_result])
         else:
             db.execute = AsyncMock(return_value=no_user_result)
 
