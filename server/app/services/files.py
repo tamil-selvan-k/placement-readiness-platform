@@ -107,6 +107,15 @@ async def confirm_upload(
             f"Asset {asset.id} is in status {asset.upload_status!r}, expected PENDING"
         )
 
+    # Reject confirms that arrive after the presign window has closed.
+    # S3 would already refuse the PUT at the URL level, but the local backend
+    # and any retry path must enforce this explicitly so stale presigns can't
+    # silently transition an asset to UPLOADED.
+    if asset.presign_expires_at is not None and datetime.now(UTC) > asset.presign_expires_at:
+        raise ValidationError(
+            f"Presign for asset {asset.id} expired at {asset.presign_expires_at.isoformat()}"
+        )
+
     backend = get_storage_backend()
     if backend.provider_name == "s3":
         # head() verifies the object exists AND returns ContentLength in one round-trip.

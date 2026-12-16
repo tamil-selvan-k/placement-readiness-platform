@@ -1,6 +1,6 @@
 # Progress
 
-> **Last updated:** 2026-12-16T18:00:00Z
+> **Last updated:** 2026-12-16T18:15:00Z
 > **Updated by:** claude
 > **Platform version:** 0.14.2 | **SRS:** 1.3 | **Schema:** 1.3.1 | **Phase:** 14
 
@@ -15,9 +15,11 @@
 **Pending:**
 - Phase 15: Audit, observability & hardening
 
-### server — `0.11.2` — S3 file attachment system (code-review hardening)
+### server — `0.11.3` — presign expiry enforcement
 **Tech:** Python FastAPI + SQLAlchemy 2.0 + Alembic + PyJWT + Redis + httpx + boto3
-**Last change:** Staff-SDE code-review fixes applied to file attachment system: (1) resume extraction now uses `backend.download()` for both local and S3 modes — was incorrectly gated on `isinstance(LocalStorageBackend)` so never fired in production; (2) `PUT /files/{id}/content` now rejects non-PENDING assets (prevents silent tampering of processed files); (3) added `MAX_FILE_SIZE` guard on request body to prevent OOM from large uploads; (4) `GET /files/local-content/{safe_key}` (no ownership check) replaced with `GET /files/{asset_id}/local-download` (DB lookup + ownership check + correct MIME type); (5) confirm endpoint uses `.with_for_update()` to prevent race condition between concurrent confirms; (6) `PresignResponse.expires_at` changed to `datetime | None` (source column is nullable); (7) `reset_storage_backend()` added to storage module for test teardown; `download()` method added to both backends and Protocol. 295 tests passing, ruff+mypy clean.
+**Last change:** `confirm_upload()` now rejects confirms that arrive after `presign_expires_at` — raises ValidationError with the exact expiry timestamp. S3 enforces this at the URL level itself; this fix covers the local backend and any retry paths that bypass S3. 295 tests passing, ruff+mypy clean.
+
+**Previous (0.11.2):** Staff-SDE code-review fixes — resume extraction fixed for S3 mode; non-PENDING overwrite blocked; MAX_FILE_SIZE guard; local-download ownership check; SELECT FOR UPDATE on confirm; PresignResponse.expires_at nullable; reset_storage_backend() + download() added.
 
 **Pending:**
 - Trainer dashboard endpoints (P11)
