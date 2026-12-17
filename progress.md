@@ -1,6 +1,6 @@
 # Progress
 
-> **Last updated:** 2026-12-17T16:00:00Z
+> **Last updated:** 2026-12-17T17:00:00Z
 > **Updated by:** claude
 > **Platform version:** 0.15.0 | **SRS:** 1.3 | **Schema:** 1.3.1 | **Phase:** 15
 
@@ -17,7 +17,7 @@
 
 ### server — `0.15.0` — Phase 15 hardening + security/protocol fixes
 **Tech:** Python FastAPI + SQLAlchemy 2.0 + Alembic + PyJWT + Redis + httpx + boto3
-**Last change:** Phase 15 (AuditService, OutboxPublisher+worker, RequestLoggingMiddleware, RateLimitMiddleware, ErrorHandlerMiddleware, DB pool tuning, Redis cache helper, migration 0006 indexes, tenant isolation tests, integration stubs); PDF resume parser replaces LLM extraction; security fixes (WS cross-instance Redis pub/sub kick, credit debit commit, refresh token JTI, rubric prompt injection, search limit, JWT_SECRET_KEY prod guard, secure= cookie flag); N+1 fix in create_assignment; question bank tenant scope; list_questions limit; migration 0003 downgrade fix. 313 tests, ruff+mypy clean.
+**Last change:** Added ENVIRONMENT setting (production/development/test); rate limiter bypassed when ENVIRONMENT=test so CI E2E suite doesn't self-rate-limit across 13 sequential tests from same IP. Phase 15 hardening complete, ruff+mypy clean.
 
 **Pending:**
 - GPU deployment config for transcription-service

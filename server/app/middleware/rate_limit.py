@@ -42,6 +42,11 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
         settings = get_settings()
 
+        # Skip rate limiting entirely in test environment (E2E test suites hit
+        # the same backend repeatedly from one IP and would otherwise self-rate-limit).
+        if settings.ENVIRONMENT == "test":
+            return await call_next(request)
+
         # --- Determine which limit applies ---
         path = request.url.path
         is_ws_interview = path.startswith(_WS_PATH_PREFIX) and path.endswith(_WS_PATH_SUFFIX)
