@@ -1,8 +1,8 @@
 # Progress
 
-> **Last updated:** 2026-12-17T22:00:00Z
+> **Last updated:** 2026-12-17T23:00:00Z
 > **Updated by:** claude
-> **Platform version:** 0.15.2 | **SRS:** 1.3 | **Schema:** 1.3.1 | **Phase:** 15
+> **Platform version:** 0.15.3 | **SRS:** 1.3 | **Schema:** 1.3.1 | **Phase:** 15
 
 ---
 
@@ -15,12 +15,11 @@
 **Pending:**
 - Move transcription audio path through platform server (architecture compliance)
 
-### server — `0.15.2` — S3-only file storage, no local fallbacks
+### server — `0.15.3` — AV scan worker (DB-poll transactional outbox)
 **Tech:** Python FastAPI + SQLAlchemy 2.0 + Alembic + PyJWT + Redis + httpx + boto3
-**Last change:** Removed LocalStorageBackend entirely; storage.py always uses S3StorageBackend; files.py raises HTTP 500 on S3 failure (no silent fallback); imports.py reads CSV from S3 via backend.download(); dev-only local upload/download endpoints removed; STORAGE_BACKEND kept as declared-but-ignored field for .env compat. 313 tests passing.
+**Last change:** AV scan system: MagicBytesScanner (EICAR/PE/ELF/shebang/polyglot/zip-bomb/MIME checks, no external binary); scan_worker polls outbox_event DB every 5s via FOR UPDATE SKIP LOCKED (zero message loss, no Redis pub/sub); /internal/files/{id}/scan-result endpoint with full idempotency (same status=200, contradictory=409, FAILED recovery); SSRF guard on AV_INTERNAL_BASE_URL; migration 0007 adds scan_processed_at + index; outbox.py uses ON CONFLICT DO NOTHING. 345 tests passing.
 
 **Pending:**
-- AV scan worker for uploaded files
 - GPU deployment config for transcription-service
 
 ### transcription-service — `0.3.0` — hardened

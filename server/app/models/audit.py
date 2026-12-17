@@ -67,8 +67,12 @@ class OutboxEvent(Base):
     )
     last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
     idempotency_key: Mapped[str] = mapped_column(String(180), nullable=False, unique=True)
+    scan_processed_at: Mapped[datetime | None] = mapped_column(
+        TIMESTAMP(timezone=True), nullable=True
+    )
 
     __table_args__ = (
         Index("ix_outbox_published_next", "published_at", "next_attempt_at"),
         Index("ix_outbox_aggregate_occurred", "aggregate_type", "aggregate_id", "occurred_at"),
+        Index("ix_outbox_scan_pending", "event_type", "scan_processed_at", "next_attempt_at"),
     )

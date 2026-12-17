@@ -3,6 +3,12 @@
 from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+# Permitted loopback prefixes for AV_INTERNAL_BASE_URL (SSRF guard)
+_LOOPBACK_PREFIXES: tuple[str, ...] = (
+    "http://localhost",
+    "http://127.0.0.1",
+)
+
 
 class Settings(BaseSettings):
     """Application settings loaded from environment variables."""
@@ -82,12 +88,46 @@ class Settings(BaseSettings):
     # Seconds a presigned PUT/GET URL remains valid
     S3_PRESIGN_EXPIRY_SECONDS: int = 3600
 
+    # ---------------------------------------------------------------------------
+    # AV scanning
+    # ---------------------------------------------------------------------------
+
+    # Maximum file size accepted for scanning (default 10 MB).
+    AV_MAX_FILE_BYTES: int = 10 * 1024 * 1024
+
+    # MIME types that the scanner considers safe for resume uploads.
+    # Set via environment as a JSON array:
+    #   AV_ALLOWED_MIME_TYPES='["application/pdf","text/plain"]'
+    AV_ALLOWED_MIME_TYPES: list[str] = [
+        "application/pdf",
+        "application/msword",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "text/plain",
+        "text/rtf",
+        "application/rtf",
+    ]
+
+    # Base URL for the internal scan-result callback.
+    # MUST be a loopback address (http://localhost or http://127.0.0.1).
+    AV_INTERNAL_BASE_URL: str = "http://localhost:8000"
+
     @model_validator(mode="after")
     def _validate_production_secrets(self) -> "Settings":
         if self.SECURE_COOKIES and self.JWT_SECRET_KEY == "CHANGE-ME-IN-PRODUCTION":
             raise ValueError(
                 "JWT_SECRET_KEY must be changed from the default value in production "
                 "(SECURE_COOKIES=True implies a production environment)"
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _validate_av_internal_base_url(self) -> "Settings":
+        """SSRF guard: AV_INTERNAL_BASE_URL must be a loopback address."""
+        url = self.AV_INTERNAL_BASE_URL
+        if not any(url.startswith(prefix) for prefix in _LOOPBACK_PREFIXES):
+            raise ValueError(
+                f"AV_INTERNAL_BASE_URL must be a loopback address "
+                f"(http://localhost or http://127.0.0.1), got: {url!r}"
             )
         return self
 

@@ -124,6 +124,23 @@ async def confirm_upload(
     asset.scan_status = FileScanStatus.PENDING
     if size_bytes is not None:
         asset.size_bytes = size_bytes
+
+    # Insert outbox event in the same transaction (transactional outbox pattern).
+    # The scan worker polls this table directly (DB-poll pattern, no Redis pub/sub).
+    # Deterministic idempotency_key ensures that if confirm_upload() is called
+    # twice for the same asset (network retry, duplicate request), the second
+    # INSERT is silently ignored via ON CONFLICT DO NOTHING.
+    from app.services.outbox import OutboxPublisher
+
+    await OutboxPublisher.publish(
+        db=db,
+        event_type="file.uploaded",
+        payload={"asset_id": str(asset.id), "object_key": asset.object_key},
+        entity_id=str(asset.id),
+        aggregate_type="file_asset",
+        idempotency_key=f"file.uploaded:{asset.id}",
+    )
+
     await db.commit()
     await db.refresh(asset)
     return asset

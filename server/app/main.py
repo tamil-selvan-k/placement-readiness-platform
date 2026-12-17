@@ -27,14 +27,19 @@ _VERSION = "0.5.0"
 async def lifespan(application: FastAPI) -> AsyncGenerator[None, None]:
     """Application lifespan: start background tasks on startup, cancel on shutdown."""
     from app.workers.outbox_worker import run_outbox_worker
+    from app.workers.scan_worker import run_scan_worker
 
     outbox_task = asyncio.create_task(run_outbox_worker(), name="outbox-worker")
+    scan_task = asyncio.create_task(run_scan_worker(), name="scan-worker")
 
     yield  # --- application is running ---
 
     outbox_task.cancel()
+    scan_task.cancel()
     with suppress(asyncio.CancelledError):
         await outbox_task
+    with suppress(asyncio.CancelledError):
+        await scan_task
 
 
 def create_app() -> FastAPI:
@@ -82,6 +87,7 @@ def create_app() -> FastAPI:
     from app.routers.credits import router as credits_router
     from app.routers.files import router as files_router
     from app.routers.institutions import router as institutions_router
+    from app.routers.internal import router as internal_router
     from app.routers.interview_config import router as interview_config_router
     from app.routers.interviews import router as interviews_router
     from app.routers.keys import router as keys_router
@@ -103,6 +109,7 @@ def create_app() -> FastAPI:
     application.include_router(interviews_router)
     application.include_router(reports_router)
     application.include_router(ws_router)
+    application.include_router(internal_router)
 
     return application
 

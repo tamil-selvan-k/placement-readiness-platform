@@ -346,11 +346,11 @@ class TestOutboxPublisherRobustness:
 
     @pytest.mark.asyncio
     async def test_publish_does_not_raise_on_db_error(self) -> None:
-        """Even when db.flush() raises, OutboxPublisher.publish completes silently."""
+        """Even when db.execute() raises, OutboxPublisher.publish completes silently."""
         from app.services.outbox import OutboxPublisher
 
         db = AsyncMock()
-        db.flush.side_effect = RuntimeError("unexpected DB failure")
+        db.execute.side_effect = RuntimeError("unexpected DB failure")
 
         await OutboxPublisher.publish(
             db=db,
@@ -360,11 +360,11 @@ class TestOutboxPublisherRobustness:
 
     @pytest.mark.asyncio
     async def test_publish_adds_outbox_event_on_success(self) -> None:
-        """On success, an OutboxEvent row is added and flushed."""
+        """On success, an OutboxEvent row is inserted via ON CONFLICT DO NOTHING."""
         from app.services.outbox import OutboxPublisher
 
         db = AsyncMock()
-        db.flush.return_value = None
+        db.execute.return_value = None
 
         entity_id = str(_make_uuid())
         await OutboxPublisher.publish(
@@ -375,5 +375,4 @@ class TestOutboxPublisherRobustness:
             aggregate_type="interview_attempt",
         )
 
-        db.add.assert_called_once()
-        db.flush.assert_called_once()
+        db.execute.assert_called_once()
