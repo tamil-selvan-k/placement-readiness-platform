@@ -26,6 +26,7 @@ import StudentsPage from '../pages/trainer/StudentsPage'
 import TrainerCreditsPage from '../pages/trainer/CreditsPage'
 import ReportsPage from '../pages/trainer/ReportsPage'
 
+import NotFoundPage from '../pages/NotFoundPage'
 import AdminDashboard from '../pages/admin/AdminDashboard'
 import InstitutionsPage from '../pages/admin/InstitutionsPage'
 import InstitutionDetailPage from '../pages/admin/InstitutionDetailPage'
@@ -114,4 +115,5 @@ export const router = createBrowserRouter([
     ],
   },
   { path: '/', element: <RootRedirect /> },
+  { path: '*', element: <NotFoundPage /> },
 ])

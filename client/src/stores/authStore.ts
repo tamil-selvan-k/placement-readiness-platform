@@ -22,10 +22,10 @@ interface AuthState {
 export const useAuthStore = create<AuthState>((set) => ({
   user: null,
   accessToken: null,
-  isLoading: false,
+  isLoading: true,
   isAuthenticated: false,
   setUser: (user) => set({ user, isAuthenticated: true }),
   setAccessToken: (token) => set({ accessToken: token }),
   setLoading: (loading) => set({ isLoading: loading }),
-  logout: () => set({ user: null, accessToken: null, isAuthenticated: false }),
+  logout: () => set({ user: null, accessToken: null, isAuthenticated: false, isLoading: false }),
 }))

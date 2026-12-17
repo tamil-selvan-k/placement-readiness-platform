@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import type { ReactNode } from 'react'
 import api from '../lib/api'
+import { mapRole } from '../lib/mapRole'
 import { useAuthStore } from '../stores/authStore'
 
 interface UserMeResponse {
@@ -10,12 +11,6 @@ interface UserMeResponse {
   account_status: string
   roles: string[]
   institution_id?: string
-}
-
-function mapRole(roles: string[]): 'STUDENT' | 'TRAINER' | 'SUPER_ADMIN' {
-  if (roles.includes('SUPER_ADMIN')) return 'SUPER_ADMIN'
-  if (roles.includes('TRAINER') || roles.includes('ADMIN')) return 'TRAINER'
-  return 'STUDENT'
 }
 
 /** Re-hydrates auth state from the HTTP-only cookie on page load. */

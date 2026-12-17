@@ -61,7 +61,7 @@ test.describe('Authentication', () => {
 
     await expect(page).not.toHaveURL(/\/login/, { timeout: 8000 });
 
-    // The header should display the logged-in user's name
-    await expect(page.locator('header, nav').first()).toBeVisible({ timeout: 5000 });
+    // The header must display the logged-in user's display name (real backend: "Demo Trainer")
+    await expect(page.locator('header')).toContainText('Demo Trainer', { timeout: 5000 });
   });
 });

@@ -60,11 +60,14 @@ test.describe('Trainer Group Management', () => {
 
     const nameInput = page.getByLabel(/name/i).or(page.locator('input[name="name"]')).first();
     await expect(nameInput).toBeVisible({ timeout: 3000 });
-    await nameInput.fill('E2E Test Group');
+    // Unique name prevents accumulation of identical rows across runs.
+    // No delete endpoint exists; periodic manual cleanup of E2E_ rows is needed.
+    const groupName = `E2E_${Date.now()}`;
+    await nameInput.fill(groupName);
 
     const submitButton = page.getByRole('button', { name: /create|save|submit|confirm/i }).last();
     await submitButton.click();
 
-    await expect(page.getByText('E2E Test Group')).toBeVisible({ timeout: 5000 });
+    await expect(page.getByText(groupName)).toBeVisible({ timeout: 5000 });
   });
 });
