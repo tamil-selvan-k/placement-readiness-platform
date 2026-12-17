@@ -27,6 +27,7 @@ test.describe('Authentication', () => {
   });
 
   test('redirects to dashboard after successful login', async ({ page }) => {
+    await page.context().clearCookies();
     await page.goto('/login');
 
     await page.getByLabel(/email/i).or(page.locator('input[type="email"]')).first().fill('trainer@prp.com');
@@ -53,6 +54,7 @@ test.describe('Authentication', () => {
   });
 
   test('displays user name in navbar after login', async ({ page }) => {
+    await page.context().clearCookies();
     await page.goto('/login');
 
     await page.getByLabel(/email/i).or(page.locator('input[type="email"]')).first().fill('trainer@prp.com');
