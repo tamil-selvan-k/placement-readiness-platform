@@ -107,8 +107,20 @@ def decode_token(token: str) -> dict[str, object]:
         raise UnauthorizedError(f"Invalid token: {e}") from e
 
 
-async def register_user(db: AsyncSession, data: RegisterRequest) -> AppUser:
-    """Register a new user with STUDENT role and student profile."""
+async def register_user(
+    db: AsyncSession,
+    data: RegisterRequest,
+    *,
+    commit: bool = True,
+) -> AppUser:
+    """Register a new user with STUDENT role and student profile.
+
+    When ``commit=False`` the caller is responsible for committing (or rolling
+    back) the transaction.  All objects are flushed so their PKs are populated
+    and they are queryable within the same transaction before the outer commit.
+    Use this when registration is a step inside a larger atomic operation (e.g.
+    group-key redemption) so that a later failure rolls back the new user too.
+    """
     # Check for duplicate email
     result = await db.execute(select(AppUser).where(AppUser.email == data.email))
     existing = result.scalar_one_or_none()
@@ -145,8 +157,9 @@ async def register_user(db: AsyncSession, data: RegisterRequest) -> AppUser:
 
     await initialize_wallet(db, profile.id)
 
-    await db.commit()
-    await db.refresh(user)
+    if commit:
+        await db.commit()
+        await db.refresh(user)
     return user
 
 

@@ -1,6 +1,6 @@
 # Progress
 
-> **Last updated:** 2026-12-17T23:45:00Z
+> **Last updated:** 2026-12-18T00:30:00Z
 > **Updated by:** claude
 > **Platform version:** 0.15.3 | **SRS:** 1.3 | **Schema:** 1.3.1 | **Phase:** 15
 
@@ -8,16 +8,16 @@
 
 ## Services
 
-### client — `0.15.3` — group key redemption idempotency
+### client — `0.15.3` — adversarial audit fixes
 **Tech:** React 19 + TypeScript + Vite + Tailwind v4 + React Router v6 + TanStack Query v5 + Zustand
-**Last change:** Fix group key redemption race condition: StudentProfile now generates idempotency key on mount (useRef), passes it to redeemKey, rotates on success. useGroupMemberships payload type updated. 0 TS errors.
+**Last change:** 2 bugs fixed — StudentProfile: rotate idempotency UUID when user submits a different key value (prevents false 409 after network-dropped success); useGroupMemberships: add KeyRedeemResponse type (was incorrectly typed as GroupMembership), extract server error detail from AxiosError for display. 0 TS/ESLint errors.
 
 **Pending:**
 - Move transcription audio path through platform server (architecture compliance)
 
-### server — `0.15.4` — group key redemption idempotency
+### server — `0.15.4` — adversarial audit fixes
 **Tech:** Python FastAPI + SQLAlchemy 2.0 + Alembic + PyJWT + Redis + httpx + boto3
-**Last change:** Fix group key redemption race condition: redemption_idempotency_key column was present in GroupMembership model but never written or checked. Added early-return idempotency guard in redeem_group_key service (lookup by redemption_idempotency_key, reconstruct response without re-executing side effects); writes key on new rows. KeyRedeemRequest schema gets optional idempotency_key field. 345 tests passing.
+**Last change:** 2 bugs fixed — schemas/sessions.py: idempotency_key gets max_length=160 (matches String(160) DB column; without it an oversized value raises a data-truncation IntegrityError that bypasses the narrow _IDEMPOTENCY_CONSTRAINT check and surfaces as a 500); services/auth.py: register_user gains commit=False keyword — when called from redeem_group_key the user creation is now part of the same transaction and rolls back atomically if any subsequent validation fails (institution conflict, group cap, etc.), eliminating the orphaned-account bug. 345 tests passing.
 
 **Pending:**
 - GPU deployment config for transcription-service
@@ -88,3 +88,4 @@ Mon Dec 14 13:56:35 UTC 2026
 | 2026-12-16 | Client P13+P14 review — 8 bugs fixed: GroupKey interface/payload field names corrected to match server schema; handleImportExecute step-3 advance guarded; useAllUsers/useStudentsInScope server role-param bypass fixed with client-side filtering; StudentsPage broken cross-student attempt filter removed; missing-endpoint hooks set retry:false; REVOKED key status color added. 52 tests passing. |
 | 2026-12-17 | Phase 15 hardening: AuditService, OutboxPublisher+worker, RequestLoggingMiddleware, RateLimitMiddleware (Redis sliding-window), ErrorHandlerMiddleware, DB pool tuning, Redis cache helper, migration 0006 indexes, 12 tenant isolation tests, 6 integration stubs, Playwright E2E (auth/student/trainer flows). PDF resume parser replaces LLM. xhigh code-review: WS protocol fixes (flatten payload, reconnect guard, proctoring key/case, timer fields, section field, audio frames removed), WS cross-instance Redis pub/sub kick, credit debit commit, JTI refresh token rotation, rubric prompt injection sanitization, search limit guard, question bank tenant scope, N+1 fix, JWT_SECRET_KEY prod guard. 313 server tests + 0 TS/ESLint errors. |
 | 2026-12-17 | CI E2E pipeline: added `e2e` job to .github/workflows/ci.yml — postgres:16 + redis:7 services, Python 3.12, alembic migrate, seed_e2e_users.py (new script wraps seed.py + verifies 4 accounts via API login), Playwright Chromium install, Vite dev server, playwright test run, artifact upload on failure. E2E job `needs: [client, server]`. Fixed client job: added ESLint + unit tests. |
+| 2026-12-18 | Adversarial audit fixes (4 bugs): (1) schemas/sessions.py idempotency_key max_length=160 — oversized string hit data-truncation IntegrityError not caught by narrow _IDEMPOTENCY_CONSTRAINT check → 500; (2) services/auth.py register_user commit=False kwarg — user creation is now atomic with group-membership creation in redeem_group_key, eliminating orphaned accounts when later validation fails; (3) StudentProfile.tsx UUID rotation on key change — prevents false 409 after network-dropped success when user switches to a different key; (4) useGroupMemberships.ts KeyRedeemResponse type + AxiosError detail extraction — was wrongly typed as GroupMembership, error messages now show server detail not generic axios string. 345 server tests, 0 TS/ESLint errors. |

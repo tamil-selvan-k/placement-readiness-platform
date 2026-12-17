@@ -3,7 +3,7 @@
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 # ----- Training sessions -----
 
@@ -101,7 +101,8 @@ class KeyRedeemRequest(BaseModel):
     display_name: str | None = None
     # Optional idempotency key — if provided, a duplicate redemption by the same
     # client returns the original result instead of raising ConflictError.
-    idempotency_key: str | None = None
+    # Must be ≤ 160 chars to match the DB column size (String(160)).
+    idempotency_key: str | None = Field(default=None, max_length=160)
 
 
 class KeyRedeemResponse(BaseModel):

@@ -6,6 +6,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.exceptions import ConflictError, NotFoundError, ValidationError
@@ -27,10 +28,29 @@ from app.models.session import (
 )
 from app.schemas.sessions import GroupKeyCreate, KeyRedeemRequest, KeyRedeemResponse
 
+_IDEMPOTENCY_CONSTRAINT = "redemption_idempotency_key"
+
 
 def _hash_key(value: str) -> str:
     """Hash a plaintext key value for storage."""
     return hashlib.sha256(value.encode()).hexdigest()
+
+
+def _build_redeem_response(
+    gm: GroupMembership,
+    training_session_id: uuid.UUID,
+    *,
+    is_new_user: bool | None = None,
+) -> KeyRedeemResponse:
+    return KeyRedeemResponse(
+        group_membership_id=gm.id,
+        session_enrollment_id=gm.session_enrollment_id,
+        student_group_id=gm.student_group_id,
+        training_session_id=training_session_id,
+        is_new_user=(
+            gm.redemption_context == RedemptionContext.INITIAL_REGISTRATION
+        ) if is_new_user is None else is_new_user,
+    )
 
 
 async def generate_group_key(
@@ -96,27 +116,24 @@ async def redeem_group_key(
 
     # Idempotency: if the client sent a key and we already processed it, return
     # the original result without re-executing any side effects.
+    key_hash = _hash_key(data.key_value)
     if data.idempotency_key is not None:
         existing_gm_result = await db.execute(
             select(GroupMembership).where(
-                GroupMembership.redemption_idempotency_key == data.idempotency_key
+                GroupMembership.redemption_idempotency_key == data.idempotency_key,
             )
         )
         existing_gm = existing_gm_result.scalar_one_or_none()
         if existing_gm is not None:
-            # Reconstruct the response from the existing row.
+            original_key = await db.get(TemporaryGroupKey, existing_gm.joined_via_key_id)
+            if original_key is not None and original_key.key_hash != key_hash:
+                raise ConflictError(
+                    "Idempotency key was already used with a different group key"
+                )
             group_obj = await db.get(StudentGroup, existing_gm.student_group_id)
             if group_obj is None:
                 raise NotFoundError("StudentGroup", str(existing_gm.student_group_id))
-            return KeyRedeemResponse(
-                group_membership_id=existing_gm.id,
-                session_enrollment_id=existing_gm.session_enrollment_id,
-                student_group_id=existing_gm.student_group_id,
-                training_session_id=group_obj.training_session_id,
-                is_new_user=False,
-            )
-
-    key_hash = _hash_key(data.key_value)
+            return _build_redeem_response(existing_gm, group_obj.training_session_id)
     key_result = await db.execute(
         select(TemporaryGroupKey).where(TemporaryGroupKey.key_hash == key_hash)
     )
@@ -161,7 +178,7 @@ async def redeem_group_key(
             password=data.password,
             display_name=data.display_name,
         )
-        current_user = await register_user(db, req)
+        current_user = await register_user(db, req, commit=False)
         is_new_user = True
 
     # Get student profile
@@ -288,13 +305,31 @@ async def redeem_group_key(
     if key.redemption_limit is not None and key.redemption_count >= key.redemption_limit:
         key.key_status = KeyStatus.EXHAUSTED
 
-    await db.commit()
+    try:
+        await db.commit()
+    except IntegrityError as exc:
+        await db.rollback()
+        is_idempotency_race = (
+            data.idempotency_key is not None
+            and exc.orig is not None
+            and _IDEMPOTENCY_CONSTRAINT in str(exc.orig)
+        )
+        if is_idempotency_race:
+            won_result = await db.execute(
+                select(GroupMembership).where(
+                    GroupMembership.redemption_idempotency_key == data.idempotency_key,
+                )
+            )
+            won_gm = won_result.scalar_one_or_none()
+            if won_gm is not None:
+                won_group = await db.get(StudentGroup, won_gm.student_group_id)
+                return _build_redeem_response(
+                    won_gm,
+                    won_group.training_session_id if won_group else session_obj.id,
+                )
+        raise
     await db.refresh(group_membership)
 
-    return KeyRedeemResponse(
-        group_membership_id=group_membership.id,
-        session_enrollment_id=enrollment.id,
-        student_group_id=key.student_group_id,
-        training_session_id=session_obj.id,
-        is_new_user=is_new_user,
+    return _build_redeem_response(
+        group_membership, session_obj.id, is_new_user=is_new_user,
     )

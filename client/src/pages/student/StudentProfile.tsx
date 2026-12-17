@@ -54,6 +54,11 @@ export default function StudentProfile() {
   const fileInputRef = useRef<HTMLInputElement>(null)
   const jdInputRef = useRef<HTMLInputElement>(null)
   const redeemIdempotencyKeyRef = useRef<string>(crypto.randomUUID())
+  // Track the last-submitted key value so we can detect when the user changes
+  // keys and need a fresh idempotency UUID (prevents a false 409 when the
+  // previous submission succeeded on the server but the client never got the
+  // response and therefore never rotated the UUID).
+  const lastSubmittedKeyRef = useRef<string>('')
 
   useEffect(() => {
     if (profile?.display_name) setDisplayName(profile.display_name)
@@ -100,14 +105,25 @@ export default function StudentProfile() {
 
   const handleRedeemKey = (e: React.FormEvent) => {
     e.preventDefault()
-    if (!groupKey.trim()) return
+    const keyValue = groupKey.trim()
+    if (!keyValue) return
+    // Rotate the idempotency UUID whenever the user submits a different key
+    // value from last time.  This prevents a false 409 "idempotency key used
+    // with a different group key" in the scenario where:
+    //   1. User submits key A → server commits → network drops before onSuccess
+    //   2. User enters key B → same UUID → server sees mismatch → 409
+    if (keyValue !== lastSubmittedKeyRef.current) {
+      redeemIdempotencyKeyRef.current = crypto.randomUUID()
+      lastSubmittedKeyRef.current = keyValue
+    }
     redeemKey(
-      { key: groupKey.trim(), idempotency_key: redeemIdempotencyKeyRef.current },
+      { key: keyValue, idempotency_key: redeemIdempotencyKeyRef.current },
       {
         onSuccess: () => {
           setGroupKey('')
-          // Rotate so a fresh redemption with a new key gets its own idempotency slot
+          // Also rotate after success so the next key gets its own idempotency slot
           redeemIdempotencyKeyRef.current = crypto.randomUUID()
+          lastSubmittedKeyRef.current = ''
         },
       }
     )
