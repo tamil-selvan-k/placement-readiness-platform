@@ -41,10 +41,10 @@ interface StatCard {
 const STAT_CARDS: StatCard[] = [
   {
     emoji: '🎯',
-    label: '5,000+ Students Placed',
+    label: '3,000+ Students Placed',
     delay: '0s',
     duration: '3.6s',
-    style: { top: '13%', left: '7%' },
+    style: { top: '22%', left: '5%' },
   },
   {
     emoji: '🤖',
@@ -62,7 +62,7 @@ const STAT_CARDS: StatCard[] = [
   },
   {
     emoji: '🏆',
-    label: 'Top 500 Companies',
+    label: 'Expert-Curated Content',
     delay: '1.8s',
     duration: '4.2s',
     style: { bottom: '21%', right: '6%' },
@@ -292,15 +292,15 @@ export default function LoginPage() {
   const passwordFloating = passwordFocused || password.length > 0
 
   useEffect(() => {
+    let pendingT: ReturnType<typeof setTimeout>
     const interval = setInterval(() => {
       setTaglineFading(true)
-      const t = setTimeout(() => {
+      pendingT = setTimeout(() => {
         setTaglineIndex((i) => (i + 1) % TAGLINES.length)
         setTaglineFading(false)
       }, 480)
-      return () => clearTimeout(t)
     }, 4000)
-    return () => clearInterval(interval)
+    return () => { clearInterval(interval); clearTimeout(pendingT) }
   }, [])
 
   if (user) {
@@ -528,7 +528,7 @@ export default function LoginPage() {
                     aria-describedby={errorMessage ? 'login-error' : undefined}
                     aria-invalid={errorMessage ? 'true' : 'false'}
                     placeholder=" "
-                    className="fl-input w-full px-3 pt-5 pb-2 border border-gray-300 rounded-md text-sm bg-white"
+                    className="fl-input w-full px-3 pt-5 pb-2 border border-gray-300 rounded-md text-sm bg-white text-gray-900"
                   />
                   <label
                     htmlFor="email"
@@ -555,7 +555,7 @@ export default function LoginPage() {
                     aria-describedby={errorMessage ? 'login-error' : undefined}
                     aria-invalid={errorMessage ? 'true' : 'false'}
                     placeholder=" "
-                    className="fl-input w-full px-3 pt-5 pb-2 pr-10 border border-gray-300 rounded-md text-sm bg-white"
+                    className="fl-input w-full px-3 pt-5 pb-2 pr-10 border border-gray-300 rounded-md text-sm bg-white text-gray-900"
                   />
                   <label
                     htmlFor="password"
@@ -575,10 +575,11 @@ export default function LoginPage() {
               </div>
 
               <div className="flex items-center justify-between text-sm">
-                <label className="flex items-center gap-2 text-gray-600 cursor-pointer select-none">
+                {/* <label className="flex items-center gap-2 text-gray-600 cursor-pointer select-none">
                   <input type="checkbox" className="rounded border-gray-300 text-blue-600 focus:ring-blue-500" />
                   Remember me
-                </label>
+                </label> */}
+                <span />
                 <a href="#" className="text-blue-600 hover:underline text-sm">
                   Forgot password?
                 </a>

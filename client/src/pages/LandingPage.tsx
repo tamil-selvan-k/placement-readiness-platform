@@ -244,7 +244,7 @@ export default function LandingPage() {
               <p className="text-xs font-semibold tracking-widest uppercase text-blue-600 mb-2">Features</p>
               <h2 className="text-2xl sm:text-3xl font-bold text-gray-900 mb-8 md:mb-10">What You Get</h2>
             </AnimatedItem>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
               {[
                 { title: 'AI Mock Interviews', desc: 'Realistic interview simulations with real-time AI feedback and scoring.' },
                 // { title: 'Resume Builder', desc: 'Upload your resume and get instant parsing and improvement suggestions.' },

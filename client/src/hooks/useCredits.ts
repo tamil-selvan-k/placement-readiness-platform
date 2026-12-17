@@ -35,6 +35,7 @@ export interface CreditRequest {
 export interface RequestCreditsPayload {
   amount: number
   reason: string
+  idempotency_key?: string
 }
 
 export function useWallet(): UseQueryResult<Wallet, Error> {
@@ -66,7 +67,10 @@ export function useRequestCredits(): UseMutationResult<CreditRequest, Error, Req
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (data: RequestCreditsPayload) =>
-      api.post<CreditRequest>('/credits/request', data).then((r) => r.data),
+      api.post<CreditRequest>('/credits/request', {
+        ...data,
+        idempotency_key: data.idempotency_key ?? crypto.randomUUID(),
+      }).then((r) => r.data),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['credit-requests'] })
       qc.invalidateQueries({ queryKey: ['wallet'] })

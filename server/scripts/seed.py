@@ -35,6 +35,7 @@ from app.models.audit import AuditLog
 from app.models.credit import CreditAllocationBatch, CreditTransaction, StudentCreditWallet
 from app.models.enums import (
     AccountStatus,
+    CreditTransactionType,
     InstitutionStatus,
     MembershipSource,
     MembershipStatus,
@@ -195,16 +196,37 @@ async def ensure_wallet(
             StudentCreditWallet.student_profile_id == student_profile_id
         )
     )
-    if result.scalar_one_or_none():
+    existing = result.scalar_one_or_none()
+    if existing:
+        # Only top-up if balance is 0 — don't clobber credits already earned/spent.
+        if existing.balance_credits == 0:
+            existing.balance_credits = credits
+            existing.ledger_version += 1
+            db.add(CreditTransaction(
+                id=uuid.uuid4(),
+                wallet_id=existing.id,
+                transaction_type=CreditTransactionType.INITIAL_GRANT,
+                credit_delta=credits,
+                created_at=datetime.now(UTC),
+            ))
+            await db.flush()
         return
-    db.add(
-        StudentCreditWallet(
-            id=uuid.uuid4(),
-            student_profile_id=student_profile_id,
-            balance_credits=credits,
-            ledger_version=1,
-        )
+    wallet_id = uuid.uuid4()
+    wallet = StudentCreditWallet(
+        id=wallet_id,
+        student_profile_id=student_profile_id,
+        balance_credits=credits,
+        ledger_version=1,
     )
+    db.add(wallet)
+    await db.flush()
+    db.add(CreditTransaction(
+        id=uuid.uuid4(),
+        wallet_id=wallet_id,
+        transaction_type=CreditTransactionType.INITIAL_GRANT,
+        credit_delta=credits,
+        created_at=datetime.now(UTC),
+    ))
     await db.flush()
 
 
