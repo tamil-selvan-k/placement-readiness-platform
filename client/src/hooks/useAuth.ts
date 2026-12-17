@@ -17,7 +17,7 @@ interface UserMeResponse {
 function mapUser(r: UserMeResponse): User {
   const role = r.roles.includes('SUPER_ADMIN')
     ? 'SUPER_ADMIN'
-    : r.roles.includes('TRAINER')
+    : r.roles.includes('TRAINER') || r.roles.includes('ADMIN')
     ? 'TRAINER'
     : 'STUDENT'
   return { id: r.id, email: r.email, role, displayName: r.display_name, institutionId: r.institution_id }

@@ -1,6 +1,6 @@
 # Progress
 
-> **Last updated:** 2026-12-17T00:01:00Z
+> **Last updated:** 2026-12-17T10:25:00Z
 > **Updated by:** claude
 > **Platform version:** 0.15.0 | **SRS:** 1.3 | **Schema:** 1.3.1 | **Phase:** 15
 
@@ -10,7 +10,7 @@
 
 ### client — `0.15.0` — WS protocol fixes + Playwright E2E tests
 **Tech:** React 19 + TypeScript + Vite + Tailwind v4 + React Router v6 + TanStack Query v5 + Zustand
-**Last change:** WS protocol fixes (flatten send payload, fix handleMessage, remove token from URL, reconnect guard); RESPONSE_SUBMIT field rename response→response_text; PROCTORING_EVENT key+case fix; SECTION_TRANSITION field fix; TIMER_UPDATE field names fix; remove binary audio frames to interview WS; Playwright E2E tests (auth, student interview, trainer groups flows). 0 TS errors, 0 ESLint warnings.
+**Last change:** WS protocol fixes; Playwright E2E tests rewritten against real backend (no mocks); AuthInitializer for cookie-based session re-hydration on page reload; mapUser fix to handle ADMIN→TRAINER backend role; authStore.setLoading added; RequireAuth loading state; 9/13 E2E tests pass, 4 skipped (empty DB). 0 TS errors, 52 unit tests pass.
 
 **Pending:**
 - Implement TranscriptionWsClient to wire voice recording to /api/ws/transcribe
