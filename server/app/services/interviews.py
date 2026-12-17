@@ -19,6 +19,7 @@ from app.models.enums import (
     InterviewQuestionSource,
     InterviewQuestionStatus,
     MembershipStatus,
+    QuestionBankScope,
 )
 from app.models.interview import (
     CandidateResponse,
@@ -115,37 +116,30 @@ async def create_assignment(
     targets: list[tuple[uuid.UUID, uuid.UUID | None]] = []  # (student_profile_id, group_membership_id)
 
     if group_id is not None:
-        # Collect active group members
-        members_result = await db.execute(
-            select(GroupMembership).where(
+        # Collect active group members and their student_profile_ids in a single
+        # joined query — avoids N+1 sequential queries for large groups.
+        from app.models.institution import StudentInstitutionMembership
+
+        members_data_result = await db.execute(
+            select(GroupMembership.id, StudentInstitutionMembership.student_profile_id)
+            .join(
+                SessionEnrollment,
+                SessionEnrollment.id == GroupMembership.session_enrollment_id,
+            )
+            .join(
+                StudentInstitutionMembership,
+                StudentInstitutionMembership.id
+                == SessionEnrollment.student_institution_membership_id,
+            )
+            .where(
                 GroupMembership.student_group_id == group_id,
                 GroupMembership.membership_status == MembershipStatus.ACTIVE,
             )
         )
-        members = list(members_result.scalars().all())
-        if not members:
+        rows = members_data_result.all()
+        if not rows:
             raise ValidationError("Group has no active members")
-
-        for m in members:
-            # Get student_profile_id from the enrollment → membership chain
-            enroll = await db.execute(
-                select(SessionEnrollment).where(
-                    SessionEnrollment.id == m.session_enrollment_id
-                )
-            )
-            se = enroll.scalar_one_or_none()
-            if se is None:
-                continue
-            from app.models.institution import StudentInstitutionMembership
-
-            sim_result = await db.execute(
-                select(StudentInstitutionMembership).where(
-                    StudentInstitutionMembership.id == se.student_institution_membership_id
-                )
-            )
-            sim = sim_result.scalar_one_or_none()
-            if sim is not None:
-                targets.append((sim.student_profile_id, m.id))
+        targets = [(row.student_profile_id, row.id) for row in rows]
     else:
         assert student_profile_id is not None
         targets = [(student_profile_id, None)]
@@ -254,8 +248,16 @@ async def generate_interview_plan(
     config_snapshot: dict[str, Any],
     candidate_context: dict[str, Any],
     db: AsyncSession,
+    *,
+    institution_id: uuid.UUID | None = None,
 ) -> dict[str, Any]:
-    """Build the interview plan from configuration snapshot + question banks."""
+    """Build the interview plan from configuration snapshot + question banks.
+
+    *institution_id* is used to tenant-scope question bank lookups: only GLOBAL
+    banks and banks owned by the given institution are considered.
+    """
+    from sqlalchemy import or_
+
     duration_minutes = config_snapshot.get("default_duration_minutes", 30)
     total_seconds = duration_minutes * 60
     max_fu_q = config_snapshot.get("max_followups_per_question", 2)
@@ -278,11 +280,17 @@ async def generate_interview_plan(
         mandatory_ids: list[str] = []
 
         if job_role_id is not None:
-            # Fetch mandatory question IDs from published banks matching this job_role
+            # Fetch mandatory question IDs from published banks matching this job_role,
+            # scoped to GLOBAL banks or banks owned by the current institution.
+            scope_filter = or_(
+                QuestionBank.scope_type == QuestionBankScope.GLOBAL,
+                QuestionBank.institution_id == institution_id,
+            )
             banks_result = await db.execute(
                 select(QuestionBank).where(
                     QuestionBank.job_role_id == uuid.UUID(job_role_id),
                     QuestionBank.bank_status == BankStatus.PUBLISHED,
+                    scope_filter,
                 )
             )
             banks = list(banks_result.scalars().all())
@@ -451,8 +459,10 @@ async def start_interview(
                 "job_role_id": str(jt.job_role_id),
             }
 
-    # 5. Generate plan
-    plan = await generate_interview_plan(config_snapshot, candidate_context, db)
+    # 5. Generate plan (pass institution_id for tenant-scoped question bank lookup)
+    plan = await generate_interview_plan(
+        config_snapshot, candidate_context, db, institution_id=institution_id
+    )
 
     # 6. Create attempt
     attempt_number = await _next_attempt_number(
@@ -924,6 +934,7 @@ async def list_questions(
         select(InterviewQuestion)
         .where(InterviewQuestion.interview_attempt_id == attempt_id)
         .order_by(InterviewQuestion.sequence_number)
+        .limit(500)
     )
     return list(result.scalars().all())
 

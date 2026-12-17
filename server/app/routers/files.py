@@ -35,26 +35,9 @@ from app.services.files import (
 router = APIRouter(prefix="/files", tags=["files"])
 logger = logging.getLogger(__name__)
 
-# MIME types / extensions that indicate a resume / CV document
-_RESUME_MIME_TYPES: frozenset[str] = frozenset(
-    {
-        "application/pdf",
-        "text/plain",
-        "application/msword",
-        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-    }
-)
-_RESUME_EXTENSIONS: frozenset[str] = frozenset(
-    {".pdf", ".txt", ".doc", ".docx", ".cv", ".resume"}
-)
-
-
-def _is_text_extractable(mime_type: str) -> bool:
-    """Return True only for MIME types _decode_for_extraction can actually decode.
-
-    Avoids downloading binary files (PDF, DOCX) from S3 when we have no parser for them.
-    """
-    return mime_type == "text/plain" or mime_type.startswith("text/")
+# Only PDF resumes are accepted — deterministic parser requires PDF bytes.
+_RESUME_MIME_TYPES: frozenset[str] = frozenset({"application/pdf"})
+_RESUME_EXTENSIONS: frozenset[str] = frozenset({".pdf"})
 
 
 def _looks_like_resume(filename: str, mime_type: str) -> bool:
@@ -62,27 +45,6 @@ def _looks_like_resume(filename: str, mime_type: str) -> bool:
         return True
     lower = filename.lower()
     return any(lower.endswith(ext) for ext in _RESUME_EXTENSIONS)
-
-
-def _decode_for_extraction(mime_type: str, raw: bytes) -> str | None:
-    """Decode raw bytes to plain text for resume extraction.
-
-    Returns None for binary formats (PDF, DOCX, DOC) that require a dedicated
-    parser — passing their binary data through UTF-8/latin-1 produces garbled
-    content and wastes LLM budget.  Add pypdf / python-docx support here when
-    proper parsing is needed.
-    """
-    if mime_type == "text/plain" or mime_type.startswith("text/"):
-        try:
-            return raw.decode("utf-8")
-        except UnicodeDecodeError:
-            return raw.decode("latin-1", errors="replace")
-    logger.debug(
-        "Resume extraction skipped for binary MIME type %r — "
-        "add a parser (pypdf, python-docx) to handle this format",
-        mime_type,
-    )
-    return None
 
 
 # ---------------------------------------------------------------------------
@@ -204,9 +166,7 @@ async def confirm(
 
     asset = await confirm_upload(db, asset)
 
-    # Only download for text types — PDF/DOCX have no parser yet, so fetching
-    # up to 50 MB only to discard it wastes S3 bandwidth on every confirm.
-    if _looks_like_resume(asset.original_filename, asset.mime_type) and _is_text_extractable(asset.mime_type):
+    if _looks_like_resume(asset.original_filename, asset.mime_type):
         from app.services.storage import get_storage_backend
 
         backend = get_storage_backend()
@@ -219,14 +179,12 @@ async def confirm(
             # committed UPLOADED, so a download failure must not return 500 — the
             # client has no way to retry confirm and would be permanently stuck.
             try:
-                raw = await backend.download(asset.object_key)
-                file_text = _decode_for_extraction(asset.mime_type, raw)
-                if file_text is not None:
-                    from app.services.resume import extract_resume
+                pdf_bytes = await backend.download(asset.object_key)
+                from app.services.resume import extract_resume
 
-                    background_tasks.add_task(
-                        extract_resume, db, student_profile.id, file_text
-                    )
+                background_tasks.add_task(
+                    extract_resume, db, student_profile.id, pdf_bytes
+                )
             except Exception:
                 logger.exception(
                     "Resume extraction skipped — download failed for asset_id=%s "
@@ -433,15 +391,13 @@ async def upload(
         )
         student_profile = sp_result.scalar_one_or_none()
         if student_profile is not None:
-            file_text = _decode_for_extraction(mime_type, file_bytes)
-            if file_text is not None:
-                from app.services.resume import extract_resume
+            from app.services.resume import extract_resume
 
-                background_tasks.add_task(
-                    extract_resume,
-                    db,
-                    student_profile.id,
-                    file_text,
-                )
+            background_tasks.add_task(
+                extract_resume,
+                db,
+                student_profile.id,
+                file_bytes,
+            )
 
     return asset

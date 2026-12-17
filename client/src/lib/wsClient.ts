@@ -18,7 +18,8 @@ export class InterviewWsClient {
       ? apiBase.replace(/^http/, 'ws')
       : `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}`
     // /api prefix mirrors the nginx and Vite proxy rules that forward /api/* → FastAPI
-    const url = `${wsBase}/api/interviews/${attemptId}/ws${token ? `?token=${token}` : ''}`
+    // Token is sent via HTTP-only cookie — do not append to URL to avoid leaking into logs
+    const url = `${wsBase}/api/interviews/${attemptId}/ws`
     useWsStore.getState().setStatus('connecting')
     useWsStore.getState().setAttemptId(attemptId)
     this.ws = new WebSocket(url)
@@ -44,9 +45,9 @@ export class InterviewWsClient {
     useWsStore.getState().setAttemptId(null)
   }
 
-  send(type: string, data: unknown): void {
+  send(type: string, data: Record<string, unknown> = {}): void {
     if (this.ws?.readyState === WebSocket.OPEN) {
-      this.ws.send(JSON.stringify({ type, data }))
+      this.ws.send(JSON.stringify({ type, ...data }))
     }
   }
 
@@ -60,14 +61,22 @@ export class InterviewWsClient {
     if (this.reconnectAttempts >= this.maxReconnects) return
     const delay = Math.min(1000 * Math.pow(2, this.reconnectAttempts), 30000)
     this.reconnectAttempts++
+    // Null old socket's handlers before closing to prevent double-reconnect
+    if (this.ws) {
+      this.ws.onclose = null
+      this.ws.onerror = null
+      this.ws.close(1000)
+      this.ws = null
+    }
     setTimeout(() => this.connect(this.attemptId, this.token), delay)
   }
 
   private handleMessage(event: MessageEvent): void {
     try {
-      const parsed = JSON.parse(event.data as string) as { type: string; data: unknown }
-      const handlers = this.listeners.get(parsed.type)
-      handlers?.forEach((h) => h(parsed.data))
+      const parsed = JSON.parse(event.data as string) as Record<string, unknown>
+      const { type, ...rest } = parsed
+      const handlers = this.listeners.get(type as string)
+      handlers?.forEach((h) => h(rest))
       this.listeners.get('*')?.forEach((h) => h(parsed))
     } catch {
       // ignore parse errors

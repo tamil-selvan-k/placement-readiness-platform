@@ -6,7 +6,7 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -38,6 +38,47 @@ from app.services.llm import _PROVIDER_DEFAULTS, LLMError, create_llm_adapter
 from app.services.prompts import get_or_create_template
 
 logger = logging.getLogger(__name__)
+
+
+# ---------------------------------------------------------------------------
+# Rubric dimension sanitizer (prevents LLM prompt injection from DB-stored rubric data)
+# ---------------------------------------------------------------------------
+
+class RubricDimensionItem(BaseModel):
+    """Validated, sanitized rubric dimension — safe for embedding in LLM prompts."""
+
+    dimension_code: str
+    name: str
+    max_score: float
+    description: str = ""
+
+    @field_validator("dimension_code", "name", "description", mode="before")
+    @classmethod
+    def _truncate(cls, v: object) -> str:
+        return str(v)[:500] if v is not None else ""
+
+
+def _sanitize_rubric_dimensions(raw_dimensions: list[Any]) -> list[dict[str, Any]]:
+    """Validate and sanitise raw rubric dimension objects before prompt embedding.
+
+    Malformed or oversized items are silently dropped.  Only the validated,
+    truncated fields are included — raw JSON is never embedded verbatim.
+    """
+    result: list[dict[str, Any]] = []
+    for item in raw_dimensions:
+        if not isinstance(item, dict):
+            continue
+        try:
+            dim = RubricDimensionItem.model_validate(item)
+            result.append({
+                "dimension_code": dim.dimension_code,
+                "name": dim.name,
+                "max_score": dim.max_score,
+                "description": dim.description,
+            })
+        except Exception:
+            continue
+    return result
 
 
 # ---------------------------------------------------------------------------
@@ -225,9 +266,11 @@ async def run_evaluation(db: AsyncSession, attempt_id: str) -> None:
                 attempt_id, rubric_id,
             )
 
-    rubric_dimensions_text = json.dumps(
-        rubric.dimensions if rubric else [], indent=2
-    )
+    # Sanitize rubric dimensions before embedding in the prompt to prevent
+    # LLM prompt injection from DB-stored data.
+    raw_dims = rubric.dimensions if rubric else []
+    sanitized_dims = _sanitize_rubric_dimensions(raw_dims if isinstance(raw_dims, list) else [])
+    rubric_dimensions_text = json.dumps(sanitized_dims, indent=2)
 
     system_prompt = (
         "You are an expert technical interviewer evaluator. "

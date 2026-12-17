@@ -2,11 +2,15 @@
 
 import uuid
 from datetime import UTC, datetime, timedelta
+from typing import TYPE_CHECKING
 
 from jose import JWTError, jwt
 from passlib.context import CryptContext
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+
+if TYPE_CHECKING:
+    import redis.asyncio as aioredis
 
 from app.config import get_settings
 from app.exceptions import ConflictError, UnauthorizedError
@@ -39,6 +43,7 @@ def create_access_token(
     now = datetime.now(UTC)
     payload: dict[str, object] = {
         "sub": str(user_id),
+        "jti": str(uuid.uuid4()),
         "roles": roles,
         "iat": now,
         "exp": now + timedelta(minutes=_settings.ACCESS_TOKEN_EXPIRE_MINUTES),
@@ -55,12 +60,38 @@ def create_refresh_token(user_id: uuid.UUID) -> str:
     now = datetime.now(UTC)
     payload: dict[str, object] = {
         "sub": str(user_id),
+        "jti": str(uuid.uuid4()),
         "iat": now,
         "exp": now + timedelta(days=_settings.REFRESH_TOKEN_EXPIRE_DAYS),
         "type": "refresh",
     }
     token: str = jwt.encode(payload, _settings.JWT_SECRET_KEY, algorithm=_settings.JWT_ALGORITHM)
     return token
+
+
+async def consume_refresh_jti(
+    redis: "aioredis.Redis",
+    jti: str,
+    ttl_seconds: int,
+) -> bool:
+    """Mark a refresh token JTI as used.
+
+    Returns True if the JTI was successfully consumed (first use).
+    Returns False if the JTI was already present (replay attack).
+    Uses Redis SET NX EX for atomic check-and-set.
+    """
+    key = f"refresh:used:{jti}"
+    result = await redis.set(key, "1", nx=True, ex=ttl_seconds)
+    return result is True
+
+
+async def is_refresh_jti_consumed(
+    redis: "aioredis.Redis",
+    jti: str,
+) -> bool:
+    """Return True if the refresh JTI has already been consumed."""
+    key = f"refresh:used:{jti}"
+    return bool(await redis.exists(key))
 
 
 def decode_token(token: str) -> dict[str, object]:
