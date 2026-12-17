@@ -1,20 +1,18 @@
-"""File asset endpoints: presign, confirm, list, get, delete, local-upload."""
+"""File asset endpoints: presign, confirm, list, get, delete, upload."""
 
 from __future__ import annotations
 
-import asyncio
 import logging
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 import sqlalchemy as sa
-from fastapi import APIRouter, BackgroundTasks, Depends, Request, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, UploadFile
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.dependencies import get_db, require_active_user
-from app.models.enums import FileScanStatus, FileUploadStatus
 from app.models.file import FileAsset
 from app.models.identity import StudentProfile
 from app.schemas.files import (
@@ -25,7 +23,6 @@ from app.schemas.files import (
     PresignResponse,
 )
 from app.services.files import (
-    MAX_FILE_SIZE,
     confirm_upload,
     create_presign,
     get_download_url,
@@ -72,67 +69,6 @@ async def presign(
         upload_method="PUT",
         expires_at=asset.presign_expires_at,
     )
-
-
-@router.put("/{asset_id}/content", status_code=204)
-async def upload_local_content(
-    asset_id: str,
-    request: Request,
-    current_user: Any = Depends(require_active_user),
-    db: AsyncSession = Depends(get_db),
-) -> None:
-    """Accept raw bytes for local-backend presigned uploads (dev only).
-
-    After calling this, POST /files/{asset_id}/confirm to mark it UPLOADED.
-    """
-    from app.exceptions import ForbiddenError, NotFoundError, ValidationError
-    from app.services.storage import LocalStorageBackend, get_storage_backend
-
-    backend = get_storage_backend()
-    if not isinstance(backend, LocalStorageBackend):
-        raise ForbiddenError("Direct content upload is only available in local mode")
-
-    # Read the full body and validate size BEFORE acquiring the row lock so the
-    # lock is not held across the entire client upload network transfer.
-    body = await request.body()
-    if len(body) > MAX_FILE_SIZE:
-        raise ValidationError(
-            f"File exceeds maximum size of {MAX_FILE_SIZE // (1024 * 1024)} MB"
-        )
-
-    # SELECT FOR UPDATE: prevents a concurrent POST /confirm from transitioning
-    # the asset to UPLOADED between our status check and the byte write.
-    result = await db.execute(
-        sa.select(FileAsset)
-        .where(
-            FileAsset.id == asset_id,
-            FileAsset.deleted_at.is_(None),
-        )
-        .with_for_update()
-    )
-    asset = result.scalar_one_or_none()
-    if asset is None:
-        raise NotFoundError("File asset not found")
-    if str(asset.uploaded_by_user_id) != str(current_user.id):
-        raise ForbiddenError("Not your file")
-
-    # Reject if the presign has expired — mirrors the check in confirm_upload.
-    if asset.presign_expires_at is not None and datetime.now(UTC) > asset.presign_expires_at:
-        raise ValidationError(
-            f"Presign for asset {asset_id} expired at "
-            f"{asset.presign_expires_at.isoformat()}"
-        )
-
-    # Reject non-PENDING assets — prevents silent overwrite of confirmed bytes.
-    if asset.upload_status != FileUploadStatus.PENDING:
-        raise ForbiddenError("Asset is no longer PENDING — content cannot be replaced")
-
-    # Offload synchronous disk write to a thread so the event loop is not blocked
-    # for large files (up to 50 MB).
-    await asyncio.to_thread(backend.write_local, asset.object_key, body)
-
-    asset.size_bytes = len(body)
-    await db.commit()
 
 
 @router.post("/{asset_id}/confirm", response_model=ConfirmResponse)
@@ -233,57 +169,6 @@ async def list_attachments(
     return out
 
 
-@router.get("/{asset_id}/local-download")
-async def download_local(
-    asset_id: str,
-    current_user: Any = Depends(require_active_user),
-    db: AsyncSession = Depends(get_db),
-) -> Any:
-    """Serve a file stored in local mode (dev only) with ownership check.
-
-    Returns the raw bytes with the asset's original content-type.
-    This is the endpoint LocalStorageBackend.presign_get points to.
-    """
-    from fastapi.responses import Response
-
-    from app.exceptions import ForbiddenError, NotFoundError
-    from app.services.storage import LocalStorageBackend, get_storage_backend
-
-    backend = get_storage_backend()
-    if not isinstance(backend, LocalStorageBackend):
-        raise ForbiddenError("Not in local mode")
-
-    result = await db.execute(
-        sa.select(FileAsset).where(
-            FileAsset.id == asset_id,
-            FileAsset.deleted_at.is_(None),
-        )
-    )
-    asset = result.scalar_one_or_none()
-    if asset is None:
-        raise NotFoundError("File asset not found")
-    if str(asset.uploaded_by_user_id) != str(current_user.id):
-        raise ForbiddenError("Not your file")
-
-    # Only serve bytes for assets that have completed the confirm lifecycle.
-    if asset.upload_status not in (
-        FileUploadStatus.UPLOADED,
-        FileUploadStatus.PROCESSING,
-        FileUploadStatus.PROCESSED,
-    ):
-        raise NotFoundError("File is not yet available for download")
-
-    # Never serve quarantined content.
-    if asset.scan_status == FileScanStatus.QUARANTINED:
-        raise ForbiddenError("File has been quarantined and cannot be downloaded")
-
-    # Offload synchronous disk read to a thread to avoid blocking the event loop.
-    data = await asyncio.to_thread(backend.read_local, asset.object_key)
-    if data is None:
-        raise NotFoundError("File not found in local storage")
-    return Response(content=data, media_type=asset.mime_type)
-
-
 @router.get("/{asset_id}", response_model=AttachmentResponse)
 async def get_attachment(
     asset_id: str,
@@ -344,8 +229,8 @@ async def delete_attachment(
     asset.deleted_at = datetime.now(UTC)
     await db.commit()
 
-    # Always attempt storage delete — including PENDING assets that may have had
-    # bytes written via PUT /files/{id}/content before confirm was called.
+    # Always attempt storage delete — this cleans up S3 objects for both
+    # PENDING and confirmed assets.
     from app.services.storage import get_storage_backend
 
     backend = get_storage_backend()

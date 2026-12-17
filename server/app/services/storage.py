@@ -1,27 +1,25 @@
-"""Storage backend abstraction: local disk (dev) and S3 (production)."""
+"""Storage backend: AWS S3 only. No local-disk fallback."""
 
 from __future__ import annotations
 
-import contextlib
 import os
 import uuid
 from typing import Any, Protocol, runtime_checkable
 
 from app.config import get_settings
 
-_LOCAL_UPLOAD_DIR = "/tmp/uploads"
-_LOCAL_BASE_URL_ENV = "LOCAL_STORAGE_BASE_URL"
-
 
 @runtime_checkable
 class StorageBackend(Protocol):
-    """Protocol satisfied by both LocalStorageBackend and S3StorageBackend."""
+    """Protocol satisfied by S3StorageBackend."""
 
     async def presign_put(
         self, object_key: str, mime_type: str, expires_in: int
     ) -> str: ...
 
     async def presign_get(self, object_key: str, expires_in: int) -> str: ...
+
+    async def upload(self, object_key: str, data: bytes, mime_type: str) -> None: ...
 
     async def delete(self, object_key: str) -> None: ...
 
@@ -36,80 +34,6 @@ class StorageBackend(Protocol):
 
     @property
     def provider_name(self) -> str: ...
-
-
-class LocalStorageBackend:
-    """Dev-only backend that stores files in /tmp/uploads.
-
-    presign_put returns a URL pointing at the server's own
-    PUT /files/{asset_id}/content endpoint — the caller must replace
-    the {asset_id} placeholder after the FileAsset row is created.
-    presign_get similarly returns a template with _GET_PLACEHOLDER; callers
-    substitute the real asset id before returning the URL to the client.
-    """
-
-    _PLACEHOLDER = "__ASSET_ID__"
-    _GET_PLACEHOLDER = "__ASSET_ID_GET__"
-
-    def __init__(self, base_url: str = "http://localhost:8000") -> None:
-        self._base_url = base_url.rstrip("/")
-        os.makedirs(_LOCAL_UPLOAD_DIR, exist_ok=True)
-
-    @property
-    def bucket(self) -> str:
-        return "local"
-
-    @property
-    def provider_name(self) -> str:
-        return "local"
-
-    async def presign_put(
-        self, object_key: str, mime_type: str, expires_in: int
-    ) -> str:
-        # Returns a template URL; callers substitute the asset id.
-        return f"{self._base_url}/files/{self._PLACEHOLDER}/content"
-
-    async def presign_get(self, object_key: str, expires_in: int) -> str:
-        # Returns a template URL; get_download_url substitutes the real asset id.
-        return f"{self._base_url}/files/{self._GET_PLACEHOLDER}/local-download"
-
-    async def delete(self, object_key: str) -> None:
-        path = os.path.join(_LOCAL_UPLOAD_DIR, object_key.replace("/", "_"))
-        with contextlib.suppress(FileNotFoundError):
-            os.remove(path)
-
-    async def exists(self, object_key: str) -> bool:
-        path = os.path.join(_LOCAL_UPLOAD_DIR, object_key.replace("/", "_"))
-        return os.path.exists(path)
-
-    async def head(self, object_key: str) -> dict[str, int | bool]:
-        path = os.path.join(_LOCAL_UPLOAD_DIR, object_key.replace("/", "_"))
-        if not os.path.exists(path):
-            return {"exists": False, "size_bytes": 0}
-        return {"exists": True, "size_bytes": os.path.getsize(path)}
-
-    async def download(self, object_key: str) -> bytes:
-        import asyncio
-
-        # Use to_thread so disk I/O doesn't block the event loop (matches S3 backend).
-        data = await asyncio.to_thread(self.read_local, object_key)
-        if data is None:
-            raise FileNotFoundError(f"Object not found in local storage: {object_key}")
-        return data
-
-    def write_local(self, object_key: str, data: bytes) -> None:
-        """Write raw bytes to local storage (used by PUT /files/{id}/content)."""
-        os.makedirs(_LOCAL_UPLOAD_DIR, exist_ok=True)
-        path = os.path.join(_LOCAL_UPLOAD_DIR, object_key.replace("/", "_"))
-        with open(path, "wb") as fh:
-            fh.write(data)
-
-    def read_local(self, object_key: str) -> bytes | None:
-        path = os.path.join(_LOCAL_UPLOAD_DIR, object_key.replace("/", "_"))
-        if not os.path.exists(path):
-            return None
-        with open(path, "rb") as fh:
-            return fh.read()
 
 
 class S3StorageBackend:
@@ -129,7 +53,7 @@ class S3StorageBackend:
         self._secret_access_key = secret_access_key or None
         # Main-thread client used ONLY for local-computation presign calls
         # (generate_presigned_url makes no network I/O).  Network-bound ops
-        # (delete/head/download) create a fresh client inside asyncio.to_thread
+        # (upload/delete/head/download) create a fresh client inside asyncio.to_thread
         # to avoid credential-refresh races on shared botocore internal state.
         import boto3
         self._client = boto3.client(
@@ -182,6 +106,22 @@ class S3StorageBackend:
             aws_access_key_id=self._access_key_id,
             aws_secret_access_key=self._secret_access_key,
         )
+
+    async def upload(self, object_key: str, data: bytes, mime_type: str) -> None:
+        """Upload raw bytes directly to S3 (server-side upload path)."""
+        import asyncio
+
+        client = self._new_client()
+
+        def _put() -> None:
+            client.put_object(
+                Bucket=self._bucket,
+                Key=object_key,
+                Body=data,
+                ContentType=mime_type,
+            )
+
+        await asyncio.to_thread(_put)
 
     async def delete(self, object_key: str) -> None:
         import asyncio
@@ -249,20 +189,16 @@ _backend: StorageBackend | None = None
 
 
 def get_storage_backend() -> StorageBackend:
-    """Return the singleton storage backend (initialised once from settings)."""
+    """Return the singleton S3 storage backend (initialised once from settings)."""
     global _backend
     if _backend is None:
         settings = get_settings()
-        if settings.STORAGE_BACKEND == "s3":
-            _backend = S3StorageBackend(
-                bucket=settings.S3_BUCKET_NAME,
-                region=settings.AWS_REGION,
-                access_key_id=settings.AWS_ACCESS_KEY_ID,
-                secret_access_key=settings.AWS_SECRET_ACCESS_KEY,
-            )
-        else:
-            base_url = os.environ.get(_LOCAL_BASE_URL_ENV, "http://localhost:8000")
-            _backend = LocalStorageBackend(base_url=base_url)
+        _backend = S3StorageBackend(
+            bucket=settings.S3_BUCKET_NAME,
+            region=settings.AWS_REGION,
+            access_key_id=settings.AWS_ACCESS_KEY_ID,
+            secret_access_key=settings.AWS_SECRET_ACCESS_KEY,
+        )
     return _backend
 
 

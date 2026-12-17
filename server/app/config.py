@@ -71,8 +71,10 @@ class Settings(BaseSettings):
     RATE_LIMIT_DEFAULT_RPM: int = 100   # requests/minute per IP
     RATE_LIMIT_WS_RPM: int = 10        # WebSocket connections/minute per user
 
-    # File storage — set STORAGE_BACKEND=s3 to use S3; leave "local" for dev
-    STORAGE_BACKEND: str = "local"
+    # File storage — S3 is the only supported backend.
+    # STORAGE_BACKEND is accepted for backwards-compat with existing .env files but
+    # the value is never branched on; storage.py always uses S3StorageBackend.
+    STORAGE_BACKEND: str = "s3"
     AWS_ACCESS_KEY_ID: str = ""
     AWS_SECRET_ACCESS_KEY: str = ""
     AWS_REGION: str = "us-east-1"

@@ -1,18 +1,16 @@
 """File asset service: upload, presign, confirm, and store metadata."""
 
 import hashlib
-import os
 import uuid
 from datetime import UTC, datetime, timedelta
 
-from fastapi import UploadFile
+from fastapi import HTTPException, UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
 from app.models.enums import FileScanStatus, FileUploadStatus
 from app.models.file import FileAsset
 from app.services.storage import (
-    LocalStorageBackend,
     get_storage_backend,
     new_object_key,
 )
@@ -81,11 +79,6 @@ async def create_presign(
     await db.flush()
     await db.commit()
     await db.refresh(asset)
-
-    # For local backend: substitute the placeholder with the real asset id
-    upload_url = upload_url.replace(
-        LocalStorageBackend._PLACEHOLDER, str(asset.id)
-    )
 
     return asset, upload_url
 
@@ -168,17 +161,12 @@ async def get_download_url(asset: FileAsset) -> str | None:
     settings = get_settings()
     backend = get_storage_backend()
     url = await backend.presign_get(asset.object_key, settings.S3_PRESIGN_EXPIRY_SECONDS)
-    # For local backend: substitute the asset-id placeholder with the real id.
-    url = url.replace(LocalStorageBackend._GET_PLACEHOLDER, str(asset.id))
     return url
 
 
 # ---------------------------------------------------------------------------
-# Legacy server-side upload (kept for CSV imports and /files/upload endpoint)
+# Server-side upload (used by CSV imports and /files/upload endpoint)
 # ---------------------------------------------------------------------------
-
-# Local storage directory (legacy — only used by the old upload_file function)
-_UPLOAD_DIR = "/tmp/uploads"
 
 
 async def upload_file(
@@ -186,7 +174,11 @@ async def upload_file(
     file: UploadFile,
     uploaded_by_user_id: uuid.UUID,
 ) -> FileAsset:
-    """Read the uploaded file, store to local disk, and create a FileAsset row."""
+    """Read the uploaded file, store to S3, and create a FileAsset row.
+
+    Raises HTTPException(500) if the S3 upload fails — never falls back to
+    local disk.
+    """
     from app.exceptions import ValidationError
 
     content = await file.read()
@@ -195,26 +187,30 @@ async def upload_file(
         raise ValidationError(f"File exceeds maximum size of {MAX_FILE_SIZE // (1024*1024)} MB")
 
     mime_type = file.content_type or "application/octet-stream"
-
     checksum = hashlib.sha256(content).hexdigest()
 
-    os.makedirs(_UPLOAD_DIR, exist_ok=True)
-    object_key = f"{uuid.uuid4()}/{file.filename or 'file'}"
-    dest = os.path.join(_UPLOAD_DIR, object_key.replace("/", "_"))
-    with open(dest, "wb") as f:
-        f.write(content)
+    backend = get_storage_backend()
+    object_key = new_object_key(file.filename or "file")
+
+    try:
+        await backend.upload(object_key, content, mime_type)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500,
+            detail="File upload failed: could not write to storage",
+        ) from exc
 
     asset = FileAsset(
         uploaded_by_user_id=uploaded_by_user_id,
-        storage_provider="local",
-        bucket_name="local",
+        storage_provider=backend.provider_name,
+        bucket_name=backend.bucket,
         object_key=object_key,
         original_filename=file.filename or "unknown",
         mime_type=mime_type,
         size_bytes=size,
         checksum_sha256=checksum,
         upload_status=FileUploadStatus.UPLOADED,
-        scan_status=FileScanStatus.CLEAN,
+        scan_status=FileScanStatus.PENDING,
         created_at=datetime.now(UTC),
     )
     db.add(asset)
