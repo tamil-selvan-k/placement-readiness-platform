@@ -1,6 +1,6 @@
 # Progress
 
-> **Last updated:** 2026-12-17T17:00:00Z
+> **Last updated:** 2026-12-17T18:00:00Z
 > **Updated by:** claude
 > **Platform version:** 0.15.0 | **SRS:** 1.3 | **Schema:** 1.3.1 | **Phase:** 15
 
@@ -8,9 +8,9 @@
 
 ## Services
 
-### client — `0.15.0` — UI redesign: landing page + wireframe alignment
+### client — `0.15.0` — interactive login + landing polish
 **Tech:** React 19 + TypeScript + Vite + Tailwind v4 + React Router v6 + TanStack Query v5 + Zustand
-**Last change:** UI redesign to match blue-theme wireframe: new LandingPage (hero, features, stats, testimonials); Login/Register split layout (blue left panel + white right form); Sidebar PlaceReady branding; AdminDashboard inline SVG usage chart + quick action buttons; TrainersPage redesigned as IAM page (search, role filter, active toggle, combined admin+trainer list). 0 TS errors, ESLint clean.
+**Last change:** LoginPage left panel: animated gradient, 4 floating stat cards, AnimatedInterviewCard state machine, concentric pulse rings, cycling tagline; right panel: floating label inputs, aria attributes, SSO button removed. LandingPage: IntersectionObserver scroll-entrance animations. Resume Builder + Skill Analytics feature cards temporarily hidden. 0 TS errors.
 
 **Pending:**
 - Implement TranscriptionWsClient to wire voice recording to /api/ws/transcribe
