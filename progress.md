@@ -1,6 +1,6 @@
 # Progress
 
-> **Last updated:** 2026-12-17T10:55:00Z
+> **Last updated:** 2026-12-17T12:30:00Z
 > **Updated by:** claude
 > **Platform version:** 0.15.0 | **SRS:** 1.3 | **Schema:** 1.3.1 | **Phase:** 15
 
@@ -87,3 +87,4 @@ Mon Dec 14 13:56:35 UTC 2026
 | 2026-12-16 | Client P14 — Super Admin Experience: AdminDashboard, InstitutionsPage, InstitutionDetailPage, TrainersPage, TrainerDetailPage, ConfigurationsPage, QuestionsPage, RubricsPage, TransfersPage, AnalyticsPage; useAdmin.ts hook (28 hooks); 10 admin tests; 52 total tests passing; tsc + eslint + vitest all clean. |
 | 2026-12-16 | Client P13+P14 review — 8 bugs fixed: GroupKey interface/payload field names corrected to match server schema; handleImportExecute step-3 advance guarded; useAllUsers/useStudentsInScope server role-param bypass fixed with client-side filtering; StudentsPage broken cross-student attempt filter removed; missing-endpoint hooks set retry:false; REVOKED key status color added. 52 tests passing. |
 | 2026-12-17 | Phase 15 hardening: AuditService, OutboxPublisher+worker, RequestLoggingMiddleware, RateLimitMiddleware (Redis sliding-window), ErrorHandlerMiddleware, DB pool tuning, Redis cache helper, migration 0006 indexes, 12 tenant isolation tests, 6 integration stubs, Playwright E2E (auth/student/trainer flows). PDF resume parser replaces LLM. xhigh code-review: WS protocol fixes (flatten payload, reconnect guard, proctoring key/case, timer fields, section field, audio frames removed), WS cross-instance Redis pub/sub kick, credit debit commit, JTI refresh token rotation, rubric prompt injection sanitization, search limit guard, question bank tenant scope, N+1 fix, JWT_SECRET_KEY prod guard. 313 server tests + 0 TS/ESLint errors. |
+| 2026-12-17 | CI E2E pipeline: added `e2e` job to .github/workflows/ci.yml — postgres:16 + redis:7 services, Python 3.12, alembic migrate, seed_e2e_users.py (new script wraps seed.py + verifies 4 accounts via API login), Playwright Chromium install, Vite dev server, playwright test run, artifact upload on failure. E2E job `needs: [client, server]`. Fixed client job: added ESLint + unit tests. |
