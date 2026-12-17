@@ -116,11 +116,33 @@ async def redeem_group_key(
 
     # Idempotency: if the client sent a key and we already processed it, return
     # the original result without re-executing any side effects.
+    #
+    # Only applies to authenticated users — we can scope the lookup to their
+    # identity and avoid leaking another user's membership data.  For the
+    # unauthenticated/new-user path (current_user is None) we skip the early
+    # return entirely; the DB unique constraint on redemption_idempotency_key
+    # still guarantees exactly-once semantics via the IntegrityError recovery
+    # block below.
     key_hash = _hash_key(data.key_value)
-    if data.idempotency_key is not None:
+    if data.idempotency_key is not None and current_user is not None:
         existing_gm_result = await db.execute(
-            select(GroupMembership).where(
+            select(GroupMembership)
+            .join(
+                SessionEnrollment,
+                GroupMembership.session_enrollment_id == SessionEnrollment.id,
+            )
+            .join(
+                StudentInstitutionMembership,
+                SessionEnrollment.student_institution_membership_id
+                == StudentInstitutionMembership.id,
+            )
+            .join(
+                StudentProfile,
+                StudentInstitutionMembership.student_profile_id == StudentProfile.id,
+            )
+            .where(
                 GroupMembership.redemption_idempotency_key == data.idempotency_key,
+                StudentProfile.user_id == current_user.id,
             )
         )
         existing_gm = existing_gm_result.scalar_one_or_none()
@@ -315,11 +337,35 @@ async def redeem_group_key(
             and _IDEMPOTENCY_CONSTRAINT in str(exc.orig)
         )
         if is_idempotency_race:
-            won_result = await db.execute(
-                select(GroupMembership).where(
-                    GroupMembership.redemption_idempotency_key == data.idempotency_key,
-                )
+            # For existing (authenticated) users, scope the recovery
+            # lookup to the current user so we never return another
+            # user's membership data.  For the new-user path the user
+            # row was rolled back, so we cannot join through
+            # StudentProfile — but the race loser is by definition the
+            # *same person* (same email / idempotency_key) so the
+            # unscoped fallback is safe.
+            recovery_query = select(GroupMembership).where(
+                GroupMembership.redemption_idempotency_key == data.idempotency_key,
             )
+            if not is_new_user:
+                recovery_query = (
+                    recovery_query.join(
+                        SessionEnrollment,
+                        GroupMembership.session_enrollment_id == SessionEnrollment.id,
+                    )
+                    .join(
+                        StudentInstitutionMembership,
+                        SessionEnrollment.student_institution_membership_id
+                        == StudentInstitutionMembership.id,
+                    )
+                    .join(
+                        StudentProfile,
+                        StudentInstitutionMembership.student_profile_id
+                        == StudentProfile.id,
+                    )
+                    .where(StudentProfile.user_id == current_user.id)
+                )
+            won_result = await db.execute(recovery_query)
             won_gm = won_result.scalar_one_or_none()
             if won_gm is not None:
                 won_group = await db.get(StudentGroup, won_gm.student_group_id)
