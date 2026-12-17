@@ -64,6 +64,9 @@ class Settings(BaseSettings):
     DB_MAX_OVERFLOW: int = 20
     DB_POOL_RECYCLE: int = 3600  # seconds
 
+    # Environment — "production" | "development" | "test"
+    ENVIRONMENT: str = "production"
+
     # Rate limiting
     RATE_LIMIT_DEFAULT_RPM: int = 100   # requests/minute per IP
     RATE_LIMIT_WS_RPM: int = 10        # WebSocket connections/minute per user

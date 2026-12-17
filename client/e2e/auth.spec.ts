@@ -27,6 +27,7 @@ test.describe('Authentication', () => {
   });
 
   test('redirects to dashboard after successful login', async ({ page }) => {
+    await page.context().clearCookies();
     await page.goto('/login');
 
     await page.getByLabel(/email/i).or(page.locator('input[type="email"]')).first().fill('trainer@prp.com');
@@ -53,6 +54,7 @@ test.describe('Authentication', () => {
   });
 
   test('displays user name in navbar after login', async ({ page }) => {
+    await page.context().clearCookies();
     await page.goto('/login');
 
     await page.getByLabel(/email/i).or(page.locator('input[type="email"]')).first().fill('trainer@prp.com');
@@ -61,7 +63,7 @@ test.describe('Authentication', () => {
 
     await expect(page).not.toHaveURL(/\/login/, { timeout: 8000 });
 
-    // The header should display the logged-in user's name
-    await expect(page.locator('header, nav').first()).toBeVisible({ timeout: 5000 });
+    // The header must display the logged-in user's display name (real backend: "Demo Trainer")
+    await expect(page.locator('header')).toContainText('Demo Trainer', { timeout: 5000 });
   });
 });

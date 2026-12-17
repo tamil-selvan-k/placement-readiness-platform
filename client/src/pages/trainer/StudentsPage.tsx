@@ -53,8 +53,8 @@ export default function StudentsPage() {
           description={search ? 'No students match your search.' : 'Students in your sessions will appear here.'}
         />
       ) : (
-        <div className="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden">
-          <table className="min-w-full text-sm">
+        <div className="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-x-auto">
+          <table className="min-w-[600px] w-full text-sm">
             <thead className="bg-slate-50 border-b border-slate-100">
               <tr>
                 <th className="px-5 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">Student</th>

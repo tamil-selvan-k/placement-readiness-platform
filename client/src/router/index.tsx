@@ -1,9 +1,9 @@
-import { createBrowserRouter, Navigate } from 'react-router-dom'
+import { createBrowserRouter } from 'react-router-dom'
 import { AppLayout } from '../components/layout/AppLayout'
 import { RequireAuth } from '../components/guards/RequireAuth'
 import { RequireRole } from '../components/guards/RequireRole'
-import { useAuthStore } from '../stores/authStore'
 
+import LandingPage from '../pages/LandingPage'
 import LoginPage from '../pages/auth/LoginPage'
 import RegisterPage from '../pages/auth/RegisterPage'
 
@@ -26,6 +26,7 @@ import StudentsPage from '../pages/trainer/StudentsPage'
 import TrainerCreditsPage from '../pages/trainer/CreditsPage'
 import ReportsPage from '../pages/trainer/ReportsPage'
 
+import NotFoundPage from '../pages/NotFoundPage'
 import AdminDashboard from '../pages/admin/AdminDashboard'
 import InstitutionsPage from '../pages/admin/InstitutionsPage'
 import InstitutionDetailPage from '../pages/admin/InstitutionDetailPage'
@@ -37,14 +38,6 @@ import ConfigurationsPage from '../pages/admin/ConfigurationsPage'
 import TransfersPage from '../pages/admin/TransfersPage'
 import AnalyticsPage from '../pages/admin/AnalyticsPage'
 
-function RootRedirect() {
-  const isAuthenticated = useAuthStore.getState().isAuthenticated
-  const user = useAuthStore.getState().user
-  if (!isAuthenticated) return <Navigate to="/login" replace />
-  if (user?.role === 'STUDENT') return <Navigate to="/student/" replace />
-  if (user?.role === 'TRAINER') return <Navigate to="/trainer/" replace />
-  return <Navigate to="/admin/" replace />
-}
 
 export const router = createBrowserRouter([
   { path: '/login', element: <LoginPage /> },
@@ -113,5 +106,6 @@ export const router = createBrowserRouter([
       { path: 'analytics', element: <AnalyticsPage /> },
     ],
   },
-  { path: '/', element: <RootRedirect /> },
+  { path: '/', element: <LandingPage /> },
+  { path: '*', element: <NotFoundPage /> },
 ])

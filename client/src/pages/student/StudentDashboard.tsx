@@ -66,15 +66,15 @@ export default function StudentDashboard() {
 
   return (
     <PageContainer className="bg-blue-50 min-h-screen">
-      <div className="mb-8 flex items-center justify-between">
+      <div className="mb-8 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <p className="text-xs font-semibold tracking-widest uppercase text-blue-600 mb-1">
             Student portal
           </p>
           <h1 className="text-3xl font-bold text-blue-900">Dashboard</h1>
         </div>
-        <Link to="/student/interviews/new">
-          <Button size="md" className="rounded-full">
+        <Link to="/student/interviews/new" className="sm:flex-shrink-0">
+          <Button size="md" className="rounded-full w-full sm:w-auto">
             <Plus className="w-4 h-4" />
             Start Self-Service Interview
           </Button>
@@ -82,7 +82,7 @@ export default function StudentDashboard() {
       </div>
 
       {/* Stats row */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-5 mb-8">
+      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-5 mb-8">
         {/* Profile completion */}
         <div className="bg-white rounded-2xl shadow-sm border border-blue-100 p-6">
           <p className="text-xs font-semibold tracking-widest uppercase text-blue-600 mb-3">

@@ -1,14 +1,15 @@
 import { useState } from 'react'
 import type { ReactNode } from 'react'
-import { Moon, Sun, ChevronDown, LogOut, User } from 'lucide-react'
+import { Moon, Sun, ChevronDown, LogOut, User, Menu } from 'lucide-react'
 import { useAuthStore } from '../../stores/authStore'
 import { useLogout } from '../../hooks/useAuth'
 
 interface HeaderProps {
   breadcrumbs?: ReactNode
+  onMenuToggle?: () => void
 }
 
-export function Header({ breadcrumbs }: HeaderProps) {
+export function Header({ breadcrumbs, onMenuToggle }: HeaderProps) {
   const user = useAuthStore((s) => s.user)
   const { mutate: logout } = useLogout()
   const [menuOpen, setMenuOpen] = useState(false)
@@ -20,8 +21,18 @@ export function Header({ breadcrumbs }: HeaderProps) {
   }
 
   return (
-    <header className="h-16 bg-white border-b border-gray-200 flex items-center justify-between px-6 flex-shrink-0">
-      <div>{breadcrumbs}</div>
+    <header className="h-16 bg-white border-b border-gray-200 flex items-center justify-between px-4 sm:px-6 flex-shrink-0">
+      <div className="flex items-center gap-3">
+        {/* Hamburger — mobile only */}
+        <button
+          onClick={onMenuToggle}
+          className="md:hidden p-2 rounded-md text-gray-500 hover:bg-gray-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
+          aria-label="Open navigation"
+        >
+          <Menu size={20} />
+        </button>
+        <div>{breadcrumbs}</div>
+      </div>
       <div className="flex items-center gap-3">
         <button
           onClick={toggleDarkMode}
@@ -34,7 +45,7 @@ export function Header({ breadcrumbs }: HeaderProps) {
           <div className="relative">
             <button
               onClick={() => setMenuOpen((prev) => !prev)}
-              className="flex items-center gap-2 px-3 py-1.5 rounded-md hover:bg-gray-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className="flex items-center gap-2 px-2 sm:px-3 py-1.5 rounded-md hover:bg-gray-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
               aria-haspopup="true"
               aria-expanded={menuOpen}
             >
@@ -44,7 +55,7 @@ export function Header({ breadcrumbs }: HeaderProps) {
               >
                 {user.displayName.charAt(0).toUpperCase()}
               </div>
-              <span className="text-sm font-medium text-gray-700">{user.displayName}</span>
+              <span className="hidden sm:block text-sm font-medium text-gray-700">{user.displayName}</span>
               <ChevronDown size={14} className="text-gray-500" />
             </button>
             {menuOpen && (

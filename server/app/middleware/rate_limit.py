@@ -13,6 +13,8 @@ Algorithm: sliding window using Redis sorted sets.
 Returns 429 with ``Retry-After: 60`` when the limit is exceeded.
 """
 
+import base64
+import json
 import time
 import uuid
 
@@ -40,15 +42,24 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
         settings = get_settings()
 
+        # Skip rate limiting entirely in test environment (E2E test suites hit
+        # the same backend repeatedly from one IP and would otherwise self-rate-limit).
+        if settings.ENVIRONMENT == "test":
+            return await call_next(request)
+
         # --- Determine which limit applies ---
         path = request.url.path
         is_ws_interview = path.startswith(_WS_PATH_PREFIX) and path.endswith(_WS_PATH_SUFFIX)
 
         if is_ws_interview:
             limit = settings.RATE_LIMIT_WS_RPM
-            # For WS endpoints try to identify by user; fall back to IP.
-            token: str | None = request.query_params.get("token")
-            key_id = f"ws:{token}" if token else f"ip:{_client_ip(request)}"
+            # Identify by stable user_id (sub claim) so token rotation can't
+            # reset the counter; fall back to IP if the token is absent/malformed.
+            token: str | None = (
+                request.cookies.get("access_token") or request.query_params.get("token")
+            )
+            user_id = _user_id_from_token(token) if token else None
+            key_id = f"ws:user:{user_id}" if user_id else f"ip:{_client_ip(request)}"
         else:
             limit = settings.RATE_LIMIT_DEFAULT_RPM
             key_id = f"ip:{_client_ip(request)}"
@@ -93,6 +104,26 @@ def _get_redis() -> aioredis.Redis:
     return _get_redis_pool()
 
 
+def _user_id_from_token(token: str) -> str | None:
+    """Extract the ``sub`` claim from a JWT without signature verification.
+
+    Used only for rate-limit key derivation — the token is fully verified later
+    by ``_authenticate_ws_token``.  Returns ``None`` on any parse failure.
+    """
+    try:
+        parts = token.split(".")
+        if len(parts) != 3:
+            return None
+        payload_b64 = parts[1]
+        padding = 4 - len(payload_b64) % 4
+        payload_b64 += "=" * (padding % 4)
+        payload: dict[str, object] = json.loads(base64.b64decode(payload_b64))
+        sub = payload.get("sub")
+        return str(sub) if sub else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
 async def _check_sliding_window(
     redis: aioredis.Redis,
     key: str,
@@ -111,4 +142,4 @@ async def _check_sliding_window(
         results = await pipe.execute()
 
     count: int = results[2]
-    return count > limit
+    return count >= limit

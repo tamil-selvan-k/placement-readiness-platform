@@ -8,6 +8,7 @@ Responsibilities:
 """
 
 import logging
+import re
 import time
 import uuid
 
@@ -30,8 +31,9 @@ class RequestLoggingMiddleware(BaseHTTPMiddleware):
     """
 
     async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
-        # 1. Resolve request ID
-        request_id = request.headers.get("X-Request-Id") or str(uuid.uuid4())
+        # 1. Resolve request ID — sanitise caller-supplied value to prevent log injection
+        raw_id = request.headers.get("X-Request-Id") or str(uuid.uuid4())
+        request_id = re.sub(r"[\r\n\x00-\x1f\x7f]", "", raw_id)[:64] or str(uuid.uuid4())
         request.state.request_id = request_id
 
         # 2. Time the downstream call

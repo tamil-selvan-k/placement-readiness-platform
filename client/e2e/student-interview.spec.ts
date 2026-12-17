@@ -13,6 +13,7 @@ import { test, expect } from '@playwright/test';
 type Page = import('@playwright/test').Page;
 
 async function loginAsStudent(page: Page): Promise<void> {
+  await page.context().clearCookies();
   await page.goto('/login');
   await page.getByLabel(/email/i).or(page.locator('input[type="email"]')).first().fill('alice.kumar@prp.com');
   await page.getByLabel(/password/i).or(page.locator('input[type="password"]')).first().fill('Student@123');

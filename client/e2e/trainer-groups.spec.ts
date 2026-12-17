@@ -13,6 +13,8 @@ import { test, expect } from '@playwright/test';
 type Page = import('@playwright/test').Page;
 
 async function loginAsTrainer(page: Page): Promise<void> {
+  // Clear cookies so retries start clean (retries reuse the same browser context).
+  await page.context().clearCookies();
   await page.goto('/login');
   await page.getByLabel(/email/i).or(page.locator('input[type="email"]')).first().fill('trainer@prp.com');
   await page.getByLabel(/password/i).or(page.locator('input[type="password"]')).first().fill('Trainer@123');
@@ -28,8 +30,8 @@ test.describe('Trainer Group Management', () => {
 
   test('trainer dashboard loads without errors', async ({ page }) => {
     await loginAsTrainer(page);
-    // The AppLayout renders a header/nav — just check the layout is there
-    await expect(page.locator('header, nav, [role="navigation"]').first()).toBeVisible({ timeout: 5000 });
+    // The AppLayout top <header> is always visible (the sidebar nav is md:hidden on mobile).
+    await expect(page.locator('header').first()).toBeVisible({ timeout: 5000 });
   });
 
   test('sessions page loads', async ({ page }) => {
@@ -60,11 +62,14 @@ test.describe('Trainer Group Management', () => {
 
     const nameInput = page.getByLabel(/name/i).or(page.locator('input[name="name"]')).first();
     await expect(nameInput).toBeVisible({ timeout: 3000 });
-    await nameInput.fill('E2E Test Group');
+    // Unique name prevents accumulation of identical rows across runs.
+    // No delete endpoint exists; periodic manual cleanup of E2E_ rows is needed.
+    const groupName = `E2E_${Date.now()}`;
+    await nameInput.fill(groupName);
 
     const submitButton = page.getByRole('button', { name: /create|save|submit|confirm/i }).last();
     await submitButton.click();
 
-    await expect(page.getByText('E2E Test Group')).toBeVisible({ timeout: 5000 });
+    await expect(page.getByText(groupName)).toBeVisible({ timeout: 5000 });
   });
 });

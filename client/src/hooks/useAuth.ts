@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import type { UseMutationResult, UseQueryResult } from '@tanstack/react-query'
 import api from '../lib/api'
+import { mapRole } from '../lib/mapRole'
 import type { User } from '../stores/authStore'
 import { useAuthStore } from '../stores/authStore'
 
@@ -15,12 +16,7 @@ interface UserMeResponse {
 }
 
 function mapUser(r: UserMeResponse): User {
-  const role = r.roles.includes('SUPER_ADMIN')
-    ? 'SUPER_ADMIN'
-    : r.roles.includes('TRAINER') || r.roles.includes('ADMIN')
-    ? 'TRAINER'
-    : 'STUDENT'
-  return { id: r.id, email: r.email, role, displayName: r.display_name, institutionId: r.institution_id }
+  return { id: r.id, email: r.email, role: mapRole(r.roles), displayName: r.display_name, institutionId: r.institution_id }
 }
 
 interface LoginPayload {

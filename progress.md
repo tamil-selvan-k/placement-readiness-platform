@@ -1,6 +1,6 @@
 # Progress
 
-> **Last updated:** 2026-12-17T10:25:00Z
+> **Last updated:** 2026-12-17T17:00:00Z
 > **Updated by:** claude
 > **Platform version:** 0.15.0 | **SRS:** 1.3 | **Schema:** 1.3.1 | **Phase:** 15
 
@@ -8,16 +8,16 @@
 
 ## Services
 
-### client — `0.15.0` — WS protocol fixes + Playwright E2E tests
+### client — `0.15.0` — UI redesign: landing page + wireframe alignment
 **Tech:** React 19 + TypeScript + Vite + Tailwind v4 + React Router v6 + TanStack Query v5 + Zustand
-**Last change:** WS protocol fixes; Playwright E2E tests rewritten against real backend (no mocks); AuthInitializer for cookie-based session re-hydration on page reload; mapUser fix to handle ADMIN→TRAINER backend role; authStore.setLoading added; RequireAuth loading state; 9/13 E2E tests pass, 4 skipped (empty DB). 0 TS errors, 52 unit tests pass.
+**Last change:** UI redesign to match blue-theme wireframe: new LandingPage (hero, features, stats, testimonials); Login/Register split layout (blue left panel + white right form); Sidebar PlaceReady branding; AdminDashboard inline SVG usage chart + quick action buttons; TrainersPage redesigned as IAM page (search, role filter, active toggle, combined admin+trainer list). 0 TS errors, ESLint clean.
 
 **Pending:**
 - Implement TranscriptionWsClient to wire voice recording to /api/ws/transcribe
 
 ### server — `0.15.0` — Phase 15 hardening + security/protocol fixes
 **Tech:** Python FastAPI + SQLAlchemy 2.0 + Alembic + PyJWT + Redis + httpx + boto3
-**Last change:** Phase 15 (AuditService, OutboxPublisher+worker, RequestLoggingMiddleware, RateLimitMiddleware, ErrorHandlerMiddleware, DB pool tuning, Redis cache helper, migration 0006 indexes, tenant isolation tests, integration stubs); PDF resume parser replaces LLM extraction; security fixes (WS cross-instance Redis pub/sub kick, credit debit commit, refresh token JTI, rubric prompt injection, search limit, JWT_SECRET_KEY prod guard, secure= cookie flag); N+1 fix in create_assignment; question bank tenant scope; list_questions limit; migration 0003 downgrade fix. 313 tests, ruff+mypy clean.
+**Last change:** Added ENVIRONMENT setting (production/development/test); rate limiter bypassed when ENVIRONMENT=test so CI E2E suite doesn't self-rate-limit across 13 sequential tests from same IP. Phase 15 hardening complete, ruff+mypy clean.
 
 **Pending:**
 - GPU deployment config for transcription-service
@@ -87,3 +87,4 @@ Mon Dec 14 13:56:35 UTC 2026
 | 2026-12-16 | Client P14 — Super Admin Experience: AdminDashboard, InstitutionsPage, InstitutionDetailPage, TrainersPage, TrainerDetailPage, ConfigurationsPage, QuestionsPage, RubricsPage, TransfersPage, AnalyticsPage; useAdmin.ts hook (28 hooks); 10 admin tests; 52 total tests passing; tsc + eslint + vitest all clean. |
 | 2026-12-16 | Client P13+P14 review — 8 bugs fixed: GroupKey interface/payload field names corrected to match server schema; handleImportExecute step-3 advance guarded; useAllUsers/useStudentsInScope server role-param bypass fixed with client-side filtering; StudentsPage broken cross-student attempt filter removed; missing-endpoint hooks set retry:false; REVOKED key status color added. 52 tests passing. |
 | 2026-12-17 | Phase 15 hardening: AuditService, OutboxPublisher+worker, RequestLoggingMiddleware, RateLimitMiddleware (Redis sliding-window), ErrorHandlerMiddleware, DB pool tuning, Redis cache helper, migration 0006 indexes, 12 tenant isolation tests, 6 integration stubs, Playwright E2E (auth/student/trainer flows). PDF resume parser replaces LLM. xhigh code-review: WS protocol fixes (flatten payload, reconnect guard, proctoring key/case, timer fields, section field, audio frames removed), WS cross-instance Redis pub/sub kick, credit debit commit, JTI refresh token rotation, rubric prompt injection sanitization, search limit guard, question bank tenant scope, N+1 fix, JWT_SECRET_KEY prod guard. 313 server tests + 0 TS/ESLint errors. |
+| 2026-12-17 | CI E2E pipeline: added `e2e` job to .github/workflows/ci.yml — postgres:16 + redis:7 services, Python 3.12, alembic migrate, seed_e2e_users.py (new script wraps seed.py + verifies 4 accounts via API login), Playwright Chromium install, Vite dev server, playwright test run, artifact upload on failure. E2E job `needs: [client, server]`. Fixed client job: added ESLint + unit tests. |

@@ -1,17 +1,14 @@
-"""Add covering indexes for common dashboard query patterns.
+"""Add performance indexes for dashboard query patterns.
 
-These indexes target the most expensive queries identified in Phase 15 audit:
+Indexes added:
+1. ``audit_log(institution_id, occurred_at DESC)`` — recent audit events per institution
+   (ix_audit_log_institution_occurred already exists from 0001 ORM; this adds a
+    DESC variant and is guarded with IF NOT EXISTS)
+2. ``interview_attempt(attempt_status, created_at DESC)`` — fast status-ordered listing
+3. ``interview_attempt(interview_configuration_id, created_at DESC)`` — config-scoped listing
 
-1. ``interview_attempt(institution_id, created_at DESC)``
-   — trainer/super-admin dashboard: "latest N attempts for institution"
-
-2. ``interview_attempt(institution_id, attempt_status)``
-   — dashboard status breakdown: count by status per institution
-
-3. ``audit_log(institution_id, occurred_at DESC)``
-   — audit trail: "recent events for institution" (index already exists via
-     ix_audit_log_institution_occurred; this migration is a no-op for it and
-     only adds the attempt indexes)
+Note: interview_attempt has no institution_id column; institution scope is via
+interview_configuration_id → interview_configuration.institution_id.
 
 Revision ID: 0006
 Revises: 0005
@@ -29,39 +26,26 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
-    # 1. interview_attempt — institution + time-ordered access
-    op.create_index(
-        "ix_interview_attempt_institution_created",
-        "interview_attempt",
-        ["institution_id", "created_at"],
-        postgresql_ops={"created_at": "DESC NULLS LAST"},
-    )
-
-    # 2. interview_attempt — institution + status (dashboard status breakdown)
-    op.create_index(
-        "ix_interview_attempt_institution_status",
-        "interview_attempt",
-        ["institution_id", "attempt_status"],
-    )
-
-    # 3. audit_log — institution + time-ordered access
-    #    (ix_audit_log_institution_occurred already created by the ORM in 0001;
-    #     guard with IF NOT EXISTS via raw SQL to stay idempotent)
+    # 1. audit_log — institution + time (DESC variant; base index exists from 0001)
     op.execute(
         "CREATE INDEX IF NOT EXISTS ix_audit_log_institution_occurred_desc "
         "ON audit_log (institution_id, occurred_at DESC NULLS LAST)"
     )
 
+    # 2. interview_attempt — status + time (dashboard status/timeline queries)
+    op.execute(
+        "CREATE INDEX IF NOT EXISTS ix_interview_attempt_status_created "
+        "ON interview_attempt (attempt_status, created_at DESC NULLS LAST)"
+    )
+
+    # 3. interview_attempt — config + time (institution-scoped via config join)
+    op.execute(
+        "CREATE INDEX IF NOT EXISTS ix_interview_attempt_config_created "
+        "ON interview_attempt (interview_configuration_id, created_at DESC NULLS LAST)"
+    )
+
 
 def downgrade() -> None:
-    op.execute(
-        "DROP INDEX IF EXISTS ix_audit_log_institution_occurred_desc"
-    )
-    op.drop_index(
-        "ix_interview_attempt_institution_status",
-        table_name="interview_attempt",
-    )
-    op.drop_index(
-        "ix_interview_attempt_institution_created",
-        table_name="interview_attempt",
-    )
+    op.execute("DROP INDEX IF EXISTS ix_interview_attempt_config_created")
+    op.execute("DROP INDEX IF EXISTS ix_interview_attempt_status_created")
+    op.execute("DROP INDEX IF EXISTS ix_audit_log_institution_occurred_desc")
