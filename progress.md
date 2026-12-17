@@ -1,6 +1,6 @@
 # Progress
 
-> **Last updated:** 2026-12-17T23:30:00Z
+> **Last updated:** 2026-12-17T23:45:00Z
 > **Updated by:** claude
 > **Platform version:** 0.15.3 | **SRS:** 1.3 | **Schema:** 1.3.1 | **Phase:** 15
 
@@ -8,16 +8,16 @@
 
 ## Services
 
-### client — `0.15.2` — idempotency key lifecycle fix
+### client — `0.15.3` — group key redemption idempotency
 **Tech:** React 19 + TypeScript + Vite + Tailwind v4 + React Router v6 + TanStack Query v5 + Zustand
-**Last change:** Fix credit request idempotency key lifecycle: UUID now generated once on form mount (useRef), reused on every retry, rotated only after confirmed server success. Previously a new UUID was generated on every submit click, breaking retry idempotency. 0 TS errors.
+**Last change:** Fix group key redemption race condition: StudentProfile now generates idempotency key on mount (useRef), passes it to redeemKey, rotates on success. useGroupMemberships payload type updated. 0 TS errors.
 
 **Pending:**
 - Move transcription audio path through platform server (architecture compliance)
 
-### server — `0.15.3` — AV scan worker (DB-poll transactional outbox)
+### server — `0.15.4` — group key redemption idempotency
 **Tech:** Python FastAPI + SQLAlchemy 2.0 + Alembic + PyJWT + Redis + httpx + boto3
-**Last change:** AV scan system: MagicBytesScanner (EICAR/PE/ELF/shebang/polyglot/zip-bomb/MIME checks, no external binary); scan_worker polls outbox_event DB every 5s via FOR UPDATE SKIP LOCKED (zero message loss, no Redis pub/sub); /internal/files/{id}/scan-result endpoint with full idempotency (same status=200, contradictory=409, FAILED recovery); SSRF guard on AV_INTERNAL_BASE_URL; migration 0007 adds scan_processed_at + index; outbox.py uses ON CONFLICT DO NOTHING. 345 tests passing.
+**Last change:** Fix group key redemption race condition: redemption_idempotency_key column was present in GroupMembership model but never written or checked. Added early-return idempotency guard in redeem_group_key service (lookup by redemption_idempotency_key, reconstruct response without re-executing side effects); writes key on new rows. KeyRedeemRequest schema gets optional idempotency_key field. 345 tests passing.
 
 **Pending:**
 - GPU deployment config for transcription-service

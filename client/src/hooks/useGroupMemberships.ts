@@ -20,11 +20,11 @@ export function useGroupMemberships(): UseQueryResult<GroupMembership[], Error> 
   })
 }
 
-export function useRedeemGroupKey(): UseMutationResult<GroupMembership, Error, { key: string }> {
+export function useRedeemGroupKey(): UseMutationResult<GroupMembership, Error, { key: string; idempotency_key?: string }> {
   const qc = useQueryClient()
   return useMutation({
     // TODO: wire to real API once POST /group-keys/redeem is implemented
-    mutationFn: (data: { key: string }) =>
+    mutationFn: (data: { key: string; idempotency_key?: string }) =>
       api.post<GroupMembership>('/group-keys/redeem', data).then((r) => r.data),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['group-memberships'] })

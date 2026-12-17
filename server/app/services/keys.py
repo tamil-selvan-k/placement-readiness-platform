@@ -94,6 +94,28 @@ async def redeem_group_key(
         get_active_membership,
     )
 
+    # Idempotency: if the client sent a key and we already processed it, return
+    # the original result without re-executing any side effects.
+    if data.idempotency_key is not None:
+        existing_gm_result = await db.execute(
+            select(GroupMembership).where(
+                GroupMembership.redemption_idempotency_key == data.idempotency_key
+            )
+        )
+        existing_gm = existing_gm_result.scalar_one_or_none()
+        if existing_gm is not None:
+            # Reconstruct the response from the existing row.
+            group_obj = await db.get(StudentGroup, existing_gm.student_group_id)
+            if group_obj is None:
+                raise NotFoundError("StudentGroup", str(existing_gm.student_group_id))
+            return KeyRedeemResponse(
+                group_membership_id=existing_gm.id,
+                session_enrollment_id=existing_gm.session_enrollment_id,
+                student_group_id=existing_gm.student_group_id,
+                training_session_id=group_obj.training_session_id,
+                is_new_user=False,
+            )
+
     key_hash = _hash_key(data.key_value)
     key_result = await db.execute(
         select(TemporaryGroupKey).where(TemporaryGroupKey.key_hash == key_hash)
@@ -246,6 +268,7 @@ async def redeem_group_key(
         created_at=now,
         joined_via_key_id=key.id,
         redemption_context=redemption_ctx,
+        redemption_idempotency_key=data.idempotency_key,
         redeemed_at=now,
     )
     db.add(group_membership)

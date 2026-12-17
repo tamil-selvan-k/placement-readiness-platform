@@ -53,6 +53,7 @@ export default function StudentProfile() {
 
   const fileInputRef = useRef<HTMLInputElement>(null)
   const jdInputRef = useRef<HTMLInputElement>(null)
+  const redeemIdempotencyKeyRef = useRef<string>(crypto.randomUUID())
 
   useEffect(() => {
     if (profile?.display_name) setDisplayName(profile.display_name)
@@ -100,7 +101,16 @@ export default function StudentProfile() {
   const handleRedeemKey = (e: React.FormEvent) => {
     e.preventDefault()
     if (!groupKey.trim()) return
-    redeemKey({ key: groupKey.trim() }, { onSuccess: () => setGroupKey('') })
+    redeemKey(
+      { key: groupKey.trim(), idempotency_key: redeemIdempotencyKeyRef.current },
+      {
+        onSuccess: () => {
+          setGroupKey('')
+          // Rotate so a fresh redemption with a new key gets its own idempotency slot
+          redeemIdempotencyKeyRef.current = crypto.randomUUID()
+        },
+      }
+    )
   }
 
   const toggleSection = (section: AccordionKey) =>

@@ -99,6 +99,9 @@ class KeyRedeemRequest(BaseModel):
     email: str | None = None
     password: str | None = None
     display_name: str | None = None
+    # Optional idempotency key — if provided, a duplicate redemption by the same
+    # client returns the original result instead of raising ConflictError.
+    idempotency_key: str | None = None
 
 
 class KeyRedeemResponse(BaseModel):
