@@ -15,6 +15,7 @@ Returns 429 with ``Retry-After: 60`` when the limit is exceeded.
 
 import base64
 import json
+import logging
 import time
 import uuid
 
@@ -24,6 +25,8 @@ from starlette.requests import Request
 from starlette.responses import Response
 
 from app.config import get_settings
+
+logger = logging.getLogger(__name__)
 
 # Path prefix that triggers the lower WebSocket limit.
 _WS_PATH_PREFIX = "/interviews/"
@@ -45,6 +48,10 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         # Skip rate limiting entirely in test environment (E2E test suites hit
         # the same backend repeatedly from one IP and would otherwise self-rate-limit).
         if settings.ENVIRONMENT == "test":
+            logger.warning(
+                "Rate limiting DISABLED — ENVIRONMENT=test. "
+                "If this is a production server, set ENVIRONMENT=production immediately."
+            )
             return await call_next(request)
 
         # --- Determine which limit applies ---

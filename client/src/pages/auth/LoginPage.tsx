@@ -526,7 +526,6 @@ export default function LoginPage() {
                     autoComplete="email"
                     aria-label="Email or Institution ID"
                     aria-describedby={errorMessage ? 'login-error' : undefined}
-                    aria-invalid={errorMessage ? 'true' : 'false'}
                     placeholder=" "
                     className="fl-input w-full px-3 pt-5 pb-2 border border-gray-300 rounded-md text-sm bg-white text-gray-900"
                   />
@@ -553,7 +552,6 @@ export default function LoginPage() {
                     autoComplete="current-password"
                     aria-label="Password"
                     aria-describedby={errorMessage ? 'login-error' : undefined}
-                    aria-invalid={errorMessage ? 'true' : 'false'}
                     placeholder=" "
                     className="fl-input w-full px-3 pt-5 pb-2 pr-10 border border-gray-300 rounded-md text-sm bg-white text-gray-900"
                   />

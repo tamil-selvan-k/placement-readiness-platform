@@ -21,6 +21,12 @@ export default defineConfig({
         ws: true,
         changeOrigin: true,
       },
+      '/transcription': {
+        target: 'http://localhost:8001',
+        changeOrigin: true,
+        ws: true,
+        rewrite: (path) => path.replace(/^\/transcription/, ''),
+      },
     },
   },
   test: {

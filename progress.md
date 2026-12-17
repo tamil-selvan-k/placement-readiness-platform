@@ -1,23 +1,23 @@
 # Progress
 
-> **Last updated:** 2026-12-17T19:00:00Z
+> **Last updated:** 2026-12-17T21:30:00Z
 > **Updated by:** claude
-> **Platform version:** 0.15.0 | **SRS:** 1.3 | **Schema:** 1.3.1 | **Phase:** 15
+> **Platform version:** 0.15.1 | **SRS:** 1.3 | **Schema:** 1.3.1 | **Phase:** 15
 
 ---
 
 ## Services
 
-### client — `0.15.0` — interactive login + landing polish
+### client — `0.15.1` — voice transcription wired + xhigh review fixes
 **Tech:** React 19 + TypeScript + Vite + Tailwind v4 + React Router v6 + TanStack Query v5 + Zustand
-**Last change:** LoginPage left panel: animated gradient, 4 floating stat cards, AnimatedInterviewCard state machine, concentric pulse rings, cycling tagline; right panel: floating label inputs, aria attributes, SSO button removed. LandingPage: IntersectionObserver scroll-entrance animations. Resume Builder + Skill Analytics feature cards temporarily hidden. 0 TS errors.
+**Last change:** Wire voice recording to transcription service via vite proxy (/transcription → :8001); fix onstop ordering so END arrives after last audio chunk; close old transcription WS before new recording; release MediaStream tracks on stop; double-click guard on NewInterviewPage confirm; aria-invalid removed (generic error can't pinpoint field); LandingPage feature-card grid restored to lg:grid-cols-4; balance_credits fallback removed from NewInterviewPage. 0 TS errors.
 
 **Pending:**
-- Implement TranscriptionWsClient to wire voice recording to /api/ws/transcribe
+- Move transcription audio path through platform server (architecture compliance)
 
-### server — `0.15.0` — Phase 15 hardening + security/protocol fixes
+### server — `0.15.1` — seed ledger correctness + rate-limit safeguard
 **Tech:** Python FastAPI + SQLAlchemy 2.0 + Alembic + PyJWT + Redis + httpx + boto3
-**Last change:** Added ENVIRONMENT setting (production/development/test); rate limiter bypassed when ENVIRONMENT=test so CI E2E suite doesn't self-rate-limit across 13 sequential tests from same IP. Phase 15 hardening complete, ruff+mypy clean.
+**Last change:** seed.py ensure_wallet: correct credit_delta for top-up path (actual delta not full amount); guard against negative delta (never reduce wallet via seed); rate_limit.py logs loud WARNING when ENVIRONMENT=test so accidental prod misconfiguration is immediately visible.
 
 **Pending:**
 - GPU deployment config for transcription-service

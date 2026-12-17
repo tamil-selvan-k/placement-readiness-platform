@@ -4,7 +4,8 @@ import api from '../lib/api'
 
 export interface Wallet {
   balance: number
-  currency: string
+  balance_credits: number
+  currency?: string
 }
 
 export interface Transaction {
@@ -41,7 +42,11 @@ export interface RequestCreditsPayload {
 export function useWallet(): UseQueryResult<Wallet, Error> {
   return useQuery({
     queryKey: ['wallet'],
-    queryFn: () => api.get<Wallet>('/credits/wallet').then((r) => r.data),
+    queryFn: () =>
+      api.get<Wallet>('/credits/wallet').then((r) => ({
+        ...r.data,
+        balance: r.data.balance ?? (r.data as Wallet).balance_credits,
+      })),
   })
 }
 
@@ -67,10 +72,7 @@ export function useRequestCredits(): UseMutationResult<CreditRequest, Error, Req
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (data: RequestCreditsPayload) =>
-      api.post<CreditRequest>('/credits/request', {
-        ...data,
-        idempotency_key: data.idempotency_key ?? crypto.randomUUID(),
-      }).then((r) => r.data),
+      api.post<CreditRequest>('/credits/request', data).then((r) => r.data),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['credit-requests'] })
       qc.invalidateQueries({ queryKey: ['wallet'] })

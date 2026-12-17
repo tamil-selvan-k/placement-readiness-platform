@@ -313,10 +313,10 @@ export default function InstitutionDetailPage() {
               onChange={(e) => setNewStatus(e.target.value)}
               className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
             >
-              <option value="">Select status…</option>
-              <option value="ACTIVE">ACTIVE</option>
-              <option value="SUSPENDED">SUSPENDED</option>
-              <option value="ARCHIVED">ARCHIVED</option>
+              <option style={{ color: "#111827", backgroundColor: "#ffffff" }} value="">Select status…</option>
+              <option style={{ color: "#111827", backgroundColor: "#ffffff" }} value="ACTIVE">ACTIVE</option>
+              <option style={{ color: "#111827", backgroundColor: "#ffffff" }} value="SUSPENDED">SUSPENDED</option>
+              <option style={{ color: "#111827", backgroundColor: "#ffffff" }} value="ARCHIVED">ARCHIVED</option>
             </select>
           </div>
           {statusError && <p className="text-sm text-red-600">{statusError}</p>}

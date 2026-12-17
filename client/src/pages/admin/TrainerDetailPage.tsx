@@ -234,9 +234,9 @@ export default function TrainerDetailPage() {
               onChange={(e) => setForm((f) => ({ ...f, scope_type: e.target.value }))}
               className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
             >
-              <option value="INSTITUTION">INSTITUTION</option>
-              <option value="SESSION">SESSION</option>
-              <option value="GROUP">GROUP</option>
+              <option style={{ color: "#111827", backgroundColor: "#ffffff" }} value="INSTITUTION">INSTITUTION</option>
+              <option style={{ color: "#111827", backgroundColor: "#ffffff" }} value="SESSION">SESSION</option>
+              <option style={{ color: "#111827", backgroundColor: "#ffffff" }} value="GROUP">GROUP</option>
             </select>
           </div>
           <Input

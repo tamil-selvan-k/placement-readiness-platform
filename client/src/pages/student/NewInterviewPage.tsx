@@ -8,6 +8,7 @@ import { Spinner } from '../../components/ui/Spinner'
 import { useJobRoles } from '../../hooks/useJobRoles'
 import { useWallet } from '../../hooks/useCredits'
 import { useCreateInterview } from '../../hooks/useInterviews'
+import api from '../../lib/api'
 
 const CREDIT_COST = 1
 
@@ -19,25 +20,41 @@ export default function NewInterviewPage() {
 
   const [step, setStep] = useState<1 | 2>(1)
   const [selectedRoleId, setSelectedRoleId] = useState('')
+  const [submitError, setSubmitError] = useState<string | null>(null)
+  const [isSubmitting, setIsSubmitting] = useState(false)
 
   const selectedRole = jobRoles.find((r) => r.id === selectedRoleId)
   const balance = wallet?.balance ?? 0
   const hasEnough = balance >= CREDIT_COST
 
-  const handleConfirm = () => {
-    // student_job_target_id is the correct field for the backend
-    // selectedRoleId here is a job role id; a full integration would look up
-    // the student's job target for this role. For now we pass it as-is so the
-    // request reaches the server and returns an attempt_id.
-    createInterview(
-      { student_job_target_id: selectedRoleId },
-      {
-        onSuccess: (response) => {
-          // Navigate to the waiting room using the returned attempt_id
-          navigate(`/student/interviews/${response.attempt_id}/waiting`)
-        },
-      }
-    )
+  const handleConfirm = async () => {
+    if (isSubmitting || starting) return
+    setSubmitError(null)
+    setIsSubmitting(true)
+    try {
+      // Create or reuse a job target for the selected role, then start the interview.
+      const targetRes = await api.post<{ id: string }>('/job-targets', {
+        job_role_id: selectedRoleId,
+        is_primary: true,
+      })
+      const student_job_target_id = targetRes.data.id
+      createInterview(
+        { student_job_target_id, configuration_scope: 'INSTITUTION' },
+        {
+          onSuccess: (response) => {
+            navigate(`/student/interviews/${response.attempt_id}/waiting`)
+          },
+          onError: (err) => {
+            setSubmitError(err.message)
+            setIsSubmitting(false)
+          },
+        }
+      )
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Failed to create job target'
+      setSubmitError(msg)
+      setIsSubmitting(false)
+    }
   }
 
   return (
@@ -179,9 +196,9 @@ export default function NewInterviewPage() {
               </div>
             )}
 
-            {startError instanceof Error && (
+            {(startError instanceof Error || submitError) && (
               <p className="text-sm text-red-600 mb-4" role="alert">
-                {startError.message}
+                {submitError ?? (startError instanceof Error ? startError.message : '')}
               </p>
             )}
 
@@ -191,7 +208,7 @@ export default function NewInterviewPage() {
                 size="md"
                 className="rounded-full"
                 onClick={() => setStep(1)}
-                disabled={starting}
+                disabled={isSubmitting || starting}
               >
                 Back
               </Button>
@@ -199,8 +216,8 @@ export default function NewInterviewPage() {
                 size="md"
                 className="flex-1 rounded-full"
                 onClick={handleConfirm}
-                loading={starting}
-                disabled={!hasEnough}
+                loading={isSubmitting || starting}
+                disabled={!hasEnough || isSubmitting || starting}
               >
                 Start interview
               </Button>

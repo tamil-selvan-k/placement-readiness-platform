@@ -358,8 +358,8 @@ export default function QuestionsPage() {
               onChange={(e) => setBankForm((f) => ({ ...f, scope_type: e.target.value }))}
               className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
             >
-              <option value="GLOBAL">GLOBAL</option>
-              <option value="INSTITUTION">INSTITUTION</option>
+              <option style={{ color: "#111827", backgroundColor: "#ffffff" }} value="GLOBAL">GLOBAL</option>
+              <option style={{ color: "#111827", backgroundColor: "#ffffff" }} value="INSTITUTION">INSTITUTION</option>
             </select>
           </div>
           {bankError && <p className="text-sm text-red-600">{bankError}</p>}
@@ -418,11 +418,11 @@ export default function QuestionsPage() {
                 onChange={(e) => setQuestionForm((f) => ({ ...f, question_type: e.target.value }))}
                 className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
               >
-                <option value="TECHNICAL">TECHNICAL</option>
-                <option value="BEHAVIOURAL">BEHAVIOURAL</option>
-                <option value="COMMUNICATION">COMMUNICATION</option>
-                <option value="CODING">CODING</option>
-                <option value="SYSTEM_DESIGN">SYSTEM_DESIGN</option>
+                <option style={{ color: "#111827", backgroundColor: "#ffffff" }} value="TECHNICAL">TECHNICAL</option>
+                <option style={{ color: "#111827", backgroundColor: "#ffffff" }} value="BEHAVIOURAL">BEHAVIOURAL</option>
+                <option style={{ color: "#111827", backgroundColor: "#ffffff" }} value="COMMUNICATION">COMMUNICATION</option>
+                <option style={{ color: "#111827", backgroundColor: "#ffffff" }} value="CODING">CODING</option>
+                <option style={{ color: "#111827", backgroundColor: "#ffffff" }} value="SYSTEM_DESIGN">SYSTEM_DESIGN</option>
               </select>
             </div>
             <div>
@@ -432,9 +432,9 @@ export default function QuestionsPage() {
                 onChange={(e) => setQuestionForm((f) => ({ ...f, difficulty_level: e.target.value }))}
                 className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
               >
-                <option value="EASY">EASY</option>
-                <option value="MEDIUM">MEDIUM</option>
-                <option value="HARD">HARD</option>
+                <option style={{ color: "#111827", backgroundColor: "#ffffff" }} value="EASY">EASY</option>
+                <option style={{ color: "#111827", backgroundColor: "#ffffff" }} value="MEDIUM">MEDIUM</option>
+                <option style={{ color: "#111827", backgroundColor: "#ffffff" }} value="HARD">HARD</option>
               </select>
             </div>
           </div>

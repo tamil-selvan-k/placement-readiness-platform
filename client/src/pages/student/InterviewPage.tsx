@@ -131,6 +131,8 @@ export default function InterviewPage() {
   const [showEndConfirm, setShowEndConfirm] = useState(false)
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null)
+  const mediaStreamRef = useRef<MediaStream | null>(null)
+  const transcriptionWsRef = useRef<WebSocket | null>(null)
   const threadEndRef = useRef<HTMLDivElement>(null)
 
   const isLowTime = overallRemaining > 0 && overallRemaining < 60
@@ -141,7 +143,11 @@ export default function InterviewPage() {
   useEffect(() => {
     if (!attemptId) return
     interviewWsClient.connect(attemptId, accessToken ?? undefined)
-    return () => { interviewWsClient.disconnect() }
+    return () => {
+      interviewWsClient.disconnect()
+      transcriptionWsRef.current?.close()
+      mediaStreamRef.current?.getTracks().forEach((t) => t.stop())
+    }
   }, [attemptId, accessToken])
 
   useEffect(() => {
@@ -247,19 +253,50 @@ export default function InterviewPage() {
 
   const handleToggleRecording = async () => {
     if (isRecording) {
-      mediaRecorderRef.current?.stop()
+      const mr = mediaRecorderRef.current
+      if (mr) {
+        // onstop fires after all ondataavailable callbacks complete — safe to send END then
+        mr.onstop = () => {
+          transcriptionWsRef.current?.send('END')
+          mediaStreamRef.current?.getTracks().forEach((t) => t.stop())
+          mediaStreamRef.current = null
+        }
+        mr.stop()
+      }
       setIsRecording(false)
-      interviewWsClient.send('VOICE_END', { text: 'END' })
       return
     }
     if (!navigator.mediaDevices) return
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      mediaStreamRef.current = stream
       const mr = new MediaRecorder(stream, { mimeType: 'audio/webm' })
       mediaRecorderRef.current = mr
-      mr.ondataavailable = (_evt) => {
-        // Audio transcription not yet wired — frames are discarded until
-        // a dedicated TranscriptionWsClient connects to /api/ws/transcribe
+
+      // Close any previous transcription WS before opening a new one
+      transcriptionWsRef.current?.close()
+      const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
+      const tws = new WebSocket(`${proto}//${window.location.host}/transcription/ws/transcribe`)
+      transcriptionWsRef.current = tws
+      tws.binaryType = 'arraybuffer'
+      tws.onmessage = (evt) => {
+        try {
+          const msg = JSON.parse(evt.data as string) as { type: string; text?: string }
+          if (msg.type === 'transcription' && msg.text) {
+            setResponse((prev) => (prev ? `${prev} ${msg.text}` : (msg.text ?? '')))
+          } else if (msg.type === 'error') {
+            setErrorMsg(`Transcription error: ${msg.text ?? 'unknown'}`)
+          }
+        } catch {
+          // ignore malformed frames
+        }
+      }
+      tws.onerror = () => setErrorMsg('Voice transcription unavailable.')
+
+      mr.ondataavailable = (evt) => {
+        if (evt.data.size > 0 && tws.readyState === WebSocket.OPEN) {
+          tws.send(evt.data)
+        }
       }
       mr.start(250)
       setIsRecording(true)

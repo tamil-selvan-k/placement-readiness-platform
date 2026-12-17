@@ -58,7 +58,7 @@ export default function CreditsPage() {
     const n = parseInt(amount, 10)
     if (!n || n <= 0 || !reason.trim()) return
     requestCredits(
-      { amount: n, reason: reason.trim() },
+      { amount: n, reason: reason.trim(), idempotency_key: crypto.randomUUID() },
       {
         onSuccess: () => {
           setAmount('')

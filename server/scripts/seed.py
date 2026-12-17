@@ -198,18 +198,28 @@ async def ensure_wallet(
     )
     existing = result.scalar_one_or_none()
     if existing:
-        # Only top-up if balance is 0 — don't clobber credits already earned/spent.
-        if existing.balance_credits == 0:
-            existing.balance_credits = credits
-            existing.ledger_version += 1
-            db.add(CreditTransaction(
-                id=uuid.uuid4(),
-                wallet_id=existing.id,
-                transaction_type=CreditTransactionType.INITIAL_GRANT,
-                credit_delta=credits,
-                created_at=datetime.now(UTC),
-            ))
-            await db.flush()
+        # Always ensure the seed account has the expected credits.
+        # Skip if a seed transaction already exists (true idempotency).
+        tx_key = f"seed-initial-grant-{student_profile_id}"
+        tx_exists = await db.scalar(
+            select(CreditTransaction).where(CreditTransaction.idempotency_key == tx_key)
+        )
+        if not tx_exists:
+            delta = credits - existing.balance_credits
+            # Only top up — never reduce a balance that already exceeds the seed amount.
+            if delta > 0:
+                existing.balance_credits = credits
+                existing.ledger_version += 1
+                db.add(CreditTransaction(
+                    id=uuid.uuid4(),
+                    wallet_id=existing.id,
+                    transaction_type=CreditTransactionType.INITIAL_GRANT,
+                    credit_delta=delta,
+                    balance_after=credits,
+                    idempotency_key=tx_key,
+                    created_at=datetime.now(UTC),
+                ))
+                await db.flush()
         return
     wallet_id = uuid.uuid4()
     wallet = StudentCreditWallet(
@@ -225,6 +235,8 @@ async def ensure_wallet(
         wallet_id=wallet_id,
         transaction_type=CreditTransactionType.INITIAL_GRANT,
         credit_delta=credits,
+        balance_after=credits,
+        idempotency_key=f"seed-initial-grant-{student_profile_id}",
         created_at=datetime.now(UTC),
     ))
     await db.flush()

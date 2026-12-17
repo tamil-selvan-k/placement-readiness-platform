@@ -113,9 +113,9 @@ export default function TrainersPage() {
           onChange={(e) => setRoleFilter(e.target.value as 'ALL' | 'ADMIN' | 'TRAINER')}
           className="px-3 py-2 border border-slate-200 rounded-xl text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-400 bg-white"
         >
-          <option value="ALL">All roles</option>
-          <option value="ADMIN">Admin</option>
-          <option value="TRAINER">Trainer</option>
+          <option value="ALL" style={{ color: '#111827', backgroundColor: '#ffffff' }}>All roles</option>
+          <option value="ADMIN" style={{ color: '#111827', backgroundColor: '#ffffff' }}>Admin</option>
+          <option value="TRAINER" style={{ color: '#111827', backgroundColor: '#ffffff' }}>Trainer</option>
         </select>
 
         <button

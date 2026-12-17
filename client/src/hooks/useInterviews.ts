@@ -84,15 +84,14 @@ export interface Checkpoint {
 export function useAttempts(): UseQueryResult<InterviewAttempt[], Error> {
   return useQuery({
     queryKey: ['attempts'],
-    // TODO: wire to real API once GET /interviews/attempts is implemented
-    queryFn: () => api.get<InterviewAttempt[]>('/interviews/attempts').then((r) => r.data),
+    queryFn: () => api.get<InterviewAttempt[]>('/interviews/').then((r) => r.data),
   })
 }
 
 export function useAttempt(id: string): UseQueryResult<InterviewAttempt, Error> {
   return useQuery({
     queryKey: ['attempts', id],
-    queryFn: () => api.get<InterviewAttempt>(`/interviews/attempts/${id}`).then((r) => r.data),
+    queryFn: () => api.get<InterviewAttempt>(`/interviews/${id}`).then((r) => r.data),
     enabled: !!id,
   })
 }

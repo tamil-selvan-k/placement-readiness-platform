@@ -495,6 +495,54 @@ async def upsert_interview_configs(
     print(f"  interview_configuration: {inserted} inserted, {skipped} already existed")
 
 
+async def upsert_global_config(
+    db: AsyncSession,
+    trainer: AppUser,
+    rubric: EvaluationRubric,
+) -> None:
+    """Seed one GLOBAL-scoped fallback configuration so any student can start an interview."""
+    now = datetime.now(UTC)
+    result = await db.execute(
+        select(InterviewConfiguration).where(
+            InterviewConfiguration.scope_type == ConfigurationScope.GLOBAL,
+            InterviewConfiguration.configuration_status == ConfigurationStatus.ACTIVE,
+        )
+    )
+    if result.scalar_one_or_none():
+        print("  global_config: already existed")
+        return
+    db.add(InterviewConfiguration(
+        id=uuid.uuid4(),
+        name="General Software Interview (Global)",
+        scope_type=ConfigurationScope.GLOBAL,
+        institution_id=None,
+        configuration_status=ConfigurationStatus.ACTIVE,
+        created_by_user_id=trainer.id,
+        default_duration_minutes=45,
+        difficulty_level="MEDIUM",
+        max_followups_per_question=2,
+        max_followups_per_section=4,
+        evaluation_rubric_id=rubric.id,
+        technical_weight=0.98,
+        communication_weight=0.02,
+        behavioural_in_overall=False,
+        scoring_formula_version="TECH_98_COMM_02_V1",
+        technical_enabled=True,
+        communication_enabled=True,
+        coding_enabled=True,
+        system_design_enabled=True,
+        behavioural_enabled=True,
+        core_concepts_enabled=True,
+        revision_number=1,
+        schema_version=1,
+        published_at=now,
+        created_at=now,
+        updated_at=now,
+    ))
+    await db.flush()
+    print("  global_config: 1 inserted")
+
+
 async def upsert_question_banks(
     db: AsyncSession,
     institution: Institution,
@@ -679,6 +727,7 @@ async def main() -> None:
         job_roles = await upsert_job_roles(db)
         rubric = await upsert_rubric(db, institution, trainer)
         await upsert_interview_configs(db, institution, trainer, job_roles, rubric)
+        await upsert_global_config(db, trainer, rubric)
         swe_bank, ds_bank = await upsert_question_banks(db, institution, trainer)
         await upsert_questions(db, trainer, swe_bank, ds_bank)
         await upsert_learning_resources(db)
