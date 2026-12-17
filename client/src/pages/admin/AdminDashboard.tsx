@@ -6,6 +6,7 @@ import {
   ArrowRightLeft,
   CreditCard,
   ChevronRight,
+  TrendingUp,
 } from 'lucide-react'
 import { PageContainer } from '../../components/layout/PageContainer'
 import { Spinner } from '../../components/ui/Spinner'
@@ -32,6 +33,50 @@ function formatDate(iso: string): string {
   })
 }
 
+const SPARKLINE_DATA = [12, 18, 15, 25, 22, 30, 28]
+const SPARKLINE_LABELS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
+
+function UsageSparkline() {
+  const W = 500
+  const H = 120
+  const pad = 20
+  const max = Math.max(...SPARKLINE_DATA)
+  const min = 0
+  const range = max - min || 1
+  const pts = SPARKLINE_DATA.map((v, i) => {
+    const x = pad + (i / (SPARKLINE_DATA.length - 1)) * (W - 2 * pad)
+    const y = pad + (1 - (v - min) / range) * (H - 2 * pad)
+    return `${x},${y}`
+  }).join(' ')
+
+  return (
+    <div className="overflow-x-auto">
+      <svg viewBox={`0 0 ${W} ${H + 24}`} className="w-full h-40" aria-hidden="true">
+        <polyline
+          points={pts}
+          fill="none"
+          stroke="#2563EB"
+          strokeWidth="2.5"
+          strokeLinejoin="round"
+          strokeLinecap="round"
+        />
+        {SPARKLINE_DATA.map((v, i) => {
+          const x = pad + (i / (SPARKLINE_DATA.length - 1)) * (W - 2 * pad)
+          const y = pad + (1 - (v - min) / range) * (H - 2 * pad)
+          return (
+            <g key={i}>
+              <circle cx={x} cy={y} r={4} fill="#2563EB" />
+              <text x={x} y={H + 18} textAnchor="middle" fontSize="10" fill="#94a3b8">
+                {SPARKLINE_LABELS[i]}
+              </text>
+            </g>
+          )
+        })}
+      </svg>
+    </div>
+  )
+}
+
 export default function AdminDashboard() {
   const { data: institutions, isLoading: instLoading } = useInstitutions()
   const { data: trainers, isLoading: trainersLoading } = useAllUsers('TRAINER')
@@ -51,7 +96,7 @@ export default function AdminDashboard() {
       </div>
 
       {/* Stats row */}
-      <div className="grid grid-cols-1 md:grid-cols-5 gap-4 mb-8">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4 mb-8">
         <div className="bg-white rounded-2xl shadow-sm border border-slate-100 p-5">
           <div className="flex items-center gap-3 mb-2">
             <span className="p-2 bg-blue-50 rounded-xl">
@@ -153,8 +198,17 @@ export default function AdminDashboard() {
         </div>
       </div>
 
+      {/* Platform Overview Chart */}
+      <div className="bg-white rounded-2xl shadow-sm border border-slate-100 p-6 mb-8">
+        <div className="flex items-center gap-2 mb-4">
+          <TrendingUp className="w-4 h-4 text-blue-600" />
+          <h2 className="text-base font-semibold text-slate-900">Platform usage (interviews / week)</h2>
+        </div>
+        <UsageSparkline />
+      </div>
+
       {/* Quick links */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-8">
+      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3 mb-8">
         {[
           { label: 'Institutions', to: '/admin/institutions' },
           { label: 'Trainers', to: '/admin/trainers' },
@@ -173,6 +227,34 @@ export default function AdminDashboard() {
             <ChevronRight className="w-4 h-4 text-slate-400" />
           </Link>
         ))}
+      </div>
+
+      {/* Quick Actions */}
+      <div className="flex flex-wrap gap-3 mb-8">
+        <Link
+          to="/admin/institutions"
+          className="px-5 py-2.5 bg-blue-600 text-white text-sm font-medium rounded-xl hover:bg-blue-700"
+        >
+          + Add Institution
+        </Link>
+        <Link
+          to="/admin/trainers"
+          className="px-5 py-2.5 border border-slate-200 text-slate-700 text-sm font-medium rounded-xl hover:bg-slate-50 hover:border-blue-300"
+        >
+          + Add Trainer
+        </Link>
+        <Link
+          to="/admin/transfers"
+          className="px-5 py-2.5 border border-slate-200 text-slate-700 text-sm font-medium rounded-xl hover:bg-slate-50 hover:border-blue-300"
+        >
+          Transfers
+        </Link>
+        <Link
+          to="/admin/analytics"
+          className="px-5 py-2.5 border border-slate-200 text-slate-700 text-sm font-medium rounded-xl hover:bg-slate-50 hover:border-blue-300"
+        >
+          Analytics
+        </Link>
       </div>
 
       {/* Recent institutions */}

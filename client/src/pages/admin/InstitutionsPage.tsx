@@ -63,7 +63,7 @@ export default function InstitutionsPage() {
 
   return (
     <PageContainer className="bg-slate-50 min-h-screen">
-      <div className="mb-6 flex items-center justify-between">
+      <div className="mb-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <p className="text-xs font-semibold tracking-widest uppercase text-blue-600 mb-1">
             Super Admin

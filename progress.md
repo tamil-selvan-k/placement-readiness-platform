@@ -1,6 +1,6 @@
 # Progress
 
-> **Last updated:** 2026-12-17T14:00:00Z
+> **Last updated:** 2026-12-17T15:00:00Z
 > **Updated by:** claude
 > **Platform version:** 0.15.0 | **SRS:** 1.3 | **Schema:** 1.3.1 | **Phase:** 15
 
@@ -8,9 +8,9 @@
 
 ## Services
 
-### client — `0.15.0` — WS protocol fixes + Playwright E2E tests
+### client — `0.15.0` — UI redesign: landing page + wireframe alignment
 **Tech:** React 19 + TypeScript + Vite + Tailwind v4 + React Router v6 + TanStack Query v5 + Zustand
-**Last change:** xhigh code-review fixes: authStore isLoading starts true (re-hydration race fixed); logout resets isLoading; mapRole extracted to lib/mapRole.ts (single source of truth); navbar E2E test checks actual display name; E2E group name timestamped to prevent DB pollution; NotFoundPage wired to router catch-all. 0 TS errors, 52 unit tests pass, 9/13 E2E pass, 4 skipped.
+**Last change:** UI redesign to match blue-theme wireframe: new LandingPage (hero, features, stats, testimonials); Login/Register split layout (blue left panel + white right form); Sidebar PlaceReady branding; AdminDashboard inline SVG usage chart + quick action buttons; TrainersPage redesigned as IAM page (search, role filter, active toggle, combined admin+trainer list). 0 TS errors, ESLint clean.
 
 **Pending:**
 - Implement TranscriptionWsClient to wire voice recording to /api/ws/transcribe

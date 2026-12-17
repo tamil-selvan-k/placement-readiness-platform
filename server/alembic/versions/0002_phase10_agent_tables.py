@@ -6,7 +6,6 @@ Create Date: 2026-12-14
 """
 
 import sqlalchemy as sa
-from sqlalchemy.dialects.postgresql import JSONB
 
 from alembic import op
 
@@ -17,52 +16,50 @@ depends_on = None
 
 
 def upgrade() -> None:
-    op.add_column("llm_run", sa.Column("parent_llm_run_id", sa.Uuid(), nullable=True))
-    op.add_column("llm_run", sa.Column("agent_type", sa.String(80), nullable=True))
-    op.add_column("llm_run", sa.Column("messages_history", JSONB(), nullable=True))
-    op.create_foreign_key(
-        "fk_llm_run_parent_run",
-        "llm_run",
-        "llm_run",
-        ["parent_llm_run_id"],
-        ["id"],
-    )
+    # Use IF NOT EXISTS so this migration is safe when 0001 already added these columns
+    op.execute(sa.text(
+        "ALTER TABLE llm_run ADD COLUMN IF NOT EXISTS parent_llm_run_id UUID"
+    ))
+    op.execute(sa.text(
+        "ALTER TABLE llm_run ADD COLUMN IF NOT EXISTS agent_type VARCHAR(80)"
+    ))
+    op.execute(sa.text(
+        "ALTER TABLE llm_run ADD COLUMN IF NOT EXISTS messages_history JSONB"
+    ))
+    # FK may already exist — skip if so
+    op.execute(sa.text("""
+        DO $$
+        BEGIN
+            IF NOT EXISTS (
+                SELECT 1 FROM pg_constraint WHERE conname = 'fk_llm_run_parent_run'
+            ) THEN
+                ALTER TABLE llm_run
+                    ADD CONSTRAINT fk_llm_run_parent_run
+                    FOREIGN KEY (parent_llm_run_id) REFERENCES llm_run(id);
+            END IF;
+        END $$
+    """))
 
-    op.create_table(
-        "agent_tool_call",
-        sa.Column(
-            "id",
-            sa.Uuid(),
-            primary_key=True,
-            server_default=sa.text("gen_random_uuid()"),
-        ),
-        sa.Column(
-            "llm_run_id",
-            sa.Uuid(),
-            sa.ForeignKey("llm_run.id"),
-            nullable=False,
-        ),
-        sa.Column("turn_number", sa.Integer(), nullable=False),
-        sa.Column("tool_name", sa.String(120), nullable=False),
-        sa.Column("input_json", JSONB(), nullable=True),
-        sa.Column("output_json", JSONB(), nullable=True),
-        sa.Column(
-            "status", sa.String(20), nullable=False, server_default="RUNNING"
-        ),
-        sa.Column("latency_ms", sa.Integer(), nullable=True),
-        sa.Column("error_message", sa.Text(), nullable=True),
-        sa.Column(
-            "created_at",
-            sa.TIMESTAMP(timezone=True),
-            nullable=False,
-            server_default=sa.text("now()"),
-        ),
-    )
-    op.create_index(
-        "ix_agent_tool_call_run_turn",
-        "agent_tool_call",
-        ["llm_run_id", "turn_number"],
-    )
+    # Table may already exist — skip if so
+    op.execute(sa.text("""
+        CREATE TABLE IF NOT EXISTS agent_tool_call (
+            id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+            llm_run_id UUID NOT NULL REFERENCES llm_run(id),
+            turn_number INTEGER NOT NULL,
+            tool_name VARCHAR(120) NOT NULL,
+            input_json JSONB,
+            output_json JSONB,
+            status VARCHAR(20) NOT NULL DEFAULT 'RUNNING',
+            latency_ms INTEGER,
+            error_message TEXT,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+        )
+    """))
+    op.execute(sa.text("""
+        CREATE INDEX IF NOT EXISTS ix_agent_tool_call_run_turn
+            ON agent_tool_call (llm_run_id, turn_number)
+    """))
+
 
 
 def downgrade() -> None:

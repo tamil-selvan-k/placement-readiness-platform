@@ -280,7 +280,7 @@ export default function StudentProfile() {
             ))}
           </ul>
         )}
-        <form onSubmit={handleRedeemKey} className="flex items-end gap-3">
+        <form onSubmit={handleRedeemKey} className="flex flex-col sm:flex-row sm:items-end gap-3">
           <div className="flex-1">
             <Input
               label="Redeem group key"

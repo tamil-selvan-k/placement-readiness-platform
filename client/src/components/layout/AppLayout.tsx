@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { Outlet } from 'react-router-dom'
 import {
   LayoutDashboard,
@@ -52,6 +53,7 @@ const navItems: NavItem[] = [
 
 export function AppLayout() {
   const user = useAuthStore((s) => s.user)
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
 
   const filteredNav = navItems.filter(
     (item) => !item.roles || (user?.role && item.roles.includes(user.role))
@@ -59,9 +61,24 @@ export function AppLayout() {
 
   return (
     <div className="flex h-screen overflow-hidden">
-      <Sidebar navItems={filteredNav} userRole={user?.role} />
-      <div className="flex flex-col flex-1 overflow-hidden">
-        <Header />
+      {/* Mobile backdrop */}
+      {mobileMenuOpen && (
+        <div
+          className="fixed inset-0 bg-black/40 z-20 md:hidden"
+          onClick={() => setMobileMenuOpen(false)}
+          aria-hidden="true"
+        />
+      )}
+
+      <Sidebar
+        navItems={filteredNav}
+        userRole={user?.role}
+        mobileOpen={mobileMenuOpen}
+        onMobileClose={() => setMobileMenuOpen(false)}
+      />
+
+      <div className="flex flex-col flex-1 overflow-hidden min-w-0">
+        <Header onMenuToggle={() => setMobileMenuOpen((prev) => !prev)} />
         <main className="flex-1 overflow-y-auto bg-gray-50">
           <Outlet />
         </main>

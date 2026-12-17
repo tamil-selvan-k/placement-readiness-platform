@@ -116,8 +116,8 @@ export default function InterviewsPage() {
           action={{ label: 'Assign interview', onClick: () => { resetModal(); setModalOpen(true) } }}
         />
       ) : (
-        <div className="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden">
-          <table className="min-w-full text-sm">
+        <div className="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-x-auto">
+          <table className="min-w-[600px] w-full text-sm">
             <thead className="bg-slate-50 border-b border-slate-100">
               <tr>
                 <th className="px-5 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">Student</th>

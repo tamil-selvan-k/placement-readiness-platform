@@ -43,7 +43,7 @@ export default function TrainerDashboard() {
       </div>
 
       {/* Stats row */}
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-8">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
         <div className="bg-white rounded-2xl shadow-sm border border-slate-100 p-5">
           <div className="flex items-center gap-3 mb-2">
             <span className="p-2 bg-blue-50 rounded-xl"><BookOpen className="w-4 h-4 text-blue-600" /></span>
