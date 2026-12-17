@@ -1,6 +1,6 @@
 # Progress
 
-> **Last updated:** 2026-12-17T23:00:00Z
+> **Last updated:** 2026-12-17T23:30:00Z
 > **Updated by:** claude
 > **Platform version:** 0.15.3 | **SRS:** 1.3 | **Schema:** 1.3.1 | **Phase:** 15
 
@@ -8,9 +8,9 @@
 
 ## Services
 
-### client — `0.15.1` — voice transcription wired + xhigh review fixes
+### client — `0.15.2` — idempotency key lifecycle fix
 **Tech:** React 19 + TypeScript + Vite + Tailwind v4 + React Router v6 + TanStack Query v5 + Zustand
-**Last change:** Wire voice recording to transcription service via vite proxy (/transcription → :8001); fix onstop ordering so END arrives after last audio chunk; close old transcription WS before new recording; release MediaStream tracks on stop; double-click guard on NewInterviewPage confirm; aria-invalid removed (generic error can't pinpoint field); LandingPage feature-card grid restored to lg:grid-cols-4; balance_credits fallback removed from NewInterviewPage. 0 TS errors.
+**Last change:** Fix credit request idempotency key lifecycle: UUID now generated once on form mount (useRef), reused on every retry, rotated only after confirmed server success. Previously a new UUID was generated on every submit click, breaking retry idempotency. 0 TS errors.
 
 **Pending:**
 - Move transcription audio path through platform server (architecture compliance)

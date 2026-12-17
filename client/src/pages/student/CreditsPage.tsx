@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { CreditCard, ArrowUpCircle, ArrowDownCircle, RefreshCw } from 'lucide-react'
 import { PageContainer } from '../../components/layout/PageContainer'
 import { Button } from '../../components/ui/Button'
@@ -47,6 +47,9 @@ export default function CreditsPage() {
   const [amount, setAmount] = useState('')
   const [reason, setReason] = useState('')
   const [submitted, setSubmitted] = useState(false)
+  // Idempotency key: generated once when the form is first ready, reused on
+  // every retry of the same intent, and reset only after confirmed success.
+  const idempotencyKeyRef = useRef<string>(crypto.randomUUID())
 
   const { data: wallet, isLoading: walletLoading } = useWallet()
   const { data: txPage, isLoading: txLoading } = useTransactions(page, PAGE_SIZE)
@@ -58,12 +61,14 @@ export default function CreditsPage() {
     const n = parseInt(amount, 10)
     if (!n || n <= 0 || !reason.trim()) return
     requestCredits(
-      { amount: n, reason: reason.trim(), idempotency_key: crypto.randomUUID() },
+      { amount: n, reason: reason.trim(), idempotency_key: idempotencyKeyRef.current },
       {
         onSuccess: () => {
           setAmount('')
           setReason('')
           setSubmitted(true)
+          // Generate a fresh key so the next distinct request gets its own UUID.
+          idempotencyKeyRef.current = crypto.randomUUID()
           setTimeout(() => setSubmitted(false), 3000)
         },
       }
