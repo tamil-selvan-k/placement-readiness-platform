@@ -17,4 +17,8 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    # Remove rows that would violate NOT NULL before reinstating the constraint
+    op.execute(
+        "DELETE FROM evaluation_result WHERE evaluation_rubric_id IS NULL"
+    )
     op.alter_column("evaluation_result", "evaluation_rubric_id", nullable=False)

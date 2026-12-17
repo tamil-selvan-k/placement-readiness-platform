@@ -1,28 +1,26 @@
 # Progress
 
-> **Last updated:** 2026-12-16T21:00:00Z
+> **Last updated:** 2026-12-17T00:00:00Z
 > **Updated by:** claude
-> **Platform version:** 0.14.3 | **SRS:** 1.3 | **Schema:** 1.3.1 | **Phase:** 14
+> **Platform version:** 0.15.0 | **SRS:** 1.3 | **Schema:** 1.3.1 | **Phase:** 15
 
 ---
 
 ## Services
 
-### client — `0.14.2` — Interview UI (list, waiting room, store, WS hook)
+### client — `0.15.0` — WS protocol fixes + Playwright E2E tests
 **Tech:** React 19 + TypeScript + Vite + Tailwind v4 + React Router v6 + TanStack Query v5 + Zustand
-**Last change:** Interview UI implementation — StudentInterviews full list page (status filter bar, table with contextual actions, loading/error/empty states); InterviewWaitingRoom page (attempt detail, prep tips, auto-redirect by status, expired/cancelled error banner); interviewStore Zustand store (currentAttemptId, sessionState, currentQuestion, currentSection, timeRemaining, connectionStatus); useInterviewWS hook wrapping InterviewWsClient with typed client→server and server→client message types; useInterviews expanded with useInterviewList, useAttemptDetail, useCreateInterview (correct AttemptDetail/CreateAttemptResponse types from server schemas); NewInterviewPage fixed to navigate to waiting room with correct attempt_id; router wired with interviews/:id/waiting before interviews/:id to prevent collision. 52 client tests, tsc + eslint clean.
+**Last change:** WS protocol fixes (flatten send payload, fix handleMessage, remove token from URL, reconnect guard); RESPONSE_SUBMIT field rename response→response_text; PROCTORING_EVENT key+case fix; SECTION_TRANSITION field fix; TIMER_UPDATE field names fix; remove binary audio frames to interview WS; Playwright E2E tests (auth, student interview, trainer groups flows). 0 TS errors, 0 ESLint warnings.
 
 **Pending:**
-- Phase 15: Audit, observability & hardening
+- Implement TranscriptionWsClient to wire voice recording to /api/ws/transcribe
 
-### server — `0.11.6` — xhigh code-review pass (6 findings)
+### server — `0.15.0` — Phase 15 hardening + security/protocol fixes
 **Tech:** Python FastAPI + SQLAlchemy 2.0 + Alembic + PyJWT + Redis + httpx + boto3
-**Last change:** Applied 6 findings from xhigh Staff SDE code review: (1) confirm skips S3 download for non-text MIME types (PDF/DOCX) — avoids fetching 50 MB only to discard; (2) upload_local_content reads request body before SELECT FOR UPDATE — lock no longer held across network transfer; (3) upload_local_content wraps write_local in asyncio.to_thread — disk write no longer blocks event loop; (4) download_local wraps read_local in asyncio.to_thread — same fix for read path; (5) S3StorageBackend.head() returns None when ContentLength absent — guard in confirm_upload now semantically correct; (6) _decode_for_extraction logs at DEBUG not WARNING for binary types — no log noise for expected PDF/DOCX uploads. 295 tests, ruff+mypy clean.
-
-**Previous (0.11.4):** Missing column migration + renumbered check constraints.
+**Last change:** Phase 15 (AuditService, OutboxPublisher+worker, RequestLoggingMiddleware, RateLimitMiddleware, ErrorHandlerMiddleware, DB pool tuning, Redis cache helper, migration 0006 indexes, tenant isolation tests, integration stubs); PDF resume parser replaces LLM extraction; security fixes (WS cross-instance Redis pub/sub kick, credit debit commit, refresh token JTI, rubric prompt injection, search limit, JWT_SECRET_KEY prod guard, secure= cookie flag); N+1 fix in create_assignment; question bank tenant scope; list_questions limit; migration 0003 downgrade fix. 313 tests, ruff+mypy clean.
 
 **Pending:**
-- Trainer dashboard endpoints (P11)
+- GPU deployment config for transcription-service
 
 ### transcription-service — `0.3.0` — hardened
 **Tech:** Python FastAPI + faster-whisper (CTranslate2)
@@ -88,3 +86,4 @@ Mon Dec 14 13:56:35 UTC 2026
 | 2026-12-16 | Client P13 — Trainer Experience: TrainerDashboard, SessionsPage, SessionDetailPage (Groups/Enrollments/Schedules + CSV import), GroupDetailPage (Members/Keys), StudentsPage, InterviewsPage, CreditsPage, ReportsPage; useTrainer hook (15 hooks); 10 new tests; 42 total tests passing; tsc + eslint + vitest all clean. |
 | 2026-12-16 | Client P14 — Super Admin Experience: AdminDashboard, InstitutionsPage, InstitutionDetailPage, TrainersPage, TrainerDetailPage, ConfigurationsPage, QuestionsPage, RubricsPage, TransfersPage, AnalyticsPage; useAdmin.ts hook (28 hooks); 10 admin tests; 52 total tests passing; tsc + eslint + vitest all clean. |
 | 2026-12-16 | Client P13+P14 review — 8 bugs fixed: GroupKey interface/payload field names corrected to match server schema; handleImportExecute step-3 advance guarded; useAllUsers/useStudentsInScope server role-param bypass fixed with client-side filtering; StudentsPage broken cross-student attempt filter removed; missing-endpoint hooks set retry:false; REVOKED key status color added. 52 tests passing. |
+| 2026-12-17 | Phase 15 hardening: AuditService, OutboxPublisher+worker, RequestLoggingMiddleware, RateLimitMiddleware (Redis sliding-window), ErrorHandlerMiddleware, DB pool tuning, Redis cache helper, migration 0006 indexes, 12 tenant isolation tests, 6 integration stubs, Playwright E2E (auth/student/trainer flows). PDF resume parser replaces LLM. xhigh code-review: WS protocol fixes (flatten payload, reconnect guard, proctoring key/case, timer fields, section field, audio frames removed), WS cross-instance Redis pub/sub kick, credit debit commit, JTI refresh token rotation, rubric prompt injection sanitization, search limit guard, question bank tenant scope, N+1 fix, JWT_SECRET_KEY prod guard. 313 server tests + 0 TS/ESLint errors. |

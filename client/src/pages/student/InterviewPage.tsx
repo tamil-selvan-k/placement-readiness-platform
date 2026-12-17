@@ -27,8 +27,8 @@ interface QuestionDeliverData {
 }
 
 interface TimerData {
-  overall_remaining: number
-  section_remaining: number
+  remaining_seconds: number
+  elapsed_seconds: number
 }
 
 interface FollowUpData {
@@ -155,8 +155,8 @@ export default function InterviewPage() {
       interviewWsClient.send('QUESTION_DELIVERED_ACK', { question_id: q.question_id })
     })
     const offSection = interviewWsClient.on('SECTION_TRANSITION', (data) => {
-      const d = data as { section: Section }
-      setCurrentSection(d.section)
+      const d = data as { to_section: Section }
+      setCurrentSection(d.to_section)
     })
     const offFollowUp = interviewWsClient.on('FOLLOW_UP', (data) => {
       const d = data as FollowUpData
@@ -167,8 +167,8 @@ export default function InterviewPage() {
     })
     const offTimer = interviewWsClient.on('TIMER_UPDATE', (data) => {
       const d = data as TimerData
-      setOverallRemaining(d.overall_remaining)
-      setSectionRemaining(d.section_remaining)
+      setOverallRemaining(d.remaining_seconds ?? 0)
+      setSectionRemaining(0) // server sends no per-section timer
     })
     const offError = interviewWsClient.on('ERROR', (data) => {
       const d = data as { message: string }
@@ -187,22 +187,19 @@ export default function InterviewPage() {
   useEffect(() => {
     const onVisibility = () => {
       if (document.visibilityState === 'hidden')
-        interviewWsClient.send('PROCTORING_EVENT', { subtype: 'TAB_SWITCH' })
+        interviewWsClient.send('PROCTORING_EVENT', { event_subtype: 'tab_switch' })
     }
-    const onBlur = () => interviewWsClient.send('PROCTORING_EVENT', { subtype: 'WINDOW_BLUR' })
     const onFullscreen = () => {
       if (!document.fullscreenElement)
-        interviewWsClient.send('PROCTORING_EVENT', { subtype: 'FULLSCREEN_EXIT' })
+        interviewWsClient.send('PROCTORING_EVENT', { event_subtype: 'fullscreen_exit' })
     }
-    const onCopyPaste = () => interviewWsClient.send('PROCTORING_EVENT', { subtype: 'COPY_PASTE' })
+    const onCopyPaste = () => interviewWsClient.send('PROCTORING_EVENT', { event_subtype: 'copy_paste' })
     document.addEventListener('visibilitychange', onVisibility)
-    window.addEventListener('blur', onBlur)
     document.addEventListener('fullscreenchange', onFullscreen)
     document.addEventListener('copy', onCopyPaste)
     document.addEventListener('paste', onCopyPaste)
     return () => {
       document.removeEventListener('visibilitychange', onVisibility)
-      window.removeEventListener('blur', onBlur)
       document.removeEventListener('fullscreenchange', onFullscreen)
       document.removeEventListener('copy', onCopyPaste)
       document.removeEventListener('paste', onCopyPaste)
@@ -227,7 +224,7 @@ export default function InterviewPage() {
     } else {
       interviewWsClient.send('RESPONSE_SUBMIT', {
         question_id: currentQuestion.question_id,
-        response: answer,
+        response_text: answer,
       })
     }
 
@@ -260,13 +257,9 @@ export default function InterviewPage() {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
       const mr = new MediaRecorder(stream, { mimeType: 'audio/webm' })
       mediaRecorderRef.current = mr
-      mr.ondataavailable = (evt) => {
-        if (evt.data.size > 0) {
-          evt.data.arrayBuffer().then((buf) => {
-            interviewWsClient['ws' as never] &&
-              (interviewWsClient as unknown as { ws: WebSocket }).ws?.send(buf)
-          })
-        }
+      mr.ondataavailable = (_evt) => {
+        // Audio transcription not yet wired — frames are discarded until
+        // a dedicated TranscriptionWsClient connects to /api/ws/transcribe
       }
       mr.start(250)
       setIsRecording(true)

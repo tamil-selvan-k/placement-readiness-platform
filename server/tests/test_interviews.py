@@ -678,37 +678,30 @@ class TestAssignmentCreation:
         member2.session_enrollment_id = uuid.uuid4()
         member2.id = uuid.uuid4()
 
-        inst_id = uuid.uuid4()
-        sim1 = MagicMock()
-        sim1.student_profile_id = uuid.uuid4()
-        sim1.institution_id = inst_id
+        sp_id1 = uuid.uuid4()
+        sp_id2 = uuid.uuid4()
+        gm_id1 = member1.id
+        gm_id2 = member2.id
 
-        sim2 = MagicMock()
-        sim2.student_profile_id = uuid.uuid4()
-        sim2.institution_id = inst_id
-
-        se1 = MagicMock()
-        se1.student_institution_membership_id = uuid.uuid4()
-        se2 = MagicMock()
-        se2.student_institution_membership_id = uuid.uuid4()
-
-        def _scalars_members(mocks: list[Any]) -> MagicMock:
+        def _joined_members(pairs: list[tuple[uuid.UUID, uuid.UUID]]) -> MagicMock:
+            """Mock for the single joined query returning (gm.id, sim.student_profile_id) rows."""
+            rows = []
+            for sp_id, gm_id in pairs:
+                row = MagicMock()
+                row.student_profile_id = sp_id
+                row.id = gm_id
+                rows.append(row)
             r = MagicMock()
-            r.scalars.return_value.all.return_value = mocks
+            r.all.return_value = rows
             return r
 
-        # Order matches service: first loop builds targets (SE+SIM per member),
-        # second loop runs dup checks and creates assignments.
+        # New query sequence: idempotency → enrollment → single joined query → dup checks
         mock_db.execute.side_effect = [
-            _found(None),                          # top-level idempotency — no existing
-            _found(MagicMock()),                   # enrollment exists
-            _scalars_members([member1, member2]),  # group members
-            _found(se1),                           # SE for member1
-            _found(sim1),                          # SIM for member1
-            _found(se2),                           # SE for member2
-            _found(sim2),                          # SIM for member2
-            _found(None),                          # dup check for target1 — not existing
-            _found(None),                          # dup check for target2 — not existing
+            _found(None),                                                # top-level idempotency
+            _found(MagicMock()),                                         # enrollment exists
+            _joined_members([(sp_id1, gm_id1), (sp_id2, gm_id2)]),     # single joined query
+            _found(None),                                                # dup check target1
+            _found(None),                                                # dup check target2
         ]
 
         assignments = await svc.create_assignment(
@@ -740,28 +733,27 @@ class TestAssignmentCreation:
         member1.session_enrollment_id = uuid.uuid4()
         member1.id = uuid.uuid4()
 
-        inst_id = uuid.uuid4()
-        sim1 = MagicMock()
-        sim1.student_profile_id = uuid.uuid4()
-        sim1.institution_id = inst_id
-
-        se1 = MagicMock()
-        se1.student_institution_membership_id = uuid.uuid4()
+        sp_id1 = uuid.uuid4()
+        gm_id1 = member1.id
 
         existing_assign = _make_assignment()
 
-        def _scalars_members(mocks: list[Any]) -> MagicMock:
+        def _joined_members_single(pairs: list[tuple[uuid.UUID, uuid.UUID]]) -> MagicMock:
+            rows = []
+            for sp_id, gm_id in pairs:
+                row = MagicMock()
+                row.student_profile_id = sp_id
+                row.id = gm_id
+                rows.append(row)
             r = MagicMock()
-            r.scalars.return_value.all.return_value = mocks
+            r.all.return_value = rows
             return r
 
         mock_db.execute.side_effect = [
-            _found(None),                 # top-level idempotency — no existing
-            _found(MagicMock()),          # enrollment exists
-            _scalars_members([member1]),  # group members
-            _found(se1),                  # SE for member1
-            _found(sim1),                 # SIM for member1
-            _found(existing_assign),      # dup check for target1 — existing found
+            _found(None),                                       # top-level idempotency
+            _found(MagicMock()),                                # enrollment exists
+            _joined_members_single([(sp_id1, gm_id1)]),        # single joined query
+            _found(existing_assign),                            # dup check — existing found
         ]
 
         assignments = await svc.create_assignment(

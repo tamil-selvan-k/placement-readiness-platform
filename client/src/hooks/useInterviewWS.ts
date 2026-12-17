@@ -42,7 +42,7 @@ export interface UseInterviewWSReturn {
    * Send a typed message to the server.
    * Silently no-ops if the socket is not open.
    */
-  sendMessage: (type: ClientMessageType, data?: unknown) => void
+  sendMessage: (type: ClientMessageType, data?: Record<string, unknown>) => void
   /**
    * Register a handler for a specific server message type.
    * Returns an unsubscribe function.
@@ -71,7 +71,7 @@ export function useInterviewWS(attemptId: string): UseInterviewWSReturn {
   }, [attemptId, accessToken])
 
   const sendMessage = useCallback(
-    (type: ClientMessageType, data?: unknown) => {
+    (type: ClientMessageType, data?: Record<string, unknown>) => {
       interviewWsClient.send(type, data ?? {})
     },
     [],
@@ -86,6 +86,7 @@ export function useInterviewWS(attemptId: string): UseInterviewWSReturn {
 
   const reconnect = useCallback(() => {
     if (!attemptId) return
+    interviewWsClient.disconnect()
     interviewWsClient.connect(attemptId, accessToken ?? undefined)
   }, [attemptId, accessToken])
 

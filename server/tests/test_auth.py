@@ -386,6 +386,19 @@ async def test_full_auth_flow() -> None:
 
     app.dependency_overrides[get_db] = _mock_get_db
 
+    # Mock Redis so the refresh endpoint can consume JTI without a live Redis.
+    from app.dependencies import get_redis
+
+    mock_redis = AsyncMock()
+    # SET NX EX returns True (token not yet consumed) for the first call,
+    # then None to simulate the token already being consumed on subsequent uses.
+    mock_redis.set = AsyncMock(side_effect=[True, None])
+
+    async def _mock_get_redis() -> AsyncMock:
+        return mock_redis
+
+    app.dependency_overrides[get_redis] = _mock_get_redis
+
     try:
         async with AsyncClient(
             transport=ASGITransport(app=app), base_url="http://test"
@@ -450,7 +463,8 @@ async def test_full_auth_flow() -> None:
             resp = await client.post("/auth/refresh")
             assert resp.status_code == 401
     finally:
-        app.dependency_overrides.clear()
+        app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(get_redis, None)
 
 
 # --- Role enforcement test (Gap 7.1) ---

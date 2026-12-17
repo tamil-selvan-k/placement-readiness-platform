@@ -280,30 +280,35 @@ async def test_extract_resume_updates_profile_on_success() -> None:
     db = _make_db()
     db.execute.return_value.scalar_one_or_none.return_value = mock_profile
 
-    mock_result = ResumeExtractionResult(
-        skills=["Python", "Django"],
-        projects=[],
-        experience=[],
-        education=[],
-        technologies=["Python"],
-        claims=["Led team of 5"],
-    )
+    expected_dict = {
+        "skills": ["Python", "Django"],
+        "projects": [],
+        "experience": [],
+        "education": [],
+        "technologies": ["Python"],
+        "claims": ["Led team of 5"],
+        "name": "Jane Doe",
+        "email": "jane@example.com",
+        "phone": "",
+        "location": "",
+        "summary": "",
+        "certifications": [],
+        "links": [],
+    }
 
-    with patch("app.services.resume.LLMService") as mock_llm_class:
-        mock_llm = AsyncMock()
-        mock_llm_class.return_value = mock_llm
-        mock_llm.call.return_value = mock_result
-
-        await extract_resume(db, sp_id, "Python developer with Django experience.")
+    with patch("app.services.resume.parse_resume_pdf", return_value=expected_dict):
+        await extract_resume(db, sp_id, b"%PDF-1.4 fake bytes")
 
     assert mock_profile.resume_extraction_status == ResumeExtractionStatus.SUCCEEDED
-    assert mock_profile.resume_data == mock_result.model_dump()
+    assert mock_profile.resume_data == expected_dict
     assert mock_profile.resume_extracted_at is not None
+    assert mock_profile.resume_extraction_provider == "openresume-parser"
+    assert mock_profile.resume_extraction_model_version == "1.0"
     db.commit.assert_called()
 
 
-async def test_extract_resume_sets_failed_on_llm_error() -> None:
-    """extract_resume sets FAILED status when LLMService raises."""
+async def test_extract_resume_sets_failed_on_parser_error() -> None:
+    """extract_resume sets FAILED status when the parser raises unexpectedly."""
     from app.services.resume import extract_resume
 
     sp_id = uuid.uuid4()
@@ -314,12 +319,11 @@ async def test_extract_resume_sets_failed_on_llm_error() -> None:
     db = _make_db()
     db.execute.return_value.scalar_one_or_none.return_value = mock_profile
 
-    with patch("app.services.resume.LLMService") as mock_llm_class:
-        mock_llm = AsyncMock()
-        mock_llm_class.return_value = mock_llm
-        mock_llm.call.side_effect = LLMError("LLM unavailable")
-
-        await extract_resume(db, sp_id, "resume text")
+    with patch(
+        "app.services.resume.parse_resume_pdf",
+        side_effect=RuntimeError("unexpected failure"),
+    ):
+        await extract_resume(db, sp_id, b"%PDF-1.4 fake bytes")
 
     assert mock_profile.resume_extraction_status == ResumeExtractionStatus.FAILED
     db.commit.assert_called()

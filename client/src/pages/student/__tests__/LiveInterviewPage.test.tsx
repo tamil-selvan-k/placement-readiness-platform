@@ -89,22 +89,22 @@ describe('InterviewPage (Live Interview)', () => {
     renderInterviewPage()
 
     await act(async () => {
-      handlers['TIMER_UPDATE']?.({ overall_remaining: 1800, section_remaining: 300 })
+      handlers['TIMER_UPDATE']?.({ remaining_seconds: 1800, elapsed_seconds: 0 })
     })
 
     expect(screen.getByTestId('overall-timer')).toHaveTextContent('30:00')
-    expect(screen.getByTestId('section-timer')).toHaveTextContent('05:00')
+    expect(screen.getByTestId('section-timer')).toHaveTextContent('00:00')
   })
 
   it('renders timer in mm:ss format for sub-minute values', async () => {
     renderInterviewPage()
 
     await act(async () => {
-      handlers['TIMER_UPDATE']?.({ overall_remaining: 45, section_remaining: 90 })
+      handlers['TIMER_UPDATE']?.({ remaining_seconds: 45, elapsed_seconds: 90 })
     })
 
     expect(screen.getByTestId('overall-timer')).toHaveTextContent('00:45')
-    expect(screen.getByTestId('section-timer')).toHaveTextContent('01:30')
+    expect(screen.getByTestId('section-timer')).toHaveTextContent('00:00')
   })
 
   it('shows completion screen when INTERVIEW_COMPLETE message is received', async () => {

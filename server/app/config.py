@@ -1,5 +1,6 @@
 """Application configuration via pydantic-settings."""
 
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -58,6 +59,15 @@ class Settings(BaseSettings):
     CODING_PLATFORM_PROVIDER: str = "mock"
     CODING_PLATFORM_API_KEY: str = ""
 
+    # Connection pool settings (passed to SQLAlchemy async engine)
+    DB_POOL_SIZE: int = 10
+    DB_MAX_OVERFLOW: int = 20
+    DB_POOL_RECYCLE: int = 3600  # seconds
+
+    # Rate limiting
+    RATE_LIMIT_DEFAULT_RPM: int = 100   # requests/minute per IP
+    RATE_LIMIT_WS_RPM: int = 10        # WebSocket connections/minute per user
+
     # File storage — set STORAGE_BACKEND=s3 to use S3; leave "local" for dev
     STORAGE_BACKEND: str = "local"
     AWS_ACCESS_KEY_ID: str = ""
@@ -66,6 +76,15 @@ class Settings(BaseSettings):
     S3_BUCKET_NAME: str = "placement-readiness-files"
     # Seconds a presigned PUT/GET URL remains valid
     S3_PRESIGN_EXPIRY_SECONDS: int = 3600
+
+    @model_validator(mode="after")
+    def _validate_production_secrets(self) -> "Settings":
+        if self.SECURE_COOKIES and self.JWT_SECRET_KEY == "CHANGE-ME-IN-PRODUCTION":
+            raise ValueError(
+                "JWT_SECRET_KEY must be changed from the default value in production "
+                "(SECURE_COOKIES=True implies a production environment)"
+            )
+        return self
 
 
 def get_settings() -> Settings:

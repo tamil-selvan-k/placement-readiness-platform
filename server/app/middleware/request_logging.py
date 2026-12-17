@@ -1,0 +1,56 @@
+"""Request-logging middleware.
+
+Responsibilities:
+- Generate/propagate ``X-Request-ID`` (UUID4 if not present in request headers).
+- Log method, path, status_code, and duration_ms at INFO level.
+- Set ``X-Request-ID`` on the response.
+- Skip logging (but still propagate ID) for ``/health`` and ``/`` paths.
+"""
+
+import logging
+import time
+import uuid
+
+from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
+from starlette.requests import Request
+from starlette.responses import Response
+
+log = logging.getLogger("app.access")
+
+# Paths exempt from access logging (still get a request ID)
+_SKIP_LOG_PATHS: frozenset[str] = frozenset({"/", "/health"})
+
+
+class RequestLoggingMiddleware(BaseHTTPMiddleware):
+    """Log every inbound request and attach ``X-Request-Id`` to responses.
+
+    Uses the caller-supplied ``X-Request-Id`` header when present (facilitating
+    distributed tracing); otherwise generates a fresh UUID4 and stores it on
+    ``request.state.request_id`` for downstream handlers.
+    """
+
+    async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
+        # 1. Resolve request ID
+        request_id = request.headers.get("X-Request-Id") or str(uuid.uuid4())
+        request.state.request_id = request_id
+
+        # 2. Time the downstream call
+        start = time.monotonic()
+        response = await call_next(request)
+        duration_ms = round((time.monotonic() - start) * 1000, 2)
+
+        # 3. Attach ID to response
+        response.headers["X-Request-Id"] = request_id
+
+        # 4. Log (skip noisy health/root paths)
+        if request.url.path not in _SKIP_LOG_PATHS:
+            log.info(
+                "%s %s %d %.1fms request_id=%s",
+                request.method,
+                request.url.path,
+                response.status_code,
+                duration_ms,
+                request_id,
+            )
+
+        return response

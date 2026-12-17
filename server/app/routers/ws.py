@@ -674,6 +674,52 @@ async def _on_disconnect(
 
 
 # ---------------------------------------------------------------------------
+# Cross-instance kick listener (Fix 2)
+# ---------------------------------------------------------------------------
+
+
+async def _listen_for_kick(
+    ws: WebSocket,
+    attempt_id: uuid.UUID,
+    conn_id: str,
+    redis: aioredis.Redis,
+) -> None:
+    """Subscribe to the Redis kick channel; close WS if another instance claims the slot.
+
+    When a new connection on a *different* server instance takes over the slot it
+    publishes ``{"conn_id": <new_conn_id>}`` on ``ws:kick:{attempt_id}``.  Any
+    existing connection that sees a ``conn_id`` different from its own knows it has
+    been superseded and must close.
+    """
+    channel = f"ws:kick:{attempt_id}"
+    pubsub = redis.pubsub()
+    try:
+        await pubsub.subscribe(channel)
+        async for message in pubsub.listen():
+            if message["type"] == "message":
+                try:
+                    data = json.loads(message["data"])
+                except (json.JSONDecodeError, TypeError):
+                    continue
+                # If the announced conn_id differs from ours, we are the kicked side
+                if data.get("conn_id") != conn_id:
+                    await _send_error(
+                        ws,
+                        "KICKED",
+                        "New connection established — this connection has been replaced",
+                    )
+                    with contextlib.suppress(Exception):
+                        await ws.close(code=4000)
+                    return
+    except asyncio.CancelledError:
+        pass
+    finally:
+        with contextlib.suppress(Exception):
+            await pubsub.unsubscribe(channel)
+            await pubsub.aclose()
+
+
+# ---------------------------------------------------------------------------
 # WebSocket endpoint
 # ---------------------------------------------------------------------------
 
@@ -739,15 +785,18 @@ async def interview_ws(
     await websocket.accept()
 
     # 3. Single-active-connection enforcement (§8.6)
-    # Check Redis lock first to handle cross-process/instance duplicates.
-    # If the lock exists but no local _active_ws entry exists, a different server
-    # instance holds the connection — close that session by overwriting the lock
-    # (pub/sub kick is out of scope; the stale connection will time out or be dropped
-    # by the client's reconnect).  Within the same process, kick the old WebSocket directly.
+    # Read current lock + local registry BEFORE claiming the slot.
     conn_id = str(uuid.uuid4())
     existing_lock: bytes | str | None = await redis.get(_lock_key(attempt_id))
     existing = _active_ws.get(attempt_id)
+
+    # Claim the slot FIRST so that _on_disconnect of the kicked connection sees the
+    # new conn_id and skips the pause/grace-period path (Fix 1 — atomic dict update).
+    _active_ws[attempt_id] = (websocket, conn_id)
+    await redis.setex(_lock_key(attempt_id), _WS_LOCK_TTL, conn_id)
+
     if existing is not None:
+        # Same-instance kick: directly close the old WebSocket.
         old_ws, _old_id = existing
         await _send_error(
             old_ws,
@@ -757,15 +806,18 @@ async def interview_ws(
         with contextlib.suppress(Exception):
             await old_ws.close(code=4000)
     elif existing_lock is not None:
-        # Cross-instance duplicate: lock held by another process — overwrite to claim it.
+        # Cross-instance duplicate: publish a kick signal so the other server
+        # instance closes its WebSocket (Fix 2 — Redis pub/sub kick).
         logger.warning(
             "Cross-instance duplicate WebSocket for attempt %s (lock=%s); claiming lock.",
             attempt_id,
             existing_lock.decode() if isinstance(existing_lock, bytes) else existing_lock,
         )
-
-    _active_ws[attempt_id] = (websocket, conn_id)
-    await redis.setex(_lock_key(attempt_id), _WS_LOCK_TTL, conn_id)
+        with contextlib.suppress(Exception):
+            await redis.publish(
+                f"ws:kick:{attempt_id}",
+                json.dumps({"conn_id": conn_id, "attempt_id": str(attempt_id)}),
+            )
 
     state_manager = InterviewStateManager(redis)
     started_at: datetime | None = None
@@ -806,6 +858,9 @@ async def interview_ws(
         # Fresh start: deliver first question (transitions attempt → IN_PROGRESS)
         question = await svc.deliver_next_question(db, state_manager, attempt_id)
         await svc.debit_credit_after_first_question(db, attempt_id)
+        # Commit the credit debit immediately so the debit is durable even if
+        # the student disconnects before the next db.commit() (Fix 3).
+        await db.commit()
         await _send_question_deliver(websocket, question, state_manager)
         await db.refresh(attempt)
         started_at = attempt.started_at
@@ -814,9 +869,12 @@ async def interview_ws(
         # IN_PROGRESS: browser refresh or duplicate tab — just restore state
         started_at = attempt.started_at
 
-    # 6. Start background timer
+    # 6. Start background tasks: timer + cross-instance kick listener (Fix 2)
     timer_task: asyncio.Task[None] = asyncio.create_task(
         _timer_loop(websocket, attempt_id, state_manager, started_at, time_limit_minutes)
+    )
+    kick_task: asyncio.Task[None] = asyncio.create_task(
+        _listen_for_kick(websocket, attempt_id, conn_id, redis)
     )
 
     # 7. Main message loop
@@ -875,6 +933,9 @@ async def interview_ws(
         logger.warning("WebSocket error for attempt %s: %s", attempt_id, exc)
     finally:
         timer_task.cancel()
+        kick_task.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await timer_task
+        with contextlib.suppress(asyncio.CancelledError):
+            await kick_task
         await _on_disconnect(attempt_id, conn_id, state_manager, redis)

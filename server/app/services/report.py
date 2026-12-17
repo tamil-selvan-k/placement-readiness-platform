@@ -87,6 +87,7 @@ def _make_tools(db: AsyncSession, attempt_id: str) -> list[ToolDefinition]:
     async def search_learning_resources(
         skill_gaps: list[str], limit: int = 5
     ) -> list[dict[str, Any]]:
+        limit = min(max(1, int(limit)), 20)
         q = select(LearningResource).where(LearningResource.is_active.is_(True))
         if skill_gaps:
             # Filter to resources whose title or description mentions at least one skill gap.

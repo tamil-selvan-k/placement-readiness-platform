@@ -1,22 +1,30 @@
-"""Resume extraction pipeline (Phase 9.3).
+"""Resume extraction pipeline (Phase 9.3 — deterministic PDF parser).
 
-Calls LLMService with RESUME_EXTRACTION operation and updates the
-StudentProfile with structured resume data. Designed to be triggered as a
-FastAPI background task after a file upload.
+Parses PDF bytes with the OpenResume-style deterministic parser and updates
+the StudentProfile with structured resume data.  Designed to be triggered as
+a FastAPI background task after a file upload.
+
+No LLM calls are made.  The parser runs in a thread pool via asyncio.to_thread
+to avoid blocking the event loop.
 """
 
+from __future__ import annotations
+
+import asyncio
 import logging
-import uuid
 from datetime import UTC, datetime
+from typing import TYPE_CHECKING
 
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.config import get_settings
-from app.models.enums import LLMOperationType, ResumeExtractionStatus
+from app.models.enums import ResumeExtractionStatus
 from app.models.identity import StudentProfile
-from app.schemas.ai import ResumeExtractionResult
-from app.services.llm import LLMError, LLMService
+from app.services.resume_parser import parse_resume_pdf
+
+if TYPE_CHECKING:
+    import uuid
+
+    from sqlalchemy.ext.asyncio import AsyncSession
 
 logger = logging.getLogger(__name__)
 
@@ -24,9 +32,9 @@ logger = logging.getLogger(__name__)
 async def extract_resume(
     db: AsyncSession,
     student_profile_id: uuid.UUID,
-    file_text: str,
+    pdf_bytes: bytes,
 ) -> None:
-    """Extract structured resume data for a student profile using LLM.
+    """Extract structured resume data for a student profile from PDF bytes.
 
     State machine: PENDING → RUNNING → SUCCEEDED / FAILED.
 
@@ -46,29 +54,20 @@ async def extract_resume(
     profile.resume_extraction_revision = (profile.resume_extraction_revision or 0) + 1
     await db.commit()
 
-    settings = get_settings()
-    llm = LLMService(settings)
-
     try:
-        extraction: ResumeExtractionResult = await llm.call(
-            db,
-            LLMOperationType.RESUME_EXTRACTION,
-            {"resume_text": file_text},
-            ResumeExtractionResult,
-            student_profile_id=student_profile_id,
-        )
+        result_dict = await asyncio.to_thread(parse_resume_pdf, pdf_bytes)
 
-        profile.resume_data = extraction.model_dump()
+        profile.resume_data = result_dict
         profile.resume_extraction_status = ResumeExtractionStatus.SUCCEEDED
         profile.resume_extracted_at = datetime.now(UTC)
-        profile.resume_extraction_provider = "deepseek"
-        profile.resume_extraction_model_version = settings.LLM_MODEL
+        profile.resume_extraction_provider = "openresume-parser"
+        profile.resume_extraction_model_version = "1.0"
         profile.resume_extraction_error = None
         logger.info(
             "Resume extraction succeeded for student_profile_id=%s", student_profile_id
         )
 
-    except (LLMError, Exception) as exc:
+    except Exception as exc:
         logger.error(
             "Resume extraction failed for student_profile_id=%s: %s",
             student_profile_id,
