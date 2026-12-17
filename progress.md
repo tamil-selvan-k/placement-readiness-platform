@@ -1,6 +1,6 @@
 # Progress
 
-> **Last updated:** 2026-12-18T01:00:00Z
+> **Last updated:** 2026-12-18T01:30:00Z
 > **Updated by:** claude
 > **Platform version:** 0.15.3 | **SRS:** 1.3 | **Schema:** 1.3.1 | **Phase:** 15
 
@@ -15,9 +15,9 @@
 **Pending:**
 - Move transcription audio path through platform server (architecture compliance)
 
-### server — `0.15.4` — adversarial audit fixes
+### server — `0.15.5` — xhigh code-review fixes
 **Tech:** Python FastAPI + SQLAlchemy 2.0 + Alembic + PyJWT + Redis + httpx + boto3
-**Last change:** Security fix — services/keys.py: idempotency guard in redeem_group_key scoped to authenticated user via join chain (GroupMembership → SessionEnrollment → StudentInstitutionMembership → StudentProfile → user_id); prevents cross-user membership data leakage when attacker supplies another user's idempotency key. IntegrityError recovery path also scoped for authenticated users (new-user path remains unscoped since user row is rolled back, but race loser is always same person). 345 tests passing.
+**Last change:** 4 fixes from xhigh code review: (1) unauthenticated retries now get idempotent 201 instead of 409 — new-user idempotency guard scoped by email join; (2-3) MissingGreenlet prevention — current_user.id and session_obj.id saved to locals before try/rollback; (4) IntegrityError recovery for new users scoped by email join (attacker with wrong email → re-raise). 345 tests passing.
 
 **Pending:**
 - GPU deployment config for transcription-service

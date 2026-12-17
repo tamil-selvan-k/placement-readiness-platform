@@ -117,45 +117,73 @@ async def redeem_group_key(
     # Idempotency: if the client sent a key and we already processed it, return
     # the original result without re-executing any side effects.
     #
-    # Only applies to authenticated users — we can scope the lookup to their
-    # identity and avoid leaking another user's membership data.  For the
-    # unauthenticated/new-user path (current_user is None) we skip the early
-    # return entirely; the DB unique constraint on redemption_idempotency_key
-    # still guarantees exactly-once semantics via the IntegrityError recovery
-    # block below.
+    # For authenticated users we scope the lookup to their identity.
+    # For unauthenticated/new-user callers we scope by email instead,
+    # so retries get idempotent 201 rather than a ConflictError 409
+    # from register_user, without risking cross-user data leakage.
     key_hash = _hash_key(data.key_value)
-    if data.idempotency_key is not None and current_user is not None:
-        existing_gm_result = await db.execute(
-            select(GroupMembership)
-            .join(
-                SessionEnrollment,
-                GroupMembership.session_enrollment_id == SessionEnrollment.id,
-            )
-            .join(
-                StudentInstitutionMembership,
-                SessionEnrollment.student_institution_membership_id
-                == StudentInstitutionMembership.id,
-            )
-            .join(
-                StudentProfile,
-                StudentInstitutionMembership.student_profile_id == StudentProfile.id,
-            )
-            .where(
-                GroupMembership.redemption_idempotency_key == data.idempotency_key,
-                StudentProfile.user_id == current_user.id,
-            )
-        )
-        existing_gm = existing_gm_result.scalar_one_or_none()
-        if existing_gm is not None:
-            original_key = await db.get(TemporaryGroupKey, existing_gm.joined_via_key_id)
-            if original_key is not None and original_key.key_hash != key_hash:
-                raise ConflictError(
-                    "Idempotency key was already used with a different group key"
+    if data.idempotency_key is not None:
+        if current_user is not None:
+            existing_gm_result = await db.execute(
+                select(GroupMembership)
+                .join(
+                    SessionEnrollment,
+                    GroupMembership.session_enrollment_id == SessionEnrollment.id,
                 )
-            group_obj = await db.get(StudentGroup, existing_gm.student_group_id)
-            if group_obj is None:
-                raise NotFoundError("StudentGroup", str(existing_gm.student_group_id))
-            return _build_redeem_response(existing_gm, group_obj.training_session_id)
+                .join(
+                    StudentInstitutionMembership,
+                    SessionEnrollment.student_institution_membership_id
+                    == StudentInstitutionMembership.id,
+                )
+                .join(
+                    StudentProfile,
+                    StudentInstitutionMembership.student_profile_id == StudentProfile.id,
+                )
+                .where(
+                    GroupMembership.redemption_idempotency_key == data.idempotency_key,
+                    StudentProfile.user_id == current_user.id,
+                )
+            )
+        elif data.email is not None:
+            existing_gm_result = await db.execute(
+                select(GroupMembership)
+                .join(
+                    SessionEnrollment,
+                    GroupMembership.session_enrollment_id == SessionEnrollment.id,
+                )
+                .join(
+                    StudentInstitutionMembership,
+                    SessionEnrollment.student_institution_membership_id
+                    == StudentInstitutionMembership.id,
+                )
+                .join(
+                    StudentProfile,
+                    StudentInstitutionMembership.student_profile_id == StudentProfile.id,
+                )
+                .join(
+                    AppUser,
+                    StudentProfile.user_id == AppUser.id,
+                )
+                .where(
+                    GroupMembership.redemption_idempotency_key == data.idempotency_key,
+                    AppUser.email == data.email,
+                )
+            )
+        else:
+            existing_gm_result = None
+
+        if existing_gm_result is not None:
+            existing_gm = existing_gm_result.scalar_one_or_none()
+            if existing_gm is not None:
+                original_key = await db.get(TemporaryGroupKey, existing_gm.joined_via_key_id)
+                if original_key is not None and original_key.key_hash != key_hash:
+                    raise ConflictError(
+                        "Idempotency key was already used with a different group key"
+                    )
+                group_obj = await db.get(StudentGroup, existing_gm.student_group_id)
+                if group_obj is None:
+                    raise NotFoundError("StudentGroup", str(existing_gm.student_group_id))
+                return _build_redeem_response(existing_gm, group_obj.training_session_id)
     key_result = await db.execute(
         select(TemporaryGroupKey).where(TemporaryGroupKey.key_hash == key_hash)
     )
@@ -327,6 +355,12 @@ async def redeem_group_key(
     if key.redemption_limit is not None and key.redemption_count >= key.redemption_limit:
         key.key_status = KeyStatus.EXHAUSTED
 
+    # Capture scalar IDs before commit/rollback — after rollback all ORM
+    # objects are expired and accessing their attributes triggers a
+    # synchronous lazy-load which raises MissingGreenlet in async sessions.
+    current_user_id = current_user.id if current_user else None
+    session_obj_id = session_obj.id
+
     try:
         await db.commit()
     except IntegrityError as exc:
@@ -337,33 +371,39 @@ async def redeem_group_key(
             and _IDEMPOTENCY_CONSTRAINT in str(exc.orig)
         )
         if is_idempotency_race:
-            # For existing (authenticated) users, scope the recovery
-            # lookup to the current user so we never return another
-            # user's membership data.  For the new-user path the user
-            # row was rolled back, so we cannot join through
-            # StudentProfile — but the race loser is by definition the
-            # *same person* (same email / idempotency_key) so the
-            # unscoped fallback is safe.
-            recovery_query = select(GroupMembership).where(
-                GroupMembership.redemption_idempotency_key == data.idempotency_key,
+            # Always scope the recovery lookup to prevent cross-user
+            # data leakage.  For authenticated users we filter by
+            # user id; for new users we join through to AppUser and
+            # verify that the winning row's email matches the request.
+            recovery_query = (
+                select(GroupMembership)
+                .join(
+                    SessionEnrollment,
+                    GroupMembership.session_enrollment_id == SessionEnrollment.id,
+                )
+                .join(
+                    StudentInstitutionMembership,
+                    SessionEnrollment.student_institution_membership_id
+                    == StudentInstitutionMembership.id,
+                )
+                .join(
+                    StudentProfile,
+                    StudentInstitutionMembership.student_profile_id
+                    == StudentProfile.id,
+                )
+                .where(
+                    GroupMembership.redemption_idempotency_key == data.idempotency_key,
+                )
             )
             if not is_new_user:
+                recovery_query = recovery_query.where(
+                    StudentProfile.user_id == current_user_id
+                )
+            else:
                 recovery_query = (
-                    recovery_query.join(
-                        SessionEnrollment,
-                        GroupMembership.session_enrollment_id == SessionEnrollment.id,
-                    )
-                    .join(
-                        StudentInstitutionMembership,
-                        SessionEnrollment.student_institution_membership_id
-                        == StudentInstitutionMembership.id,
-                    )
-                    .join(
-                        StudentProfile,
-                        StudentInstitutionMembership.student_profile_id
-                        == StudentProfile.id,
-                    )
-                    .where(StudentProfile.user_id == current_user.id)
+                    recovery_query
+                    .join(AppUser, StudentProfile.user_id == AppUser.id)
+                    .where(AppUser.email == data.email)
                 )
             won_result = await db.execute(recovery_query)
             won_gm = won_result.scalar_one_or_none()
@@ -371,7 +411,7 @@ async def redeem_group_key(
                 won_group = await db.get(StudentGroup, won_gm.student_group_id)
                 return _build_redeem_response(
                     won_gm,
-                    won_group.training_session_id if won_group else session_obj.id,
+                    won_group.training_session_id if won_group else session_obj_id,
                 )
         raise
     await db.refresh(group_membership)
