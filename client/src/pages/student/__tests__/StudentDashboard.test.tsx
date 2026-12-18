@@ -82,4 +82,26 @@ describe('StudentDashboard', () => {
     renderDashboard()
     expect(screen.getByText('No completed interviews yet.')).toBeInTheDocument()
   })
+
+  it('renders quick action strip with four actions', () => {
+    renderDashboard()
+    expect(screen.getByRole('link', { name: /start interview/i })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /upload resume/i })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /view reports/i })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /recommendations/i })).toBeInTheDocument()
+  })
+
+  it('renders upcoming interviews empty state with schedule CTA', () => {
+    renderDashboard()
+    expect(screen.getByText('No upcoming interviews')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /schedule one now/i })).toBeInTheDocument()
+  })
+
+  it('renders profile score ring (hero) and job target readiness level', () => {
+    renderDashboard()
+    // Hero ring shows the numeric score (without %)
+    expect(screen.getByText('100')).toBeInTheDocument()
+    // With 0 completed interviews, readiness level is Beginner
+    expect(screen.getByText('Beginner')).toBeInTheDocument()
+  })
 })
