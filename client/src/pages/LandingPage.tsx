@@ -269,7 +269,7 @@ export default function LandingPage() {
                     <div className="w-10 h-10 bg-blue-100 rounded-full mb-4" />
                     <h3 className="font-semibold text-gray-900 mb-2">{f.title}</h3>
                     <p className="text-sm text-gray-500 mb-3">{f.desc}</p>
-                    <a href="#" className="text-sm text-blue-600 font-medium hover:underline">
+                    <a href="#features" className="text-sm text-blue-600 font-medium hover:underline">
                       Learn more &gt;
                     </a>
                   </div>

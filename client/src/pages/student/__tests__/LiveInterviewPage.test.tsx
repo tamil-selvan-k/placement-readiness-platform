@@ -26,8 +26,8 @@ vi.mock('../../../stores/wsStore', () => ({
 }))
 
 vi.mock('../../../stores/authStore', () => ({
-  useAuthStore: (selector: (s: { accessToken: string | null }) => string | null) =>
-    selector({ accessToken: 'test-token' }),
+  useAuthStore: (selector: (s: { isAuthenticated: boolean }) => boolean) =>
+    selector({ isAuthenticated: true }),
 }))
 
 import InterviewPage from '../InterviewPage'

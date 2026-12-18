@@ -22,14 +22,14 @@ export function BreadcrumbNav({ items }: BreadcrumbNavProps) {
             {item.href && index < items.length - 1 ? (
               <Link
                 to={item.href}
-                className="text-gray-500 hover:text-gray-700 focus:outline-none focus:underline"
+                className="text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 focus:outline-none focus:underline"
               >
                 {item.label}
               </Link>
             ) : (
               <span
                 className={
-                  index === items.length - 1 ? 'text-gray-900 font-medium' : 'text-gray-500'
+                  index === items.length - 1 ? 'text-gray-900 dark:text-gray-100 font-medium' : 'text-gray-500 dark:text-gray-400'
                 }
                 aria-current={index === items.length - 1 ? 'page' : undefined}
               >

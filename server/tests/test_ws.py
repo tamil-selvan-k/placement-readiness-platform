@@ -69,6 +69,7 @@ def mock_redis() -> AsyncMock:
     r.setex = AsyncMock(return_value=True)
     r.get = AsyncMock(return_value=None)
     r.delete = AsyncMock(return_value=1)
+    r.exists = AsyncMock(return_value=0)
     return r
 
 
@@ -192,48 +193,48 @@ def _make_student_profile(
 # ---------------------------------------------------------------------------
 
 
-async def test_authenticate_ws_token_success(mock_db: AsyncMock) -> None:
+async def test_authenticate_ws_token_success(mock_db: AsyncMock, mock_redis: AsyncMock) -> None:
     """Valid token returns (AppUser, StudentProfile)."""
     user = _make_user()
     sp = _make_student_profile(user_id=user.id)
     mock_db.execute.side_effect = [_found(user), _found(sp)]
 
     with patch("app.services.auth.decode_token", return_value={"sub": str(user.id), "type": "access"}):
-        result_user, result_sp = await _authenticate_ws_token("valid_token", mock_db)
+        result_user, result_sp = await _authenticate_ws_token("valid_token", mock_db, mock_redis)
 
     assert result_user is user
     assert result_sp is sp
 
 
-async def test_authenticate_ws_token_invalid_jwt(mock_db: AsyncMock) -> None:
+async def test_authenticate_ws_token_invalid_jwt(mock_db: AsyncMock, mock_redis: AsyncMock) -> None:
     """Invalid JWT raises UnauthorizedError."""
     with (
         patch("app.services.auth.decode_token", side_effect=Exception("bad sig")),
         pytest.raises(UnauthorizedError, match="Invalid or expired token"),
     ):
-        await _authenticate_ws_token("bad_token", mock_db)
+        await _authenticate_ws_token("bad_token", mock_db, mock_redis)
 
 
-async def test_authenticate_ws_token_missing_sub(mock_db: AsyncMock) -> None:
+async def test_authenticate_ws_token_missing_sub(mock_db: AsyncMock, mock_redis: AsyncMock) -> None:
     """Token without 'sub' claim raises UnauthorizedError."""
     with (
         patch("app.services.auth.decode_token", return_value={"type": "access"}),
         pytest.raises(UnauthorizedError, match="Invalid token payload"),
     ):
-        await _authenticate_ws_token("no_sub_token", mock_db)
+        await _authenticate_ws_token("no_sub_token", mock_db, mock_redis)
 
 
-async def test_authenticate_ws_token_user_not_found(mock_db: AsyncMock) -> None:
+async def test_authenticate_ws_token_user_not_found(mock_db: AsyncMock, mock_redis: AsyncMock) -> None:
     """User not in DB raises UnauthorizedError."""
     mock_db.execute.return_value = _found(None)
     with (
         patch("app.services.auth.decode_token", return_value={"sub": str(uuid.uuid4()), "type": "access"}),
         pytest.raises(UnauthorizedError, match="User not found"),
     ):
-        await _authenticate_ws_token("valid_token", mock_db)
+        await _authenticate_ws_token("valid_token", mock_db, mock_redis)
 
 
-async def test_authenticate_ws_token_no_student_profile(mock_db: AsyncMock) -> None:
+async def test_authenticate_ws_token_no_student_profile(mock_db: AsyncMock, mock_redis: AsyncMock) -> None:
     """User without student profile raises UnauthorizedError."""
     user = _make_user()
     mock_db.execute.side_effect = [_found(user), _found(None)]
@@ -241,7 +242,7 @@ async def test_authenticate_ws_token_no_student_profile(mock_db: AsyncMock) -> N
         patch("app.services.auth.decode_token", return_value={"sub": str(user.id), "type": "access"}),
         pytest.raises(UnauthorizedError, match="student profile"),
     ):
-        await _authenticate_ws_token("valid_token", mock_db)
+        await _authenticate_ws_token("valid_token", mock_db, mock_redis)
 
 
 # ---------------------------------------------------------------------------

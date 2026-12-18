@@ -16,16 +16,12 @@ const api: AxiosInstance = axios.create({
 })
 
 let isRefreshing = false
-type QueueEntry = { resolve: (token: string) => void; reject: (err: unknown) => void }
+type QueueEntry = { resolve: () => void; reject: (err: unknown) => void }
 let refreshQueue: QueueEntry[] = []
 
-api.interceptors.request.use((config: InternalAxiosRequestConfig) => {
-  const token = useAuthStore.getState().accessToken
-  if (token) {
-    config.headers.Authorization = `Bearer ${token}`
-  }
-  return config
-})
+// VULN-04 fix: Removed the request interceptor that attached Authorization: Bearer
+// header from in-memory accessToken. The browser sends the access_token HTTP-only
+// cookie automatically with withCredentials: true.
 
 api.interceptors.response.use(
   (response) => response,
@@ -37,8 +33,7 @@ api.interceptors.response.use(
       if (isRefreshing) {
         return new Promise((resolve, reject) => {
           refreshQueue.push({
-            resolve: (token) => {
-              originalRequest.headers.Authorization = `Bearer ${token}`
+            resolve: () => {
               resolve(api(originalRequest))
             },
             reject,
@@ -47,16 +42,13 @@ api.interceptors.response.use(
       }
       isRefreshing = true
       try {
-        const { data } = await axios.post<{ access_token: string }>(
+        await axios.post(
           `${baseURL}/auth/refresh`,
           {},
           { withCredentials: true }
         )
-        const newToken = data.access_token
-        useAuthStore.getState().setAccessToken(newToken)
-        refreshQueue.forEach(({ resolve }) => resolve(newToken))
+        refreshQueue.forEach(({ resolve }) => resolve())
         refreshQueue = []
-        originalRequest.headers.Authorization = `Bearer ${newToken}`
         return api(originalRequest)
       } catch (refreshError) {
         refreshQueue.forEach(({ reject }) => reject(refreshError))

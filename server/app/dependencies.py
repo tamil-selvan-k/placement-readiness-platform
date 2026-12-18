@@ -130,8 +130,13 @@ async def get_optional_user(
     authorization: str | None = Header(default=None),
     access_token: str | None = Cookie(default=None),
     db: AsyncSession = Depends(get_db),
+    redis: aioredis.Redis = Depends(get_redis),
 ) -> Any | None:
-    """Return current user if cookie or Authorization header is present, else None."""
+    """Return current user if cookie or Authorization header is present, else None.
+
+    Applies the same JTI revocation check as :func:`get_current_user` so that
+    a logged-out token cannot be replayed through optional-auth routes.
+    """
     if access_token:
         token = access_token
     elif authorization and authorization.startswith("Bearer "):
@@ -157,6 +162,16 @@ async def get_optional_user(
         user_uuid = uuid.UUID(str(user_id))
     except (ValueError, AttributeError):
         return None
+
+    # Reject tokens whose JTI has been added to the revocation list (e.g. on logout).
+    jti = payload.get("jti")
+    if jti:
+        try:
+            revoked = await redis.exists(f"access:revoked:{jti}")
+            if revoked:
+                return None
+        except Exception:  # noqa: BLE001
+            pass  # Redis unavailable — fail open (same as get_current_user path)
 
     from app.models.identity import AppUser
 

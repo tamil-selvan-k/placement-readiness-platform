@@ -171,7 +171,13 @@ async def mark_failed(db: AsyncSession, asset: FileAsset) -> FileAsset:
 
 
 async def get_download_url(asset: FileAsset) -> str | None:
-    """Return a presigned GET URL, or None if not yet uploaded or quarantined."""
+    """Return a presigned GET URL, or None if not yet uploaded or quarantined.
+
+    VULN-09 fix: Only serve files whose AV scan has completed with CLEAN status.
+    Files with PENDING or FAILED scan status are blocked.
+    """
+    from app.exceptions import ValidationError as AppValidationError
+
     if asset.upload_status not in (
         FileUploadStatus.UPLOADED,
         FileUploadStatus.PROCESSING,
@@ -181,6 +187,15 @@ async def get_download_url(asset: FileAsset) -> str | None:
     # Never hand out a download URL for a quarantined (AV-flagged) file.
     if asset.scan_status == FileScanStatus.QUARANTINED:
         return None
+    # VULN-09 fix: Gate download on scan_status == CLEAN.
+    if asset.scan_status == FileScanStatus.PENDING:
+        raise AppValidationError(
+            "File is pending antivirus scan and is not yet available for download"
+        )
+    if asset.scan_status == FileScanStatus.FAILED:
+        raise AppValidationError(
+            "File antivirus scan failed; the file is not available for download"
+        )
     settings = get_settings()
     backend = get_storage_backend()
     url = await backend.presign_get(asset.object_key, settings.S3_PRESIGN_EXPIRY_SECONDS)

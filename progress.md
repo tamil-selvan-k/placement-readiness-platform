@@ -1,23 +1,23 @@
 # Progress
 
-> **Last updated:** 2026-12-18T13:45:00Z
+> **Last updated:** 2026-12-18T15:10:00Z
 > **Updated by:** claude
-> **Platform version:** 0.15.4 | **SRS:** 1.3 | **Schema:** 1.3.1 | **Phase:** 15
+> **Platform version:** 0.15.5 | **SRS:** 1.3 | **Schema:** 1.3.1 | **Phase:** 15
 
 ---
 
 ## Services
 
-### client — `0.15.4` — security hardening, accessibility, profile pages, test fixes
+### client — `0.15.5` — 4-phase review: UI/a11y fixes + token exposure remediation
 **Tech:** React 19 + TypeScript + Vite + Tailwind v4 + React Router v6 + TanStack Query v5 + Zustand
-**Last change:** 4-phase security/UI/accessibility review and full remediation: CustomSelect replacing all native selects; AdminProfile + TrainerProfile pages (2-col layout); skip-nav + focus trap in Modal; ARIA tablist/tabpanel on tab UIs; focus-visible rings site-wide; logo + circular SVG favicon; stat card alignment fixes; sidebar pill transition; POUR compliance. All 59 tests passing, 0 TS/ESLint errors.
+**Last change:** Phase 2 (UI review): hooks-rules violation in InterviewWaitingRoom, modal unique aria-labelledby + dark mode, table stable keys + dark mode, dark mode across Card/Badge/EmptyState/ErrorState/BreadcrumbNav/TextArea/Input/RequireAuth, landing page no-op links. Phase 4 (security remediation): removed Bearer interceptor and accessToken from Zustand store — cookie-only auth. All 59 tests passing, 0 TS/ESLint errors.
 
 **Pending:**
 - Move transcription audio path through platform server (architecture compliance)
 
-### server — `0.15.6` — security hardening: auth, rate-limit, internal endpoints, test fixes
+### server — `0.15.7` — 4-phase review: reliability + 10-vuln security remediation
 **Tech:** Python FastAPI + SQLAlchemy 2.0 + Alembic + PyJWT + Redis + httpx + boto3
-**Last change:** 4 fixes from xhigh code review: (1) unauthenticated retries now get idempotent 201 instead of 409 — new-user idempotency guard scoped by email join; (2-3) MissingGreenlet prevention — current_user.id and session_obj.id saved to locals before try/rollback; (4) IntegrityError recovery for new users scoped by email join (attacker with wrong email → re-raise). 345 tests passing.
+**Last change:** Phase 1 (reliability): WS DB session leak, unbounded WS payload, get_optional_user JTI revocation, Redis invalidate_pattern batching, mandatory question section assignment. Phase 4 (security): WS auth JTI revocation check, cross-tenant credit allocation IDOR, role guards on credit endpoints, cross-institution report consent, WS exception message sanitization, in-memory rate-limit fallback, proctoring metadata size cap, file download gated on scan completion, logout-all requires valid token. 347 tests passing.
 
 **Pending:**
 - GPU deployment config for transcription-service

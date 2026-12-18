@@ -14,6 +14,7 @@ Returns 429 with ``Retry-After: 60`` when the limit is exceeded.
 """
 
 import base64
+import collections
 import ipaddress
 import json
 import logging
@@ -34,6 +35,25 @@ _WS_PATH_PREFIX = "/interviews/"
 _WS_PATH_SUFFIX = "/ws"
 
 _WINDOW_SECONDS = 60
+
+# VULN-07 fix: In-memory fallback limiter when Redis is unavailable.
+# Conservative limit (20 RPM per IP) to prevent abuse while Redis is down.
+_FALLBACK_LIMIT = 20
+_fallback_buckets: dict[str, list[float]] = collections.defaultdict(list)
+
+
+def _check_fallback_limit(key: str, limit: int) -> bool:
+    """In-memory sliding-window check.  Returns True if the limit is exceeded."""
+    now = time.monotonic()
+    window_start = now - _WINDOW_SECONDS
+    bucket = _fallback_buckets[key]
+    # Prune entries outside the window
+    _fallback_buckets[key] = [ts for ts in bucket if ts > window_start]
+    bucket = _fallback_buckets[key]
+    if len(bucket) >= limit:
+        return True
+    bucket.append(now)
+    return False
 
 
 class RateLimitMiddleware(BaseHTTPMiddleware):
@@ -75,8 +95,15 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
             redis: aioredis.Redis = _get_redis()
             exceeded = await _check_sliding_window(redis, redis_key, limit)
         except Exception:  # noqa: BLE001
-            # Fail open — if Redis is unreachable, let the request through.
-            exceeded = False
+            # VULN-07 fix: Use in-memory fallback limiter instead of failing
+            # open, so that Redis unavailability does not permit unlimited traffic.
+            logger.error(
+                "Redis unavailable for rate limiting; activating in-memory fallback "
+                "(limit=%d RPM) for key %s",
+                _FALLBACK_LIMIT,
+                key_id,
+            )
+            exceeded = _check_fallback_limit(key_id, _FALLBACK_LIMIT)
 
         if exceeded:
             return Response(

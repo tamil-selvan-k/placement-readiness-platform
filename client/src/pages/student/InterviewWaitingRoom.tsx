@@ -32,6 +32,19 @@ export default function InterviewWaitingRoom() {
   const navigate = useNavigate()
   const { data: attempt, isLoading, isError, refetch } = useAttemptDetail(id)
 
+  const attempt_status = attempt?.attempt_status
+
+  // All hooks must be called unconditionally before any early return (Rules of Hooks).
+  // Redirect in an effect so navigation never happens during render.
+  useEffect(() => {
+    if (!attempt_status) return
+    if (attempt_status === 'IN_PROGRESS' || attempt_status === 'PAUSED') {
+      navigate(`/student/interviews/${id}`, { replace: true })
+    } else if (attempt_status === 'COMPLETED') {
+      navigate(`/student/reports/${id}`, { replace: true })
+    }
+  }, [attempt_status, id, navigate])
+
   if (isLoading) {
     return (
       <PageContainer className="bg-blue-50 min-h-screen">
@@ -53,18 +66,6 @@ export default function InterviewWaitingRoom() {
       </PageContainer>
     )
   }
-
-  const { attempt_status } = attempt
-
-  // Redirect in an effect so navigation never happens during render
-  useEffect(() => {
-    if (!attempt_status) return
-    if (attempt_status === 'IN_PROGRESS' || attempt_status === 'PAUSED') {
-      navigate(`/student/interviews/${id}`, { replace: true })
-    } else if (attempt_status === 'COMPLETED') {
-      navigate(`/student/reports/${id}`, { replace: true })
-    }
-  }, [attempt_status, id, navigate])
 
   // While a redirect is pending, render nothing to avoid a flash
   if (attempt_status === 'IN_PROGRESS' || attempt_status === 'PAUSED' || attempt_status === 'COMPLETED') {
@@ -116,7 +117,7 @@ export default function InterviewWaitingRoom() {
               <div className="flex items-center justify-between">
                 <dt className="text-sm text-gray-500">Status</dt>
                 <dd className="text-sm font-medium text-blue-900 dark:text-blue-200 capitalize">
-                  {attempt_status.replace(/_/g, ' ').toLowerCase()}
+                  {attempt.attempt_status.replace(/_/g, ' ').toLowerCase()}
                 </dd>
               </div>
               <div className="flex items-center justify-between">

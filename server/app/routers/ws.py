@@ -63,9 +63,14 @@ def _lock_key(attempt_id: uuid.UUID) -> str:
 
 
 async def _authenticate_ws_token(
-    token: str, db: AsyncSession
+    token: str, db: AsyncSession, redis: aioredis.Redis
 ) -> tuple[AppUser, StudentProfile]:
-    """Validate JWT *token*; return (AppUser, StudentProfile) or raise."""
+    """Validate JWT *token*; return (AppUser, StudentProfile) or raise.
+
+    Checks the JTI revocation list and the ``user:token_gen`` timestamp in
+    Redis so that logged-out or logout-all-revoked tokens are rejected
+    immediately, matching the checks in ``get_current_user``.
+    """
     from app.services.auth import decode_token
 
     try:
@@ -84,6 +89,26 @@ async def _authenticate_ws_token(
     except (ValueError, AttributeError) as exc:
         raise UnauthorizedError("Invalid token payload: sub is not a valid UUID") from exc
     user_id: str = str(user_uuid)
+
+    # VULN-01 fix: Check JTI revocation list (mirrors get_current_user).
+    jti = payload.get("jti")
+    if jti:
+        revoked = await redis.exists(f"access:revoked:{jti}")
+        if revoked:
+            raise UnauthorizedError("Token has been revoked")
+
+    # VULN-01 fix: Check token-generation timestamp (logout-all invalidation).
+    iat = payload.get("iat")
+    if iat is not None:
+        gen_ts_raw = await redis.get(f"user:token_gen:{user_id}")
+        if gen_ts_raw is not None:
+            try:
+                if int(float(str(iat))) < int(str(gen_ts_raw)):
+                    raise UnauthorizedError(
+                        "Token has been superseded by a newer session"
+                    )
+            except (ValueError, TypeError):
+                pass  # Corrupt key — allow through; JTI check above still applies
 
     result = await db.execute(select(AppUser).where(AppUser.id == user_id))
     user = result.scalar_one_or_none()
@@ -345,13 +370,15 @@ async def _complete_interview(
             await svc.transition_attempt(db, attempt_id, AttemptStatus.COMPLETED)
             transitioned = True
         except Exception as exc:
-            logger.warning(
-                "Could not transition attempt %s to COMPLETED: %s", attempt_id, exc
+            logger.exception(
+                "Could not transition attempt %s to COMPLETED", attempt_id
             )
+            from app.config import get_settings as _get_settings
+            _comp_detail = f"Interview completion rejected: {exc}" if _get_settings().ENVIRONMENT in ("development", "test") else "Interview completion rejected"
             await _send_error(
                 ws,
                 "COMPLETION_FAILED",
-                f"Interview completion rejected: {exc}",
+                _comp_detail,
             )
             return
 
@@ -489,7 +516,10 @@ async def _handle_response_submit(
             idempotency_key=idem_key,
         )
     except Exception as exc:
-        await _send_error(ws, "RESPONSE_RECORD_FAILED", str(exc))
+        logger.exception("Failed to record response for attempt %s", attempt_id)
+        from app.config import get_settings as _get_settings
+        _detail = str(exc) if _get_settings().ENVIRONMENT in ("development", "test") else "Failed to record response"
+        await _send_error(ws, "RESPONSE_RECORD_FAILED", _detail)
         return
 
     # Look up the question to determine section and follow-up eligibility
@@ -527,7 +557,10 @@ async def _handle_response_submit(
                     response_summary=response_text,
                 )
             except Exception as exc:
-                await _send_error(ws, "FOLLOW_UP_FAILED", str(exc))
+                logger.exception("Follow-up generation failed for attempt %s", attempt_id)
+                from app.config import get_settings as _get_settings
+                _fu_detail = str(exc) if _get_settings().ENVIRONMENT in ("development", "test") else "Failed to generate follow-up"
+                await _send_error(ws, "FOLLOW_UP_FAILED", _fu_detail)
                 return
             if delivered.parent_interview_question_id is not None:
                 await _send_json(
@@ -583,7 +616,10 @@ async def _handle_code_submit(
             idempotency_key=idem_key,
         )
     except Exception as exc:
-        await _send_error(ws, "CODE_RECORD_FAILED", str(exc))
+        logger.exception("Failed to record code submission for attempt %s", attempt_id)
+        from app.config import get_settings as _get_settings
+        _code_detail = str(exc) if _get_settings().ENVIRONMENT in ("development", "test") else "Failed to record code submission"
+        await _send_error(ws, "CODE_RECORD_FAILED", _code_detail)
         return
 
     should_continue = await _deliver_next_or_transition(ws, db, state_manager, attempt_id)
@@ -609,6 +645,16 @@ async def _handle_proctoring_event(
             "INVALID_PROCTORING_SUBTYPE",
             f"Unknown proctoring subtype: {event_subtype!r}. "
             f"Valid: {sorted(valid_subtypes)}",
+        )
+        return
+
+    # VULN-08 fix: Reject oversized metadata to prevent unbounded storage.
+    _MAX_METADATA_BYTES = 4096
+    if len(json.dumps(metadata or {})) > _MAX_METADATA_BYTES:
+        await _send_error(
+            ws,
+            "METADATA_TOO_LARGE",
+            f"Proctoring metadata exceeds the maximum allowed size of {_MAX_METADATA_BYTES} bytes",
         )
         return
 
@@ -756,7 +802,7 @@ async def interview_ws(
             await _send_error(websocket, "AUTH_ERROR", "Missing authentication token")
             await websocket.close(code=4001, reason="Missing authentication token")
             return
-        user, sp = await _authenticate_ws_token(resolved_token, db)
+        user, sp = await _authenticate_ws_token(resolved_token, db, redis)
         attempt = await _validate_attempt_for_ws(db, attempt_id, sp.id)
     except (UnauthorizedError, ForbiddenError) as exc:
         await websocket.accept()

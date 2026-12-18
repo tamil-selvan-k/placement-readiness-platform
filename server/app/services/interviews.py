@@ -300,14 +300,24 @@ async def generate_interview_plan(
                     QuestionBankItem.is_mandatory.is_(True),
                 )
             )
-            # Deduplicate mandatory IDs per section (overlapping banks may share items).
-            seen: dict[str, set[str]] = {s: set() for s in enabled_sections}
+            # QuestionBankItem has no section_code column, so we cannot determine
+            # which interview section each question belongs to from the bank item alone.
+            # Placing mandatory questions in every enabled section would duplicate them
+            # across all sections (e.g. a DS&A question appearing in INTRODUCTION,
+            # TECHNICAL, CODING, …).  Instead, assign them to the TECHNICAL section
+            # (the most appropriate default for job-role question banks), falling back
+            # to the first enabled section when TECHNICAL is not enabled.
+            # Deduplicate across overlapping banks using a single global seen set.
+            target_section = (
+                "TECHNICAL" if "TECHNICAL" in enabled_sections else
+                (enabled_sections[0] if enabled_sections else None)
+            )
+            seen_mandatory: set[str] = set()
             for item in items_result.scalars().all():
                 q_str = str(item.question_id)
-                for s in enabled_sections:
-                    if q_str not in seen[s]:
-                        seen[s].add(q_str)
-                        bank_items_by_section[s].append(q_str)
+                if target_section is not None and q_str not in seen_mandatory:
+                    seen_mandatory.add(q_str)
+                    bank_items_by_section[target_section].append(q_str)
 
     for section_code in enabled_sections:
         sections.append(

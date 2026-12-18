@@ -163,7 +163,7 @@ async def review_request(
     request_id: uuid.UUID,
     data: CreditRequestDecision,
     institution_id: uuid.UUID | None = Query(default=None),
-    current_user: Any = Depends(require_active_user),
+    current_user: Any = Depends(require_role("ADMIN", "SUPER_ADMIN")),
     db: AsyncSession = Depends(get_db),
 ) -> Any:
     """Trainer approves or rejects a credit request."""
@@ -193,7 +193,7 @@ async def review_request(
 async def allocate(
     data: CreditAllocateRequest,
     institution_id: uuid.UUID | None = Query(default=None),
-    current_user: Any = Depends(require_active_user),
+    current_user: Any = Depends(require_role("ADMIN", "SUPER_ADMIN")),
     db: AsyncSession = Depends(get_db),
 ) -> Any:
     """Trainer/admin grants credits to individual student or entire group."""

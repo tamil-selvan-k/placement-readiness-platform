@@ -163,6 +163,34 @@ async def grant_consent(
     if trainer is None:
         raise NotFoundError("TrainerProfile", str(body.trainer_profile_id))
 
+    # VULN-05 fix: Verify the target trainer has an active scope grant for the
+    # same institution as the student, preventing cross-institutional consent.
+    from app.models.enums import MembershipStatus
+    from app.models.institution import StudentInstitutionMembership, TrainerScopeGrant
+
+    student_mem = await db.execute(
+        select(StudentInstitutionMembership).where(
+            StudentInstitutionMembership.student_profile_id == sp.id,
+            StudentInstitutionMembership.membership_status == MembershipStatus.ACTIVE,
+        )
+    )
+    student_membership = student_mem.scalar_one_or_none()
+    if student_membership is None:
+        raise ForbiddenError("Student has no active institution membership")
+
+    trainer_grant = await db.execute(
+        select(TrainerScopeGrant).where(
+            TrainerScopeGrant.trainer_profile_id == trainer.id,
+            TrainerScopeGrant.institution_id == student_membership.institution_id,
+            TrainerScopeGrant.grant_status == MembershipStatus.ACTIVE,
+            TrainerScopeGrant.revoked_at.is_(None),
+        )
+    )
+    if trainer_grant.scalar_one_or_none() is None:
+        raise ForbiddenError(
+            "Trainer does not have an active scope grant at your institution"
+        )
+
     consent = ReportShareConsent(
         id=str(uuid.uuid4()),
         interview_report_id=str(report_id),

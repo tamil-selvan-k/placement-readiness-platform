@@ -8,7 +8,6 @@ function makeRouter(role: User['role'], allowedRoles: Array<User['role']>) {
   useAuthStore.setState({
     isAuthenticated: true,
     user: { id: '1', email: 'test@test.com', role, displayName: 'Test' },
-    accessToken: 'token',
     isLoading: false,
   })
   return createMemoryRouter([
@@ -30,7 +29,6 @@ afterEach(() => {
   useAuthStore.setState({
     isAuthenticated: false,
     user: null,
-    accessToken: null,
     isLoading: false,
   })
 })

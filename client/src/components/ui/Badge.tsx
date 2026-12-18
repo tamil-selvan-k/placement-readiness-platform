@@ -4,7 +4,7 @@ interface BadgeProps {
   children: React.ReactNode
 }
 
-const variantClasses: Record<string, string> = {
+const variantClasses: Record<NonNullable<BadgeProps['variant']>, string> = {
   default: 'bg-gray-100 text-gray-700',
   success: 'bg-green-100 text-green-700',
   warning: 'bg-yellow-100 text-yellow-700',
@@ -12,7 +12,7 @@ const variantClasses: Record<string, string> = {
   info: 'bg-cyan-100 text-cyan-700',
 }
 
-const sizeClasses: Record<string, string> = {
+const sizeClasses: Record<NonNullable<BadgeProps['size']>, string> = {
   sm: 'px-2 py-0.5 text-xs',
   md: 'px-2.5 py-1 text-sm',
 }

@@ -85,14 +85,21 @@ async def invalidate_pattern(redis_client: aioredis.Redis, pattern: str) -> int:
     """Remove all keys matching *pattern* (glob-style).
 
     Returns the number of keys deleted.  Uses SCAN to avoid blocking Redis.
+    Keys are batched into groups of 100 per DEL command to reduce round-trips.
     Errors are logged and swallowed.
     """
     deleted = 0
     try:
-        async for batch in redis_client.scan_iter(match=pattern, count=100):
-            if batch:
-                await redis_client.delete(batch)
-                deleted += 1
+        batch: list[str] = []
+        async for key in redis_client.scan_iter(match=pattern, count=100):
+            batch.append(key)
+            if len(batch) >= 100:
+                await redis_client.delete(*batch)
+                deleted += len(batch)
+                batch = []
+        if batch:
+            await redis_client.delete(*batch)
+            deleted += len(batch)
     except Exception as exc:  # noqa: BLE001
         log.warning("Cache pattern invalidation failed for pattern=%s: %s", pattern, exc)
     return deleted

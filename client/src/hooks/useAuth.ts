@@ -31,17 +31,14 @@ interface RegisterPayload {
   groupKey?: string
 }
 
-interface AuthResponse {
-  access_token: string
-}
-
 export function useLogin(): UseMutationResult<User, Error, LoginPayload> {
   const setUser = useAuthStore((s) => s.setUser)
-  const setAccessToken = useAuthStore((s) => s.setAccessToken)
   return useMutation({
     mutationFn: async (data: LoginPayload) => {
-      const { data: auth } = await api.post<AuthResponse>('/auth/login', data)
-      setAccessToken(auth.access_token)
+      // VULN-04 fix: No longer storing access_token in JS memory.
+      // The server sets it as an HTTP-only cookie; the browser sends it
+      // automatically with withCredentials: true.
+      await api.post('/auth/login', data)
       const { data: me } = await api.get<UserMeResponse>('/users/me')
       return mapUser(me)
     },
@@ -53,11 +50,10 @@ export function useLogin(): UseMutationResult<User, Error, LoginPayload> {
 
 export function useRegister(): UseMutationResult<User, Error, RegisterPayload> {
   const setUser = useAuthStore((s) => s.setUser)
-  const setAccessToken = useAuthStore((s) => s.setAccessToken)
   return useMutation({
     mutationFn: async (data: RegisterPayload) => {
-      const { data: auth } = await api.post<AuthResponse>('/auth/register', data)
-      setAccessToken(auth.access_token)
+      // VULN-04 fix: Same as useLogin — rely on HTTP-only cookie.
+      await api.post('/auth/register', data)
       const { data: me } = await api.get<UserMeResponse>('/users/me')
       return mapUser(me)
     },

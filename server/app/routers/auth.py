@@ -17,7 +17,7 @@ from fastapi import APIRouter, Cookie, Depends, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
-from app.dependencies import get_db, get_redis
+from app.dependencies import get_db, get_redis, require_active_user
 from app.schemas.auth import (
     LoginRequest,
     RegisterRequest,
@@ -170,9 +170,15 @@ def _sub_from_token(token: str) -> uuid.UUID:
 async def logout_all(
     response: Response,
     redis: aioredis.Redis = Depends(get_redis),
+    current_user: Any = Depends(require_active_user),
     access_token_cookie: str | None = Cookie(default=None, alias=_ACCESS_COOKIE),
 ) -> dict[str, str]:
     """Revoke all refresh tokens issued to the current user.
+
+    VULN-10 fix: Uses ``require_active_user`` (which chains through
+    ``get_current_user``) so only currently valid, non-revoked tokens can
+    trigger a logout-all.  Previously used ``decode_token_no_verify_exp``
+    which accepted expired and revoked tokens.
 
     Writes a generation timestamp to Redis (``user:token_gen:{user_id}``).
     Any refresh token whose ``iat`` is older than this timestamp will be
@@ -181,19 +187,7 @@ async def logout_all(
     The current access token JTI is also added to the revocation list.
     Both auth cookies are cleared.
     """
-    from app.exceptions import UnauthorizedError
-
-    if access_token_cookie is None:
-        raise UnauthorizedError("Not authenticated")
-
-    try:
-        payload = decode_token_no_verify_exp(access_token_cookie)
-    except Exception as exc:
-        raise UnauthorizedError("Invalid token") from exc
-
-    user_id = payload.get("sub")
-    if not user_id:
-        raise UnauthorizedError("Invalid token payload")
+    user_id = str(current_user.id)
 
     settings = get_settings()
     ttl = settings.REFRESH_TOKEN_EXPIRE_DAYS * 86400
@@ -202,13 +196,19 @@ async def logout_all(
     # Invalidate all refresh tokens older than now
     await redis.set(f"user:token_gen:{user_id}", str(now_ts), ex=ttl)
 
-    # Also revoke the current access token JTI
-    jti = payload.get("jti")
-    exp = payload.get("exp")
-    if jti and exp is not None:
-        remaining_ttl = max(0, int(float(str(exp))) - now_ts)
-        if remaining_ttl > 0:
-            await redis.set(f"access:revoked:{jti}", "1", ex=remaining_ttl)
+    # Also revoke the current access token JTI.  The cookie was already fully
+    # validated by require_active_user; re-decode here only to extract jti/exp.
+    if access_token_cookie:
+        try:
+            payload = decode_token_no_verify_exp(access_token_cookie)
+            jti = payload.get("jti")
+            exp = payload.get("exp")
+            if jti and exp is not None:
+                remaining_ttl = max(0, int(float(str(exp))) - now_ts)
+                if remaining_ttl > 0:
+                    await redis.set(f"access:revoked:{jti}", "1", ex=remaining_ttl)
+        except Exception:
+            pass  # Best-effort; generation timestamp above already invalidates all
 
     _clear_auth_cookies(response)
     return {"message": "All sessions revoked"}
