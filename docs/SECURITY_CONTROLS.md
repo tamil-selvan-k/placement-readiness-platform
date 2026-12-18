@@ -7,8 +7,10 @@
 | JWT access tokens (HS256, 15-min TTL) with `type: access` claim prevent token reuse across token types | All API endpoints | `server/app/services/auth.py` |
 | JWT refresh tokens (7-day TTL) include a UUID JTI; Redis `SET NX EX` atomically consumes JTI on use — replay attacks return 401 | `/auth/refresh` | `server/app/services/auth.py`, `server/app/routers/auth.py` |
 | Token rotation on refresh: a new refresh token is issued and both cookies updated on every successful refresh call | Session lifecycle | `server/app/routers/auth.py` |
-| `get_current_user` validates token signature, expiry, `type=access`, and that the subject UUID maps to a live DB user | All authenticated routes | `server/app/dependencies.py` |
-| WebSocket auth (`_authenticate_ws_token`) runs full JWT decode + UUID subject validation before the connection is accepted | WS `/interviews/{id}/ws` | `server/app/routers/ws.py` |
+| `get_current_user` validates token signature, expiry, `type=access`, JTI revocation (`access:revoked:{jti}` in Redis), and that the subject UUID maps to a live DB user | All authenticated routes | `server/app/dependencies.py` |
+| `get_optional_user` performs the same JTI revocation check as `get_current_user` — prevents revoked tokens from being accepted on optional-auth routes | Public routes with optional auth | `server/app/dependencies.py` |
+| `logout-all` requires a currently valid, non-revoked token (via `require_active_user` → `get_current_user`) — expired or revoked tokens cannot trigger session invalidation | `/auth/logout-all` | `server/app/routers/auth.py` |
+| WebSocket auth (`_authenticate_ws_token`) runs full JWT decode + UUID subject validation + JTI revocation check (`access:revoked:{jti}`) + token-generation-timestamp check (`user:token_gen:{sub}`) before the connection is accepted — mirrors `get_current_user` checks | WS `/interviews/{id}/ws` | `server/app/routers/ws.py` |
 | bcrypt (passlib) password hashing with auto-upgrade of deprecated schemes | User registration & login | `server/app/services/auth.py` |
 | Account-status check (`ACTIVE`) at login and on each token refresh blocks suspended accounts | Login, token refresh | `server/app/services/auth.py` |
 | Transcription service uses pure-ASGI `ServiceAuthMiddleware` that covers WebSocket upgrade requests as well as HTTP | Transcription service (all routes) | `transcription-service/app/middleware.py` |
@@ -21,6 +23,9 @@
 | `require_active_user()` dependency verifies `account_status == ACTIVE` before any action requiring an active account | Sensitive routes | `server/app/dependencies.py` |
 | `require_scope()` dependency verifies an active `trainer_scope_grant` matches the requested institution/session/group; Super Admin bypasses the check | Trainer-scoped routes | `server/app/dependencies.py` |
 | All file operations (presign, confirm, list, get, delete) enforce ownership by comparing `uploaded_by_user_id` to the current user | File asset endpoints | `server/app/routers/files.py` |
+| Credit allocation verifies `StudentInstitutionMembership` is ACTIVE for the target institution before granting credits — prevents cross-tenant IDOR | Credit allocation | `server/app/services/credit.py` |
+| Credit review (`PATCH`) and allocation (`POST`) endpoints enforce `require_role("ADMIN", "SUPER_ADMIN")` at the router level — implicit profile-existence checks are defense-in-depth, not the primary gate | Credit management endpoints | `server/app/routers/credits.py` |
+| Report consent (`grant_consent`) verifies the target `TrainerProfile` has an active `TrainerScopeGrant` for the student's institution — prevents cross-institutional data sharing | Report consent | `server/app/routers/reports.py` |
 | Credit debit is refused for `funding_source == INSTITUTION` attempts and before `first_question_delivered_at` is set | Credit wallet | `server/app/services/credit.py` |
 | Wallet ownership verified: `wallet.student_profile_id` must match `attempt.student_profile_id` before any debit | Credit debit | `server/app/services/credit.py` |
 | Every credit-request list and review is scoped to `institution_id` via a join through `student_institution_membership` | Credit request workflow | `server/app/services/credit.py` |
@@ -61,7 +66,7 @@
 | Redis sliding-window rate limiter (sorted sets + pipeline transaction) enforces `RATE_LIMIT_DEFAULT_RPM` (default 100 req/min) per client IP | All HTTP endpoints | `server/app/middleware/rate_limit.py` |
 | WebSocket interview path uses a lower `RATE_LIMIT_WS_RPM` (default 10/min) keyed to the authenticated user ID, not IP | WS `/interviews/{id}/ws` | `server/app/middleware/rate_limit.py` |
 | `_client_ip()` trusts `X-Forwarded-For` only when the peer IP falls within `TRUSTED_PROXY_CIDRS` — empty default means XFF is never trusted, preventing bypass via spoofed headers | IP-based rate limiting | `server/app/middleware/rate_limit.py` |
-| Rate limiting returns `429` with `Retry-After: 60` header; fails open on Redis unavailability to avoid cascading outage | Rate limit enforcement | `server/app/middleware/rate_limit.py` |
+| Rate limiting returns `429` with `Retry-After: 60` header; in-memory fallback limiter (20 RPM per IP) activates on Redis unavailability with `logger.error` alerting — never fails fully open | Rate limit enforcement | `server/app/middleware/rate_limit.py` |
 | Rate limiting disabled in `ENVIRONMENT=test` with an explicit warning log — not silently skipped | Test environment | `server/app/middleware/rate_limit.py` |
 | WS single-active-connection enforced via `_active_ws` dict + Redis lock (`ws:lock:{attempt_id}`) using atomic `SET GET` to prevent cross-instance races | WS session management | `server/app/routers/ws.py` |
 | Cross-instance WS kick published to Redis pub/sub when a new connection supersedes an existing one | WS multi-instance | `server/app/routers/ws.py` |
@@ -78,7 +83,7 @@
 | S3 `HEAD` object verification in `confirm_upload` ensures the object actually exists before transitioning status | File confirm (S3) | `server/app/services/files.py` |
 | SHA-256 checksum computed on server-side upload and stored with the asset for integrity verification | Server-side file upload | `server/app/services/files.py` |
 | `MagicBytesScanner` (AV) validates file content by magic bytes, not by declared MIME type, to catch content-spoofing | Uploaded files | `server/app/workers/scan_worker.py` |
-| Quarantined files (`scan_status == QUARANTINED`) never receive a presigned download URL | File downloads | `server/app/services/files.py` |
+| Download URLs only issued for files with `scan_status == CLEAN` — PENDING, FAILED, and QUARANTINED files all return an error; prevents serving unscanned content | File downloads | `server/app/services/files.py` |
 | Outbox-event `asset_id` validated as a UUID before invoking the scan callback to guard against injection | Scan worker | `server/app/workers/scan_worker.py` |
 | Audio format validated via `AudioValidator.validate_format` against `audio_accepted_formats` allowlist before transcription | Transcription inputs | `transcription-service/app/routers/http.py`, `ws.py` |
 | Whisper model selection restricted to `allowed_model_ids` allowlist; requests for disallowed models return 400 | Transcription model selection | `transcription-service/app/routers/http.py`, `ws.py` |
@@ -149,11 +154,11 @@
 
 | Control | Scope | Location |
 |---|---|---|
-| Access token stored only in React Zustand in-memory state — never in `localStorage` or `sessionStorage` | Token storage | `client/src/stores/authStore.ts` |
+| Authentication relies entirely on HTTP-only cookies — no access token is stored in JavaScript memory, `localStorage`, or `sessionStorage` | Token storage | `client/src/stores/authStore.ts`, `client/src/lib/api.ts` |
 | `RequireAuth` guard blocks rendering of any protected route and redirects to `/login` while preserving the intended destination | SPA route protection | `client/src/components/guards/RequireAuth.tsx` |
 | `RequireRole` guard redirects users whose role does not match the route to their own role dashboard, preventing privilege escalation via URL manipulation | Role-based routing | `client/src/components/guards/RequireRole.tsx` |
 | Axios `withCredentials: true` sends HTTP-only cookies (including access and refresh tokens) automatically on all requests | API authentication | `client/src/lib/api.ts` |
 | Axios 401 interceptor serialises concurrent token-refresh requests into a single queue — prevents multiple simultaneous refresh calls | Token refresh | `client/src/lib/api.ts` |
-| `logout()` clears user, accessToken, and authentication state atomically from the Zustand store | Session termination | `client/src/stores/authStore.ts` |
+| `logout()` clears user and authentication state atomically from the Zustand store and relies on the server to invalidate HTTP-only cookie tokens | Session termination | `client/src/stores/authStore.ts` |
 | `localStorage` contains only `pr-theme-dark` (`'true'`/`'false'` string — the user's dark-mode preference); no tokens, user data, session state, or any sensitive value is ever written there | Client-side storage | `client/src/stores/themeStore.ts` |
 | Theme store uses manual `localStorage.getItem/setItem` with no Zustand `persist` middleware — eliminates the mount-time `forceStoreRerender` side-effect that could be triggered by external storage writes | Client-side storage | `client/src/stores/themeStore.ts` |
