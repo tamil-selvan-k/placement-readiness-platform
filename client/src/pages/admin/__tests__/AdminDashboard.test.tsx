@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, fireEvent } from '@testing-library/react'
 import { vi, describe, it, expect, beforeEach } from 'vitest'
 import { MemoryRouter } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -97,7 +97,7 @@ describe('AdminDashboard', () => {
     expect(screen.getByRole('link', { name: /review/i })).toBeInTheDocument()
   })
 
-  it('shows credits debited from usage stats', () => {
+  it('shows — for credits debited when no institution selected', () => {
     mockUseCreditUsage.mockReturnValue(
       {
         data: {
@@ -110,6 +110,29 @@ describe('AdminDashboard', () => {
       } as unknown as MR<typeof useCreditUsage>
     )
     wrap(<AdminDashboard />)
+    expect(screen.getByText('—')).toBeInTheDocument()
+  })
+
+  it('shows credits debited after selecting an institution', () => {
+    mockUseInstitutions.mockReturnValue(
+      {
+        data: [{ id: 'i1', name: 'MIT', slug: 'mit', institution_type: 'UNIVERSITY', institution_status: 'ACTIVE', created_at: '2026-01-01T00:00:00Z' }],
+        isLoading: false,
+      } as unknown as MR<typeof useInstitutions>
+    )
+    mockUseCreditUsage.mockReturnValue(
+      {
+        data: {
+          total_credits_granted: 500,
+          total_credits_debited: 320,
+          total_credits_refunded: 10,
+          active_wallets: 50,
+        },
+        isLoading: false,
+      } as unknown as MR<typeof useCreditUsage>
+    )
+    wrap(<AdminDashboard />)
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'i1' } })
     expect(screen.getByText('320')).toBeInTheDocument()
   })
 
@@ -139,7 +162,8 @@ describe('AdminDashboard', () => {
       } as unknown as MR<typeof useInstitutions>
     )
     wrap(<AdminDashboard />)
-    expect(screen.getAllByText('Stanford University').length).toBeGreaterThan(0)
+    // appears once in the dropdown option and once in the institution table row
+    expect(screen.getAllByText('Stanford University')).toHaveLength(2)
     expect(screen.getByText('ACTIVE')).toBeInTheDocument()
   })
 

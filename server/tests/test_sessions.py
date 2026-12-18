@@ -13,6 +13,7 @@ Also covers Phase 3.7:
 """
 
 import uuid
+from collections.abc import AsyncGenerator
 from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock
 
@@ -850,3 +851,96 @@ async def test_deactivate_membership_forbidden_institution(mock_db: AsyncMock) -
 
     with pytest.raises(ForbiddenError, match="not accessible"):
         await deactivate_group_membership(mock_db, uuid.uuid4(), uuid.uuid4())
+
+
+# ---------------------------------------------------------------------------
+# GET /groups/me endpoint
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_get_my_group_memberships_no_profile_returns_empty() -> None:
+    """When no StudentProfile exists for the user, endpoint returns []."""
+    from httpx import ASGITransport, AsyncClient
+
+    from app.dependencies import get_db, require_active_user
+    from app.main import app
+
+    mock_user = MagicMock()
+    mock_user.id = uuid.uuid4()
+
+    mock_db = AsyncMock()
+    mock_db.execute = AsyncMock(return_value=_found(None))  # no StudentProfile
+
+    async def _mock_db() -> AsyncGenerator[AsyncMock, None]:
+        yield mock_db
+
+    app.dependency_overrides[require_active_user] = lambda: mock_user
+    app.dependency_overrides[get_db] = _mock_db
+    try:
+        async with AsyncClient(
+            transport=ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            resp = await client.get("/groups/me")
+    finally:
+        app.dependency_overrides.pop(require_active_user, None)
+        app.dependency_overrides.pop(get_db, None)
+
+    assert resp.status_code == 200
+    assert resp.json() == []
+
+
+@pytest.mark.asyncio
+async def test_get_my_group_memberships_returns_rows() -> None:
+    """When a StudentProfile exists, the endpoint runs the join and returns results."""
+    from httpx import ASGITransport, AsyncClient
+
+    from app.dependencies import get_db, require_active_user
+    from app.main import app
+    from app.models.enums import MembershipStatus
+    from app.models.identity import StudentProfile
+
+    sp = MagicMock(spec=StudentProfile)
+    sp.id = uuid.uuid4()
+
+    row = MagicMock()
+    row.id = uuid.uuid4()
+    row.group_name = "Group A"
+    row.session_name = "Session 1"
+    row.institution_name = "Test University"
+    row.access_starts_at = None
+    row.access_ends_at = None
+    row.membership_status = MembershipStatus.ACTIVE
+
+    mock_rows = MagicMock()
+    mock_rows.all.return_value = [row]
+
+    mock_db = AsyncMock()
+    mock_db.execute = AsyncMock(side_effect=[_found(sp), mock_rows])
+
+    mock_user = MagicMock()
+    mock_user.id = uuid.uuid4()
+
+    async def _mock_db() -> AsyncGenerator[AsyncMock, None]:
+        yield mock_db
+
+    app.dependency_overrides[require_active_user] = lambda: mock_user
+    app.dependency_overrides[get_db] = _mock_db
+    try:
+        async with AsyncClient(
+            transport=ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            resp = await client.get("/groups/me")
+    finally:
+        app.dependency_overrides.pop(require_active_user, None)
+        app.dependency_overrides.pop(get_db, None)
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert len(data) == 1
+    assert data[0]["group_name"] == "Group A"
+    assert data[0]["session_name"] == "Session 1"
+    assert data[0]["institution_name"] == "Test University"
+    assert data[0]["status"] == "ACTIVE"
+    assert data[0]["access_starts_at"] is None
+    assert data[0]["access_ends_at"] is None

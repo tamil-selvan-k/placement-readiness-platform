@@ -173,7 +173,14 @@ async def get_my_group_memberships(
     current_user: Any = Depends(require_active_user),
     db: AsyncSession = Depends(get_db),
 ) -> Any:
-    """Return all group memberships for the authenticated student."""
+    """Return all group memberships for the authenticated student.
+
+    Intentionally cross-institution: a student may hold memberships in multiple
+    institutions simultaneously (e.g. transfer in progress). This is a
+    student-self-service view of *their own* records only — the join is scoped
+    to the student's own StudentProfile, so no cross-student data leaks.
+    For institution-scoped admin queries use the trainer/admin sessions endpoints.
+    """
     import sqlalchemy as _sa
 
     from app.models.identity import StudentProfile

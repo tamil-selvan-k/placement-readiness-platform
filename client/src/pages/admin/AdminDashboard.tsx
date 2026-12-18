@@ -113,6 +113,7 @@ export default function AdminDashboard() {
             <option key={inst.id} value={inst.id}>{inst.name}</option>
           ))}
         </select>
+        {instLoading && <Spinner size="sm" />}
       </div>
 
       {/* Stats row */}
@@ -207,7 +208,9 @@ export default function AdminDashboard() {
           {usageLoading ? (
             <Spinner size="sm" />
           ) : (
-            <p className="text-3xl font-bold">{usage?.total_credits_debited ?? 0}</p>
+            <p className="text-3xl font-bold">
+              {selectedInstitutionId ? (usage?.total_credits_debited ?? 0) : '—'}
+            </p>
           )}
           <Link
             to="/admin/analytics"

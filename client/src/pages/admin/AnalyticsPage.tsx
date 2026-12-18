@@ -31,10 +31,11 @@ export default function AnalyticsPage() {
   const { data: institutions, isLoading: instLoading } = useInstitutions()
   const { data: usage, isLoading: usageLoading } = useCreditUsage(selectedInstitutionId || undefined)
 
+  const noSelection = !selectedInstitutionId
   const statCards = [
     {
       label: 'Credits Granted',
-      value: usage?.total_credits_granted ?? 0,
+      value: noSelection ? '—' : (usage?.total_credits_granted ?? 0),
       icon: CreditCard,
       color: 'bg-green-50',
       iconColor: 'text-green-600',
@@ -42,7 +43,7 @@ export default function AnalyticsPage() {
     },
     {
       label: 'Credits Debited',
-      value: usage?.total_credits_debited ?? 0,
+      value: noSelection ? '—' : (usage?.total_credits_debited ?? 0),
       icon: TrendingUp,
       color: 'bg-blue-50',
       iconColor: 'text-blue-600',
@@ -50,7 +51,7 @@ export default function AnalyticsPage() {
     },
     {
       label: 'Credits Refunded',
-      value: usage?.total_credits_refunded ?? 0,
+      value: noSelection ? '—' : (usage?.total_credits_refunded ?? 0),
       icon: TrendingUp,
       color: 'bg-amber-50',
       iconColor: 'text-amber-600',
@@ -58,7 +59,7 @@ export default function AnalyticsPage() {
     },
     {
       label: 'Active Wallets',
-      value: usage?.active_wallets ?? 0,
+      value: noSelection ? '—' : (usage?.active_wallets ?? 0),
       icon: Wallet,
       color: 'bg-purple-50',
       iconColor: 'text-purple-600',
