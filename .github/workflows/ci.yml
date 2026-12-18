@@ -60,6 +60,9 @@ jobs:
     defaults:
       run:
         working-directory: server
+    env:
+      ENVIRONMENT: test
+      JWT_SECRET_KEY: ci-unit-test-secret-not-for-production-00
     steps:
       - name: Checkout
         uses: actions/checkout@v7

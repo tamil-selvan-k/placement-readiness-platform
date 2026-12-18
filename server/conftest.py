@@ -20,6 +20,13 @@ Override service URLs or reuse existing credentials:
 from __future__ import annotations
 
 import os
+
+# Ensure ENVIRONMENT=test before any app.* module is imported so that
+# config.py's production-only validators are skipped during test collection.
+# A real .env or CI env block takes precedence (setdefault only sets if absent).
+os.environ.setdefault("ENVIRONMENT", "test")
+os.environ.setdefault("JWT_SECRET_KEY", "pytest-only-secret-not-for-production-00")
+
 import subprocess
 import time
 import uuid
@@ -31,6 +38,25 @@ import pytest
 
 if TYPE_CHECKING:
     from collections.abc import Generator
+
+# ---------------------------------------------------------------------------
+# Redis pool isolation between tests
+# ---------------------------------------------------------------------------
+# _get_redis_pool() uses @lru_cache, so it returns the SAME pool across
+# tests.  pytest-asyncio creates a new event loop per test function; the
+# cached pool is then bound to a closed loop, causing "Future attached to a
+# different loop" errors.  Clearing the cache after each test ensures the
+# next test always creates a fresh pool on its own loop.
+
+@pytest.fixture(autouse=True)
+def _reset_redis_pool() -> Generator[None, None, None]:
+    yield
+    try:
+        from app.dependencies import _get_redis_pool
+        _get_redis_pool.cache_clear()
+    except Exception:  # noqa: BLE001
+        pass
+
 
 # ---------------------------------------------------------------------------
 # CLI option & marker registration
