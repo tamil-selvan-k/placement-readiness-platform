@@ -1,5 +1,7 @@
 @import "tailwindcss";
 
+@custom-variant dark (&:where(.dark, .dark *));
+
 /* ── PlaceReady shared page animations (pr- prefix) ── */
 @keyframes pr-gradient-shift {
   0%   { background-position: 0% 50%; }
@@ -92,6 +94,11 @@
     --color-text-secondary: #d1d5db;
     --color-text-muted: #9ca3af;
   }
+}
+
+html.dark body {
+  background-color: #111827;
+  color: #f9fafb;
 }
 
 *, *::before, *::after {

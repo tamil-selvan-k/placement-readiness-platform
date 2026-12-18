@@ -18,6 +18,14 @@ interface SidebarProps {
   onMobileClose?: () => void
 }
 
+function navLinkClass({ isActive }: { isActive: boolean }): string {
+  return `flex items-center gap-3 px-3 py-2 rounded-md text-sm transition-colors focus:outline-none focus:ring-2 focus:ring-blue-400 ${
+    isActive
+      ? 'bg-blue-600 text-white'
+      : 'text-gray-300 hover:bg-gray-700 hover:text-white dark:hover:bg-gray-700'
+  }`
+}
+
 export function Sidebar({ navItems, userRole, mobileOpen = false, onMobileClose }: SidebarProps) {
   const [collapsed, setCollapsed] = useState(false)
 
@@ -25,48 +33,41 @@ export function Sidebar({ navItems, userRole, mobileOpen = false, onMobileClose 
     (item) => !item.roles || (userRole && item.roles.includes(userRole))
   )
 
-  const navContent = (
-    <>
-      <nav className="flex-1 py-4" aria-label="Main navigation">
-        <ul className="space-y-1 px-2">
-          {filteredItems.map((item) => {
-            const Icon = item.icon
-            return (
-              <li key={item.href}>
-                <NavLink
-                  to={item.href}
-                  onClick={onMobileClose}
-                  className={({ isActive }) =>
-                    `flex items-center gap-3 px-3 py-2 rounded-md text-sm transition-colors focus:outline-none focus:ring-2 focus:ring-blue-400 ${
-                      isActive
-                        ? 'bg-blue-600 text-white'
-                        : 'text-gray-300 hover:bg-gray-700 hover:text-white'
-                    }`
-                  }
-                  aria-label={collapsed ? item.label : undefined}
-                >
-                  <Icon size={18} aria-hidden="true" />
-                  <span>{item.label}</span>
-                </NavLink>
-              </li>
-            )
-          })}
-        </ul>
-      </nav>
-    </>
+  const navList = (showLabels: boolean) => (
+    <nav className="flex-1 py-4" aria-label="Main navigation">
+      <ul className="space-y-1 px-2">
+        {filteredItems.map((item) => {
+          const Icon = item.icon
+          return (
+            <li key={item.href}>
+              <NavLink
+                to={item.href}
+                end
+                onClick={showLabels ? onMobileClose : undefined}
+                className={navLinkClass}
+                aria-label={!showLabels ? item.label : undefined}
+              >
+                <Icon size={18} aria-hidden="true" />
+                {showLabels && <span>{item.label}</span>}
+              </NavLink>
+            </li>
+          )
+        })}
+      </ul>
+    </nav>
   )
 
   return (
     <>
       {/* Mobile overlay drawer */}
       <aside
-        className={`fixed inset-y-0 left-0 z-30 flex flex-col w-64 bg-gray-900 text-white transition-transform duration-200 md:hidden ${
+        className={`fixed inset-y-0 left-0 z-30 flex flex-col w-64 bg-gray-900 dark:bg-gray-950 text-white transition-transform duration-200 md:hidden ${
           mobileOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
         aria-label="Sidebar navigation"
         aria-hidden={!mobileOpen}
       >
-        <div className="flex items-center justify-between px-4 py-4 border-b border-gray-700">
+        <div className="flex items-center justify-between px-4 py-4 border-b border-gray-700 dark:border-gray-800">
           <div className="flex items-center gap-2">
             <div className="w-7 h-7 bg-blue-600 rounded-md flex items-center justify-center">
               <span className="text-white text-xs font-bold">P</span>
@@ -81,15 +82,15 @@ export function Sidebar({ navItems, userRole, mobileOpen = false, onMobileClose 
             <X size={16} />
           </button>
         </div>
-        {navContent}
+        {navList(true)}
       </aside>
 
       {/* Desktop collapsible sidebar */}
       <aside
-        className={`hidden md:flex flex-col bg-gray-900 text-white transition-all duration-200 ${collapsed ? 'w-16' : 'w-64'} flex-shrink-0`}
+        className={`hidden md:flex flex-col bg-gray-900 dark:bg-gray-950 text-white transition-all duration-200 ${collapsed ? 'w-16' : 'w-64'} flex-shrink-0`}
         aria-label="Sidebar navigation"
       >
-        <div className="flex items-center justify-between px-4 py-4 border-b border-gray-700">
+        <div className="flex items-center justify-between px-4 py-4 border-b border-gray-700 dark:border-gray-800">
           {!collapsed && (
             <div className="flex items-center gap-2">
               <div className="w-7 h-7 bg-blue-600 rounded-md flex items-center justify-center">
@@ -119,13 +120,8 @@ export function Sidebar({ navItems, userRole, mobileOpen = false, onMobileClose 
                 <li key={item.href}>
                   <NavLink
                     to={item.href}
-                    className={({ isActive }) =>
-                      `flex items-center gap-3 px-3 py-2 rounded-md text-sm transition-colors focus:outline-none focus:ring-2 focus:ring-blue-400 ${
-                        isActive
-                          ? 'bg-blue-600 text-white'
-                          : 'text-gray-300 hover:bg-gray-700 hover:text-white'
-                      }`
-                    }
+                    end
+                    className={navLinkClass}
                     aria-label={collapsed ? item.label : undefined}
                   >
                     <Icon size={18} aria-hidden="true" />

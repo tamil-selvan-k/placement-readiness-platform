@@ -62,7 +62,7 @@ export function AppLayout() {
   )
 
   return (
-    <div className="flex h-screen overflow-hidden">
+    <div className="flex h-screen overflow-hidden dark:bg-gray-950">
       {/* Mobile backdrop */}
       {mobileMenuOpen && (
         <div
@@ -81,7 +81,7 @@ export function AppLayout() {
 
       <div className="flex flex-col flex-1 overflow-hidden min-w-0">
         <Header onMenuToggle={() => setMobileMenuOpen((prev) => !prev)} />
-        <main className="flex-1 overflow-y-auto bg-gray-50">
+        <main className="flex-1 overflow-y-auto bg-gray-50 dark:bg-gray-900">
           <Outlet />
         </main>
       </div>
