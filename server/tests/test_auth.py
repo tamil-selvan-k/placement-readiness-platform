@@ -475,7 +475,7 @@ async def test_student_cannot_access_admin_endpoint() -> None:
     """A student token should be rejected by an admin-only endpoint (403)."""
     from fastapi import APIRouter, Depends
 
-    from app.dependencies import get_db, require_role
+    from app.dependencies import get_db, get_redis, require_role
     from app.main import app
 
     # Create a temporary admin-only router
@@ -511,7 +511,14 @@ async def test_student_cannot_access_admin_endpoint() -> None:
         db.execute = AsyncMock(side_effect=[user_result, roles_result])
         yield db
 
+    mock_redis = AsyncMock()
+    mock_redis.exists = AsyncMock(return_value=0)  # JTI not revoked
+
+    async def _mock_get_redis() -> AsyncMock:
+        return mock_redis
+
     app.dependency_overrides[get_db] = _mock_get_db
+    app.dependency_overrides[get_redis] = _mock_get_redis
 
     try:
         # Create a valid access token for the student
@@ -606,7 +613,7 @@ async def test_cookie_auth_works_without_bearer_header() -> None:
     from fastapi import APIRouter, Depends
     from httpx import ASGITransport, AsyncClient
 
-    from app.dependencies import get_current_user, get_db
+    from app.dependencies import get_current_user, get_db, get_redis
     from app.main import app
     from app.models.enums import AccountStatus
     from app.services.auth import create_access_token
@@ -631,7 +638,14 @@ async def test_cookie_auth_works_without_bearer_header() -> None:
         db.execute = AsyncMock(return_value=user_result)
         yield db
 
+    mock_redis = AsyncMock()
+    mock_redis.exists = AsyncMock(return_value=0)  # JTI not revoked
+
+    async def _mock_get_redis() -> AsyncMock:
+        return mock_redis
+
     app.dependency_overrides[get_db] = _mock_get_db
+    app.dependency_overrides[get_redis] = _mock_get_redis
 
     try:
         token = create_access_token(user_id, ["STUDENT"])
