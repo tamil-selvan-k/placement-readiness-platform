@@ -8,9 +8,9 @@ export interface GroupMembership {
   group_name: string
   session_name: string
   institution_name: string
-  access_starts_at: string
-  access_ends_at: string
-  status: 'ACTIVE' | 'INACTIVE' | 'EXPIRED'
+  access_starts_at: string | null
+  access_ends_at: string | null
+  status: 'PENDING' | 'ACTIVE' | 'ENDED' | 'REVOKED'
 }
 
 export interface KeyRedeemResponse {

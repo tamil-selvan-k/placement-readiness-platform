@@ -20,7 +20,8 @@ function extractionChip(status?: string): string {
 
 function membershipChip(status: string): string {
   if (status === 'ACTIVE') return 'bg-green-100 text-green-700'
-  if (status === 'EXPIRED') return 'bg-red-100 text-red-700'
+  if (status === 'ENDED' || status === 'REVOKED') return 'bg-red-100 text-red-700'
+  if (status === 'PENDING') return 'bg-yellow-100 text-yellow-700'
   return 'bg-gray-100 text-gray-600'
 }
 
@@ -293,7 +294,7 @@ export default function StudentProfile() {
                       {m.session_name} · {m.institution_name}
                     </p>
                     <p className="text-xs text-gray-400">
-                      {formatDate(m.access_starts_at)} – {formatDate(m.access_ends_at)}
+                      {m.access_starts_at ? formatDate(m.access_starts_at) : '—'} – {m.access_ends_at ? formatDate(m.access_ends_at) : '—'}
                     </p>
                   </div>
                   <span
