@@ -21,9 +21,18 @@ export interface UserProfile {
   email: string
   display_name: string
   role: string
+  account_status?: string
+  institution_id?: string
+  phone_number?: string
+  created_at?: string
   resume_file_id?: string
   resume_extraction_status?: 'PENDING' | 'EXTRACTING' | 'EXTRACTED' | 'FAILED'
   resume_data?: ResumeData
+}
+
+export interface UpdateProfileData {
+  display_name?: string
+  phone_number?: string | null
 }
 
 export function useProfile(): UseQueryResult<UserProfile, Error> {
@@ -33,10 +42,10 @@ export function useProfile(): UseQueryResult<UserProfile, Error> {
   })
 }
 
-export function useUpdateProfile(): UseMutationResult<UserProfile, Error, { display_name: string }> {
+export function useUpdateProfile(): UseMutationResult<UserProfile, Error, UpdateProfileData> {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (data: { display_name: string }) =>
+    mutationFn: (data: UpdateProfileData) =>
       api.patch<UserProfile>('/users/me', data).then((r) => r.data),
     onSuccess: (data) => {
       qc.setQueryData(['profile'], data)

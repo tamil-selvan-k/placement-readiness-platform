@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { useParams } from 'react-router-dom'
 import { CheckCircle, ChevronDown, ChevronUp } from 'lucide-react'
 import { PageContainer } from '../../components/layout/PageContainer'
@@ -17,7 +17,7 @@ function ScoreBar({ label, score, max = 100 }: { label: string; score?: number; 
   return (
     <div>
       <div className="flex justify-between mb-1">
-        <span className="text-sm font-medium text-blue-900">{label}</span>
+        <span className="text-sm font-medium text-blue-900 dark:text-blue-200">{label}</span>
         <span className="text-sm font-semibold text-blue-700">
           {score != null ? `${score}/${max}` : '—'}
         </span>
@@ -60,7 +60,7 @@ function CircleGauge({ score }: { score?: number }) {
         />
       </svg>
       <div className="absolute text-center">
-        <p className="text-3xl font-bold text-blue-900" data-testid="overall-score">
+        <p className="text-3xl font-bold text-blue-900 dark:text-blue-200" data-testid="overall-score">
           {score ?? '—'}
         </p>
         <p className="text-xs text-blue-500 font-semibold">/ 100</p>
@@ -97,8 +97,10 @@ export default function ReportPage() {
     }
   }
 
-  // Sync local consent state with server
-  if (hasConsent && !consentEnabled) setConsentEnabled(true)
+  // Sync local consent state with server data once it loads
+  useEffect(() => {
+    if (hasConsent) setConsentEnabled(true)
+  }, [hasConsent])
 
   if (reportLoading) {
     return (
@@ -162,13 +164,13 @@ export default function ReportPage() {
       {/* Dimension accordion */}
       {!evalLoading && evaluations.length > 0 && (
         <div className="bg-white rounded-2xl shadow-sm border border-blue-100 p-6 mb-6">
-          <h2 className="text-base font-semibold text-blue-900 mb-4">Evaluation dimensions</h2>
+          <h2 className="text-base font-semibold text-blue-900 dark:text-blue-200 mb-4">Evaluation dimensions</h2>
           <div className="divide-y divide-blue-50">
             {evaluations.map((dim) => (
               <div key={dim.id}>
                 <button
                   type="button"
-                  className="w-full py-3 flex items-center justify-between text-left hover:bg-blue-50 transition-colors px-1 rounded-lg"
+                  className="w-full py-3 flex items-center justify-between text-left hover:bg-blue-50 dark:hover:bg-blue-900/30 transition-colors px-1 rounded-lg"
                   aria-expanded={openDimension === dim.id}
                   onClick={() =>
                     setOpenDimension((prev) => (prev === dim.id ? null : dim.id))
@@ -181,7 +183,7 @@ export default function ReportPage() {
                       </span>
                     </div>
                     <div>
-                      <p className="font-medium text-blue-900 text-sm">{dim.name}</p>
+                      <p className="font-medium text-blue-900 dark:text-blue-200 text-sm">{dim.name}</p>
                       <p className="text-xs text-gray-400">
                         Weight: {(dim.weight * 100).toFixed(0)}% · {dim.score}/{dim.max_score}
                       </p>
@@ -225,7 +227,7 @@ export default function ReportPage() {
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
         {report.strengths && report.strengths.length > 0 && (
           <div className="bg-white rounded-2xl shadow-sm border border-blue-100 p-6">
-            <h2 className="text-base font-semibold text-blue-900 mb-3">Strengths</h2>
+            <h2 className="text-base font-semibold text-blue-900 dark:text-blue-200 mb-3">Strengths</h2>
             <ul className="space-y-2">
               {report.strengths.map((s, i) => (
                 <li key={i} className="flex items-start gap-2 text-sm text-gray-700">
@@ -239,7 +241,7 @@ export default function ReportPage() {
 
         {report.areas_for_improvement && report.areas_for_improvement.length > 0 && (
           <div className="bg-white rounded-2xl shadow-sm border border-blue-100 p-6">
-            <h2 className="text-base font-semibold text-blue-900 mb-3">Areas for improvement</h2>
+            <h2 className="text-base font-semibold text-blue-900 dark:text-blue-200 mb-3">Areas for improvement</h2>
             <ul className="space-y-2">
               {report.areas_for_improvement.map((a, i) => (
                 <li key={i} className="flex items-start gap-2 text-sm text-gray-700">
@@ -255,7 +257,7 @@ export default function ReportPage() {
       {/* Knowledge gaps */}
       {knowledgeGaps.length > 0 && (
         <div className="bg-white rounded-2xl shadow-sm border border-blue-100 p-6 mb-6">
-          <h2 className="text-base font-semibold text-blue-900 mb-3">Knowledge gaps</h2>
+          <h2 className="text-base font-semibold text-blue-900 dark:text-blue-200 mb-3">Knowledge gaps</h2>
           <div className="flex flex-wrap gap-2">
             {knowledgeGaps.map((gap) => (
               <span
@@ -272,9 +274,9 @@ export default function ReportPage() {
       {/* Coding section */}
       {report.coding_result && (
         <div className="bg-white rounded-2xl shadow-sm border border-blue-100 p-6 mb-6">
-          <h2 className="text-base font-semibold text-blue-900 mb-3">Coding performance</h2>
+          <h2 className="text-base font-semibold text-blue-900 dark:text-blue-200 mb-3">Coding performance</h2>
           <div className="space-y-3">
-            <p className="font-medium text-blue-900">{report.coding_result.problem_title}</p>
+            <p className="font-medium text-blue-900 dark:text-blue-200">{report.coding_result.problem_title}</p>
             <div className="flex items-center gap-4">
               <span
                 className={`text-xs font-semibold px-3 py-1 rounded-full ${
@@ -311,7 +313,7 @@ export default function ReportPage() {
       {/* Speech metrics */}
       {report.speech_metrics && (
         <div className="bg-white rounded-2xl shadow-sm border border-blue-100 p-6 mb-6">
-          <h2 className="text-base font-semibold text-blue-900 mb-4">Speech analysis</h2>
+          <h2 className="text-base font-semibold text-blue-900 dark:text-blue-200 mb-4">Speech analysis</h2>
           <div className="grid grid-cols-3 gap-4 mb-4">
             {report.speech_metrics.wpm != null && (
               <div className="bg-blue-50 rounded-xl p-4 text-center">
@@ -344,7 +346,7 @@ export default function ReportPage() {
 
       {/* Consent toggle */}
       <div className="bg-white rounded-2xl shadow-sm border border-blue-100 p-6">
-        <h2 className="text-base font-semibold text-blue-900 mb-2">Share with trainer</h2>
+        <h2 className="text-base font-semibold text-blue-900 dark:text-blue-200 mb-2">Share with trainer</h2>
         <p className="text-sm text-gray-500 mb-4">
           Allow your trainer to view this report for coaching and feedback.
         </p>
@@ -369,7 +371,7 @@ export default function ReportPage() {
               }`}
             />
           </div>
-          <span className="text-sm font-medium text-blue-900">
+          <span className="text-sm font-medium text-blue-900 dark:text-blue-200">
             {consentEnabled ? 'Sharing with trainer' : 'Not shared'}
           </span>
           {(granting || revoking) && <Spinner size="sm" />}

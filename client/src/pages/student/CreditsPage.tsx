@@ -100,7 +100,7 @@ export default function CreditsPage() {
 
       {/* Transaction history */}
       <div className="bg-white rounded-2xl shadow-sm border border-blue-100 p-6 mb-6">
-        <h2 className="text-base font-semibold text-blue-900 mb-4">Transaction history</h2>
+        <h2 className="text-base font-semibold text-blue-900 dark:text-blue-200 mb-4">Transaction history</h2>
         {txLoading ? (
           <div className="flex justify-center py-6">
             <Spinner />
@@ -129,12 +129,12 @@ export default function CreditsPage() {
                 </thead>
                 <tbody className="divide-y divide-blue-50">
                   {txPage.items.map((tx) => (
-                    <tr key={tx.id} className="hover:bg-blue-50 transition-colors">
+                    <tr key={tx.id} className="hover:bg-blue-50 dark:hover:bg-blue-900/30 transition-colors">
                       <td className="py-3 pr-4 text-gray-600">{formatDate(tx.created_at)}</td>
                       <td className="py-3 pr-4">
                         <div className="flex items-center gap-2">
                           {txIcon(tx.type)}
-                          <span className="text-blue-900 font-medium">{tx.type}</span>
+                          <span className="text-blue-900 dark:text-blue-200 font-medium">{tx.type}</span>
                         </div>
                       </td>
                       <td className={`py-3 pr-4 ${txAmountClass(tx.amount)}`}>
@@ -177,7 +177,7 @@ export default function CreditsPage() {
 
       {/* Request credits */}
       <div className="bg-white rounded-2xl shadow-sm border border-blue-100 p-6 mb-6">
-        <h2 className="text-base font-semibold text-blue-900 mb-4">Request additional credits</h2>
+        <h2 className="text-base font-semibold text-blue-900 dark:text-blue-200 mb-4">Request additional credits</h2>
         <form onSubmit={handleRequest} className="space-y-4 max-w-md">
           <Input
             label="Amount"

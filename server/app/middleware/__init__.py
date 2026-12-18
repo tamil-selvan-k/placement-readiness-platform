@@ -38,12 +38,25 @@ _SECURITY_HEADERS: dict[str, str] = {
 
 
 class SecurityHeadersMiddleware(BaseHTTPMiddleware):
-    """Attach security headers to every HTTP response."""
+    """Attach security headers to every HTTP response.
+
+    ``Strict-Transport-Security`` is added only when ``SECURE_COOKIES=True``
+    (i.e. the deployment is behind HTTPS) so that HTTP-only internal deployments
+    are not poisoned with an HSTS policy they cannot honour.
+    """
 
     async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
+        from app.config import get_settings
+
         response = await call_next(request)
         for name, value in _SECURITY_HEADERS.items():
             response.headers.setdefault(name, value)
+        # V-08: HSTS — only advertise over HTTPS deployments.
+        if get_settings().SECURE_COOKIES:
+            response.headers.setdefault(
+                "Strict-Transport-Security",
+                "max-age=31536000; includeSubDomains",
+            )
         return response
 
 

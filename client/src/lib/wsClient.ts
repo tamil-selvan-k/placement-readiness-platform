@@ -8,17 +8,17 @@ export class InterviewWsClient {
   private reconnectAttempts: number = 0
   private readonly maxReconnects: number = 5
   private listeners: Map<string, Set<MessageHandler>> = new Map()
-  private token?: string
 
-  connect(attemptId: string, token?: string): void {
+  connect(attemptId: string): void {
     this.attemptId = attemptId
-    this.token = token
     const apiBase = (import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '')
     const wsBase = apiBase
       ? apiBase.replace(/^http/, 'ws')
       : `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}`
     // /api prefix mirrors the nginx and Vite proxy rules that forward /api/* → FastAPI
-    // Token is sent via HTTP-only cookie — do not append to URL to avoid leaking into logs
+    // Authentication uses the HTTP-only access_token cookie (SameSite=Strict, same-origin)
+    // which the browser includes automatically on the WS upgrade request.
+    // Never append tokens to the URL — they would appear in proxy/CDN logs and browser history.
     const url = `${wsBase}/api/interviews/${attemptId}/ws`
     useWsStore.getState().setStatus('connecting')
     useWsStore.getState().setAttemptId(attemptId)
@@ -68,7 +68,7 @@ export class InterviewWsClient {
       this.ws.close(1000)
       this.ws = null
     }
-    setTimeout(() => this.connect(this.attemptId, this.token), delay)
+    setTimeout(() => this.connect(this.attemptId), delay)
   }
 
   private handleMessage(event: MessageEvent): void {

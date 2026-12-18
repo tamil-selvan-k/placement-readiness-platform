@@ -63,6 +63,14 @@ export function AppLayout() {
 
   return (
     <div className="flex h-screen overflow-hidden dark:bg-gray-950">
+      {/* Skip navigation link — visible on focus for keyboard users (WCAG 2.4.1) */}
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:px-4 focus:py-2 focus:rounded-md focus:bg-blue-600 focus:text-white focus:font-semibold focus:shadow-lg focus:outline-none"
+      >
+        Skip to main content
+      </a>
+
       {/* Mobile backdrop */}
       {mobileMenuOpen && (
         <div
@@ -81,7 +89,7 @@ export function AppLayout() {
 
       <div className="flex flex-col flex-1 overflow-hidden min-w-0">
         <Header onMenuToggle={() => setMobileMenuOpen((prev) => !prev)} />
-        <main className="flex-1 overflow-y-auto bg-gray-50 dark:bg-gray-900">
+        <main id="main-content" className="flex-1 overflow-y-auto bg-gray-50 dark:bg-gray-900">
           <Outlet />
         </main>
       </div>

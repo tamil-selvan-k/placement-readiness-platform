@@ -1,8 +1,8 @@
 import { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import {
-  FileText, Award, Clock, ChevronRight,
-  Play, Upload, BarChart2, Lightbulb, Trophy, Zap,
+  ChevronRight, Clock,
+  Play, Upload, BarChart2, Lightbulb, Zap,
 } from 'lucide-react'
 import { PageContainer } from '../../components/layout/PageContainer'
 import { Spinner } from '../../components/ui/Spinner'
@@ -126,48 +126,14 @@ export default function StudentDashboard() {
 
   return (
     <>
-      <style>{`
-        @keyframes sd-float-a {
-          0%, 100% { transform: translateY(0px) rotate(-1deg); }
-          50%       { transform: translateY(-7px) rotate(1deg); }
-        }
-        @keyframes sd-float-b {
-          0%, 100% { transform: translateY(-3px) rotate(0.5deg); }
-          50%       { transform: translateY(5px) rotate(-0.5deg); }
-        }
-        @keyframes sd-score-bar {
-          from { width: 0%; }
-        }
-        .sd-chip-a { animation: sd-float-a 3.6s ease-in-out infinite; }
-        .sd-chip-b { animation: sd-float-b 4.1s ease-in-out infinite; animation-delay: 1.1s; }
-        .sd-score-bar { animation: sd-score-bar 1.2s cubic-bezier(0.4,0,0.2,1) forwards; }
-      `}</style>
-
       <PageContainer className="bg-gradient-to-br from-blue-50 via-slate-50 to-indigo-50 min-h-screen">
 
-        {/* ══ Custom Hero ══ */}
-        <div className="pr-panel relative overflow-hidden rounded-2xl px-8 py-10 mb-8 shadow-xl" style={{ minHeight: '260px' }}>
-          {/* Dot pattern */}
-          <svg aria-hidden="true" className="pointer-events-none absolute inset-0 w-full h-full opacity-[0.07]">
-            <defs>
-              <pattern id="sd-dots" x="0" y="0" width="22" height="22" patternUnits="userSpaceOnUse">
-                <circle cx="2" cy="2" r="1.5" fill="white" />
-              </pattern>
-            </defs>
-            <rect width="100%" height="100%" fill="url(#sd-dots)" />
-          </svg>
-
-          {/* Concentric rings */}
-          <div className="pr-pulse-ring pointer-events-none absolute -top-16 -right-16 w-72 h-72 rounded-full border border-white/10" aria-hidden="true" />
-          <div className="pr-pulse-ring pointer-events-none absolute -bottom-24 -left-24 w-80 h-80 rounded-full border border-blue-300/10" aria-hidden="true" style={{ animationDelay: '1.2s' }} />
-
-          {/* Shimmer */}
+        {/* ══ Hero ══ */}
+        <div className="pr-panel relative overflow-hidden rounded-2xl px-8 py-10 mb-8 shadow-xl">
           <div className="pr-shimmer pointer-events-none absolute inset-0 rounded-2xl" aria-hidden="true" />
 
-          <div className="relative z-10 flex flex-col md:flex-row items-start md:items-center justify-between gap-8">
-            {/* Left content */}
+          <div className="relative z-10 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
             <div className="flex-1">
-              {/* Badge */}
               <div className="pr-fade-in-up inline-flex items-center gap-2 bg-white/15 backdrop-blur-sm border border-white/20 rounded-full px-3 py-1 mb-4" style={{ animationDelay: '0.05s' }}>
                 <span className="w-1.5 h-1.5 rounded-full bg-blue-300" />
                 <span className="text-xs font-semibold tracking-widest uppercase text-white/90">Student Portal</span>
@@ -177,27 +143,25 @@ export default function StudentDashboard() {
                 {profile?.display_name ? `Welcome back, ${profile.display_name}` : 'Dashboard'}
               </h1>
               <p className="pr-fade-in-up text-sm text-blue-200/80 mt-1 mb-6" style={{ animationDelay: '0.18s' }}>
-                Track your readiness, practice interviews, and get placed.
+                Your placement readiness, at a glance.
               </p>
 
-              {/* Floating info chips */}
               <div className="pr-fade-in-up flex flex-wrap gap-3 mb-6" style={{ animationDelay: '0.26s' }}>
-                <div className="sd-chip-a bg-white/15 backdrop-blur-sm border border-white/20 rounded-xl px-3 py-2 flex items-center gap-2">
-                  <span className="text-base select-none">🎯</span>
+                <div className="bg-white/15 backdrop-blur-sm border border-white/20 rounded-xl px-3 py-2 flex items-center gap-2">
+                  <BarChart2 className="w-3.5 h-3.5 text-blue-200" />
                   <span className="text-white text-xs font-semibold">{historyInterviews.length} interviews done</span>
                 </div>
-                <div className="sd-chip-b bg-white/15 backdrop-blur-sm border border-white/20 rounded-xl px-3 py-2 flex items-center gap-2">
-                  <span className="text-base select-none">💎</span>
+                <div className="bg-white/15 backdrop-blur-sm border border-white/20 rounded-xl px-3 py-2 flex items-center gap-2">
+                  <Zap className="w-3.5 h-3.5 text-blue-200" />
                   <span className="text-white text-xs font-semibold">{creditsBalance} credits</span>
                 </div>
               </div>
 
-              {/* CTA */}
               <div className="pr-fade-in-up" style={{ animationDelay: '0.34s' }}>
                 <Link to="/student/interviews/new">
                   <button
                     type="button"
-                    className="inline-flex items-center gap-2 bg-white text-blue-700 font-semibold text-sm px-5 py-2.5 rounded-full shadow-sm hover:bg-blue-50 hover:scale-105 transition-all duration-200 focus:outline-none focus:ring-2 focus:ring-white/50"
+                    className="inline-flex items-center gap-2 bg-white text-blue-700 font-semibold text-sm px-5 py-2.5 rounded-full shadow-sm hover:bg-blue-50 hover:scale-105 transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50"
                   >
                     <Play className="w-3.5 h-3.5" />
                     Start Self-Service Interview
@@ -206,29 +170,22 @@ export default function StudentDashboard() {
               </div>
             </div>
 
-            {/* Right: Readiness ring */}
-            <div className="pr-fade-in-up hidden md:flex flex-shrink-0 flex-col items-center gap-3" style={{ animationDelay: '0.4s' }}>
+            {/* Right: profile completion */}
+            <div className="pr-fade-in-up hidden md:flex flex-shrink-0 flex-col items-center gap-2" style={{ animationDelay: '0.4s' }}>
               <div className="relative">
-                {/* Outer pulse rings */}
-                <div className="pr-pulse-ring absolute -inset-4 rounded-full border border-white/10" />
-                <div className="pr-pulse-ring absolute -inset-2 rounded-full border border-white/15" style={{ animationDelay: '0.8s' }} />
-                {/* Ring */}
                 <CircleProgress
                   pct={pct}
-                  size={150}
-                  stroke={12}
+                  size={130}
+                  stroke={10}
                   color="rgba(255,255,255,0.9)"
                   trackColor="rgba(255,255,255,0.12)"
                 />
-                {/* Center label */}
                 <div className="absolute inset-0 flex flex-col items-center justify-center">
                   <span className="text-3xl font-bold text-white leading-none">{pct}</span>
-                  <span className="text-blue-200 text-sm font-bold">/100</span>
+                  <span className="text-blue-200 text-xs font-semibold">/100</span>
                 </div>
               </div>
-              <div className="text-center">
-                <p className="text-xs font-semibold tracking-widest uppercase text-blue-200">Profile Score</p>
-              </div>
+              <p className="text-xs font-semibold tracking-widest uppercase text-blue-200">Profile Score</p>
             </div>
           </div>
         </div>
@@ -236,78 +193,75 @@ export default function StudentDashboard() {
         {/* ══ Stat cards ══ */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-5 mb-6">
           {/* Profile completion */}
-          <div className="pr-fade-in-up bg-white rounded-2xl shadow-sm border border-blue-100 p-6 hover:-translate-y-1 hover:shadow-md transition-all duration-200" style={{ animationDelay: '0.1s' }}>
-            <p className="text-xs font-semibold tracking-widest uppercase text-blue-500 mb-4">Profile completion</p>
+          <div className="pr-fade-in-up bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-slate-100 dark:border-gray-700 p-5 flex flex-col hover:-translate-y-1 hover:shadow-md transition-all duration-200" style={{ animationDelay: '0.1s' }}>
+            <p className="text-xs font-semibold tracking-widest uppercase text-slate-400 dark:text-gray-500 mb-4">Profile completion</p>
             {profileLoading ? (
               <Spinner size="sm" />
             ) : (
-              <div className="flex items-center gap-4">
-                <div className="relative flex-shrink-0">
-                  <CircleProgress pct={pct} size={80} stroke={7} color="#2563eb" trackColor="rgba(37,99,235,0.1)" />
+              <div className="flex items-center gap-4 flex-1">
+                <div
+                  className="relative flex-shrink-0"
+                  role="progressbar"
+                  aria-valuenow={pct}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-label="Profile completion"
+                >
+                  <CircleProgress pct={pct} size={72} stroke={6} color="#2563eb" trackColor="rgba(37,99,235,0.1)" />
                   <div className="absolute inset-0 flex items-center justify-center">
-                    <span className="text-sm font-bold text-blue-700">{pct}%</span>
+                    <span className="text-sm font-bold text-blue-700 dark:text-blue-400">{pct}%</span>
                   </div>
                 </div>
                 <div className="min-w-0">
                   {profile?.resume_extraction_status && (
                     <span className={`inline-flex items-center text-xs font-semibold px-2.5 py-1 rounded-full ${extractionChip[profile.resume_extraction_status] ?? 'bg-gray-100 text-gray-700'}`}>
-                      Resume: {profile.resume_extraction_status}
+                      {profile.resume_extraction_status}
                     </span>
                   )}
-                  <p className="text-xs text-gray-400 mt-1.5">
+                  <p className="text-xs text-slate-400 dark:text-gray-500 mt-1.5">
                     {pct < 100 ? 'Complete your profile to improve matches' : 'Profile complete!'}
                   </p>
                 </div>
               </div>
             )}
+            <Link to="/student/profile" className="text-sm text-blue-600 dark:text-blue-400 mt-4 block">
+              Edit profile →
+            </Link>
           </div>
 
           {/* Credits */}
-          <div className="pr-fade-in-up pr-panel rounded-2xl shadow-sm p-6 text-white hover:-translate-y-1 hover:shadow-md transition-all duration-200" style={{ animationDelay: '0.18s' }}>
-            <div className="flex items-center justify-between mb-3">
-              <p className="text-xs font-semibold tracking-widest uppercase text-blue-200">Credits</p>
-              <div className="p-2 bg-blue-700/50 rounded-xl">
-                <Zap className="w-4 h-4 text-blue-200" />
-              </div>
-            </div>
+          <div className="pr-fade-in-up bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-slate-100 dark:border-gray-700 p-5 flex flex-col hover:-translate-y-1 hover:shadow-md transition-all duration-200" style={{ animationDelay: '0.18s' }}>
+            <p className="text-xs font-semibold tracking-widest uppercase text-slate-400 dark:text-gray-500 mb-3">Credits</p>
             {walletLoading ? (
-              <Spinner size="sm" color="text-white" />
+              <Spinner size="sm" />
             ) : (
-              <div className="flex items-end gap-2">
-                <span className="text-4xl font-bold" data-testid="credits-balance">
-                  {creditsBalance}
-                </span>
-                <span className="text-blue-200 mb-0.5 text-sm">credits</span>
-              </div>
+              <span className="text-5xl font-bold text-slate-900 dark:text-white leading-none" data-testid="credits-balance">
+                {creditsBalance}
+              </span>
             )}
-            <Link to="/student/credits" className="text-sm text-blue-200 hover:text-white underline mt-3 block">
+            <Link to="/student/credits" className="text-sm text-blue-600 dark:text-blue-400 mt-auto pt-4 block">
               View history →
             </Link>
           </div>
 
           {/* Job target */}
-          <div className="pr-fade-in-up bg-white rounded-2xl shadow-sm border border-blue-100 p-6 hover:-translate-y-1 hover:shadow-md transition-all duration-200" style={{ animationDelay: '0.26s' }}>
-            <div className="flex items-center justify-between mb-3">
-              <p className="text-xs font-semibold tracking-widest uppercase text-blue-500">Job target</p>
-              <div className="p-2 bg-amber-50 rounded-xl">
-                <Trophy className="w-4 h-4 text-amber-500" />
-              </div>
-            </div>
+          <div className="pr-fade-in-up bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-slate-100 dark:border-gray-700 p-5 flex flex-col hover:-translate-y-1 hover:shadow-md transition-all duration-200" style={{ animationDelay: '0.26s' }}>
+            <p className="text-xs font-semibold tracking-widest uppercase text-slate-400 dark:text-gray-500 mb-3">Job target</p>
             {jobTarget ? (
               <>
-                <p className="text-xl font-bold text-blue-900 mb-1">{jobTarget.job_role_name}</p>
-                <span className={`inline-flex items-center text-xs font-semibold px-2.5 py-1 rounded-full ${
+                <p className="text-xl font-bold text-slate-900 dark:text-white mb-2">{jobTarget.job_role_name}</p>
+                <span className={`self-start inline-flex items-center text-xs font-semibold px-2.5 py-1 rounded-full ${
                   level === 'Advanced' ? 'bg-green-100 text-green-700' :
                   level === 'Intermediate' ? 'bg-blue-100 text-blue-700' :
-                  'bg-gray-100 text-gray-700'
+                  'bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-300'
                 }`}>
                   {level}
                 </span>
               </>
             ) : (
-              <p className="text-gray-400 text-sm mb-1">Not set yet</p>
+              <p className="text-slate-400 dark:text-gray-500 text-sm">Not set yet</p>
             )}
-            <Link to="/student/profile" className="text-sm text-blue-600 hover:underline mt-2 block">
+            <Link to="/student/profile" className="text-sm text-blue-600 dark:text-blue-400 mt-auto pt-4 block">
               {jobTarget ? 'Change target →' : 'Set target →'}
             </Link>
           </div>
@@ -333,13 +287,8 @@ export default function StudentDashboard() {
         </div>
 
         {/* ══ Upcoming interviews (cards) ══ */}
-        <div className="pr-fade-in-up bg-white rounded-2xl shadow-sm border border-blue-100 p-6 mb-6" style={{ animationDelay: '0.38s' }}>
-          <h2 className="text-base font-semibold text-blue-900 flex items-center gap-2 mb-4">
-            <span className="p-1.5 bg-blue-50 rounded-full">
-              <Clock className="w-4 h-4 text-blue-600" />
-            </span>
-            Upcoming interviews
-          </h2>
+        <div className="pr-fade-in-up bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-blue-100 dark:border-gray-700 p-6 mb-6" style={{ animationDelay: '0.38s' }}>
+          <h2 className="text-base font-semibold text-blue-900 dark:text-blue-100 mb-4">Upcoming interviews</h2>
           {attemptsLoading ? (
             <div className="flex justify-center py-4"><Spinner /></div>
           ) : upcomingInterviews.length === 0 ? (
@@ -348,7 +297,7 @@ export default function StudentDashboard() {
                 <Clock className="w-6 h-6 text-blue-400" />
               </div>
               <div className="text-center">
-                <p className="font-semibold text-blue-900 text-sm">No upcoming interviews</p>
+                <p className="font-semibold text-blue-900 dark:text-blue-200 text-sm">No upcoming interviews</p>
                 <p className="text-gray-400 text-xs mt-1">Start a self-service interview to practice</p>
               </div>
               <Link to="/student/interviews/new">
@@ -360,19 +309,20 @@ export default function StudentDashboard() {
           ) : (
             <div className="space-y-3">
               {upcomingInterviews.map((a) => (
-                <div key={a.id} className={`flex items-center justify-between p-4 rounded-xl border-l-4 ${statusBorder(a.status)} bg-blue-50/50 hover:bg-blue-50 transition-colors`}>
+                <div key={a.id} className={`flex items-center justify-between p-4 rounded-xl border-l-4 ${statusBorder(a.status)} bg-blue-50 dark:bg-blue-900/20 hover:bg-blue-100 dark:hover:bg-blue-900/30 transition-colors`}>
                   <div>
-                    <p className="font-semibold text-blue-900">{a.job_role_name ?? 'Interview'}</p>
-                    {a.scheduled_at && (
-                      <p className="text-xs text-gray-500 mt-0.5">
-                        {formatDate(a.scheduled_at)}
-                        {daysUntil(a.scheduled_at) >= 0 && (
-                          <span className="ml-2 text-blue-600 font-semibold">
-                            (in {daysUntil(a.scheduled_at)}d)
-                          </span>
-                        )}
-                      </p>
-                    )}
+                    <p className="font-semibold text-blue-900 dark:text-blue-200">{a.job_role_name ?? 'Interview'}</p>
+                    {a.scheduled_at && (() => {
+                      const days = daysUntil(a.scheduled_at)
+                      return (
+                        <p className="text-xs text-gray-500 mt-0.5">
+                          {formatDate(a.scheduled_at)}
+                          {days >= 0 && (
+                            <span className="ml-2 text-blue-600 font-semibold">(in {days}d)</span>
+                          )}
+                        </p>
+                      )
+                    })()}
                   </div>
                   <div className="flex items-center gap-3">
                     <span className={`text-xs font-semibold px-3 py-1 rounded-full ${statusChip(a.status)}`}>
@@ -389,13 +339,8 @@ export default function StudentDashboard() {
         </div>
 
         {/* ══ Interview history ══ */}
-        <div className="pr-fade-in-up bg-white rounded-2xl shadow-sm border border-blue-100 p-6 mb-6" style={{ animationDelay: '0.44s' }}>
-          <h2 className="text-base font-semibold text-blue-900 flex items-center gap-2 mb-4">
-            <span className="p-1.5 bg-blue-50 rounded-full">
-              <FileText className="w-4 h-4 text-blue-600" />
-            </span>
-            Interview history
-          </h2>
+        <div className="pr-fade-in-up bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-blue-100 dark:border-gray-700 p-6 mb-6" style={{ animationDelay: '0.44s' }}>
+          <h2 className="text-base font-semibold text-blue-900 dark:text-blue-100 mb-4">Interview history</h2>
           {attemptsLoading ? (
             <div className="flex justify-center py-4"><Spinner /></div>
           ) : historyInterviews.length === 0 ? (
@@ -414,9 +359,9 @@ export default function StudentDashboard() {
                 </thead>
                 <tbody className="divide-y divide-blue-50">
                   {historyInterviews.map((a) => (
-                    <tr key={a.id} className="hover:bg-blue-50 transition-colors group">
+                    <tr key={a.id} className="hover:bg-blue-50 dark:hover:bg-blue-900/30 transition-colors group">
                       <td className="py-3 pr-4 text-gray-500 text-xs">{formatDate(a.created_at)}</td>
-                      <td className="py-3 pr-4 font-medium text-blue-900">{a.job_role_name ?? '—'}</td>
+                      <td className="py-3 pr-4 font-medium text-blue-900 dark:text-blue-200">{a.job_role_name ?? '—'}</td>
                       <td className="py-3 pr-4">
                         <span className={`text-xs font-semibold px-2.5 py-1 rounded-full ${statusChip(a.status)}`}>
                           {a.status}
@@ -456,13 +401,8 @@ export default function StudentDashboard() {
 
         {/* ══ Latest report preview ══ */}
         {latestReport && (
-          <div className="pr-fade-in-up bg-white rounded-2xl shadow-sm border border-blue-100 p-6" style={{ animationDelay: '0.5s' }}>
-            <h2 className="text-base font-semibold text-blue-900 flex items-center gap-2 mb-5">
-              <span className="p-1.5 bg-blue-50 rounded-full">
-                <Award className="w-4 h-4 text-blue-600" />
-              </span>
-              Latest report snapshot
-            </h2>
+          <div className="pr-fade-in-up bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-blue-100 dark:border-gray-700 p-6" style={{ animationDelay: '0.5s' }}>
+            <h2 className="text-base font-semibold text-blue-900 dark:text-blue-100 mb-5">Latest report</h2>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
               {/* Score ring + overall */}

@@ -67,7 +67,7 @@ export default function InstitutionsPage() {
       <PageHero badge="Super Admin" title="Institutions" subtitle="Manage all institutions on the platform">
         <button
           type="button"
-          className="inline-flex items-center gap-2 bg-white text-blue-700 font-semibold text-sm px-5 py-2.5 rounded-full shadow-sm hover:bg-blue-50 transition-colors"
+          className="inline-flex items-center gap-2 bg-white text-blue-700 font-semibold text-sm px-5 py-2.5 rounded-full shadow-sm hover:bg-blue-50 dark:hover:bg-blue-900/30 transition-colors"
           onClick={() => setCreateOpen(true)}
         >
           <Plus className="w-4 h-4" />
@@ -112,8 +112,8 @@ export default function InstitutionsPage() {
               </thead>
               <tbody className="divide-y divide-slate-50">
                 {institutions.map((inst) => (
-                  <tr key={inst.id} className="hover:bg-slate-50 transition-colors">
-                    <td className="px-6 py-4 font-medium text-slate-900">{inst.name}</td>
+                  <tr key={inst.id} className="hover:bg-slate-50 dark:hover:bg-gray-700/40 transition-colors">
+                    <td className="px-6 py-4 font-medium text-slate-900 dark:text-gray-100">{inst.name}</td>
                     <td className="px-6 py-4 text-slate-600 font-mono text-xs">{inst.slug}</td>
                     <td className="px-6 py-4 text-slate-600">{inst.institution_type ?? '—'}</td>
                     <td className="px-6 py-4">

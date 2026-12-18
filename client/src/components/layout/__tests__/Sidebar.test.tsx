@@ -30,25 +30,24 @@ describe('Sidebar active state', () => {
   it('highlights Dashboard when on /student/', () => {
     renderSidebarAt('/student/')
     const links = screen.getAllByRole('link', { name: 'Dashboard' })
-    // Desktop NavLink should have active class (bg-blue-600)
-    expect(links.some((l) => l.className.includes('bg-blue-600'))).toBe(true)
+    // Active NavLink receives aria-current="page" from React Router
+    expect(links.some((l) => l.getAttribute('aria-current') === 'page')).toBe(true)
   })
 
   it('does NOT highlight Dashboard when on /student/profile', () => {
     renderSidebarAt('/student/profile')
-    // Dashboard links should NOT have active class
     const dashboardLinks = screen.getAllByRole('link', { name: 'Dashboard' })
     dashboardLinks.forEach((link) => {
-      expect(link.className).not.toContain('bg-blue-600')
+      expect(link.getAttribute('aria-current')).not.toBe('page')
     })
     // Profile link should be active
     const profileLinks = screen.getAllByRole('link', { name: 'Profile' })
-    expect(profileLinks.some((l) => l.className.includes('bg-blue-600'))).toBe(true)
+    expect(profileLinks.some((l) => l.getAttribute('aria-current') === 'page')).toBe(true)
   })
 
   it('highlights Profile when on /student/profile and not Dashboard', () => {
     renderSidebarAt('/student/profile')
     const profileLinks = screen.getAllByRole('link', { name: 'Profile' })
-    expect(profileLinks.some((l) => l.className.includes('bg-blue-600'))).toBe(true)
+    expect(profileLinks.some((l) => l.getAttribute('aria-current') === 'page')).toBe(true)
   })
 })

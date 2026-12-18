@@ -62,14 +62,14 @@ function TransferRow({ transfer }: { transfer: Transfer }) {
 
   return (
     <>
-      <tr className="hover:bg-slate-50 transition-colors">
+      <tr className="hover:bg-slate-50 dark:hover:bg-gray-700/40 transition-colors">
         <td className="px-6 py-4 text-xs font-mono text-slate-500 max-w-xs truncate">
           {transfer.from_membership_id.slice(0, 12)}…
         </td>
         <td className="px-6 py-4 text-xs font-mono text-slate-500 max-w-xs truncate">
           {transfer.target_institution_id.slice(0, 12)}…
         </td>
-        <td className="px-6 py-4 text-sm text-slate-700 max-w-xs truncate">{transfer.reason}</td>
+        <td className="px-6 py-4 text-sm text-slate-700 dark:text-gray-200 max-w-xs truncate">{transfer.reason}</td>
         <td className="px-6 py-4">
           <span className={`text-xs font-semibold px-3 py-1 rounded-full ${statusChip(transfer.transfer_status)}`}>
             {transfer.transfer_status}
@@ -122,7 +122,7 @@ function TransferRow({ transfer }: { transfer: Transfer }) {
               value={decisionNote}
               onChange={(e) => setDecisionNote(e.target.value)}
               placeholder="Add a note for the student…"
-              className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 resize-none"
+              className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 resize-none"
               rows={3}
             />
           </div>

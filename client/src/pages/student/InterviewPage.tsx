@@ -2,7 +2,6 @@ import { useEffect, useRef, useState, useCallback } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { CheckCircle, Mic, MicOff, Send, Wifi, WifiOff, Loader, AlertTriangle } from 'lucide-react'
 import { interviewWsClient } from '../../lib/wsClient'
-import { useAuthStore } from '../../stores/authStore'
 import { useWsStore } from '../../stores/wsStore'
 import { Button } from '../../components/ui/Button'
 
@@ -79,9 +78,39 @@ function ConnectionBadge({ status }: { status: string }) {
   )
 }
 
+const FOCUSABLE = 'a[href], button:not([disabled]), textarea, input, select, [tabindex]:not([tabindex="-1"])'
+
 function ConfirmEndDialog({ onConfirm, onCancel }: { onConfirm: () => void; onCancel: () => void }) {
+  const dialogRef = useRef<HTMLDivElement>(null)
+  const triggerRef = useRef<Element | null>(null)
+
+  useEffect(() => {
+    // Capture trigger element so focus can be restored when dialog closes
+    triggerRef.current = document.activeElement
+    const first = dialogRef.current?.querySelector<HTMLElement>(FOCUSABLE)
+    first?.focus()
+
+    function onKey(e: KeyboardEvent) {
+      if (e.key === 'Escape') { onCancel(); return }
+      if (e.key !== 'Tab') return
+      const els = Array.from(dialogRef.current?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? [])
+      if (!els.length) return
+      const firstEl = els[0], lastEl = els[els.length - 1]
+      if (e.shiftKey ? document.activeElement === firstEl : document.activeElement === lastEl) {
+        e.preventDefault()
+        ;(e.shiftKey ? lastEl : firstEl).focus()
+      }
+    }
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('keydown', onKey)
+      if (triggerRef.current instanceof HTMLElement) triggerRef.current.focus()
+    }
+  }, [onCancel])
+
   return (
     <div
+      ref={dialogRef}
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
@@ -113,7 +142,6 @@ function ConfirmEndDialog({ onConfirm, onCancel }: { onConfirm: () => void; onCa
 export default function InterviewPage() {
   const { id: attemptId = '' } = useParams<{ id: string }>()
   const navigate = useNavigate()
-  const accessToken = useAuthStore((s) => s.accessToken)
   const wsStatus = useWsStore((s) => s.status)
 
   const [currentQuestion, setCurrentQuestion] = useState<QuestionDeliverData | null>(null)
@@ -134,6 +162,7 @@ export default function InterviewPage() {
   const mediaStreamRef = useRef<MediaStream | null>(null)
   const transcriptionWsRef = useRef<WebSocket | null>(null)
   const threadEndRef = useRef<HTMLDivElement>(null)
+  const reconnectedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const isLowTime = overallRemaining > 0 && overallRemaining < 60
   const isCriticalTime = overallRemaining > 0 && overallRemaining < 30
@@ -142,13 +171,22 @@ export default function InterviewPage() {
 
   useEffect(() => {
     if (!attemptId) return
-    interviewWsClient.connect(attemptId, accessToken ?? undefined)
+    // Authentication uses the HTTP-only access_token cookie sent automatically by the browser.
+    interviewWsClient.connect(attemptId)
     return () => {
       interviewWsClient.disconnect()
+      // Stop active voice recording resources
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+        mediaRecorderRef.current.stop()
+      }
       transcriptionWsRef.current?.close()
       mediaStreamRef.current?.getTracks().forEach((t) => t.stop())
+      // Clear any pending reconnect notification timer
+      if (reconnectedTimerRef.current !== null) {
+        clearTimeout(reconnectedTimerRef.current)
+      }
     }
-  }, [attemptId, accessToken])
+  }, [attemptId])
 
   useEffect(() => {
     const offQuestion = interviewWsClient.on('QUESTION_DELIVER', (data) => {
@@ -182,7 +220,11 @@ export default function InterviewPage() {
     })
     const offReconnected = interviewWsClient.on('RECONNECTED', () => {
       setReconnectedMsg(true)
-      setTimeout(() => setReconnectedMsg(false), 3000)
+      if (reconnectedTimerRef.current !== null) clearTimeout(reconnectedTimerRef.current)
+      reconnectedTimerRef.current = setTimeout(() => {
+        setReconnectedMsg(false)
+        reconnectedTimerRef.current = null
+      }, 3000)
     })
     return () => {
       offQuestion(); offSection(); offFollowUp(); offComplete()
@@ -312,7 +354,7 @@ export default function InterviewPage() {
           <div className="flex justify-center mb-4">
             <CheckCircle className="w-16 h-16 text-green-500" aria-hidden="true" />
           </div>
-          <h1 className="text-2xl font-bold text-blue-900 mb-2">Interview Complete</h1>
+          <h1 className="text-2xl font-bold text-blue-900 dark:text-blue-200 mb-2">Interview Complete</h1>
           <p className="text-gray-500 mb-8">
             Your interview has been submitted. Your report will be ready shortly.
           </p>
@@ -339,7 +381,7 @@ export default function InterviewPage() {
       {/* Top bar */}
       <div className="bg-white border-b border-blue-100 px-4 md:px-6 py-3 flex items-center justify-between gap-4">
         <div className="flex items-center gap-3 min-w-0">
-          <span className="text-sm font-semibold text-blue-900 whitespace-nowrap">Interview</span>
+          <span className="text-sm font-semibold text-blue-900 dark:text-blue-200 whitespace-nowrap">Interview</span>
           <ConnectionBadge status={wsStatus} />
           {reconnectedMsg && (
             <span className="text-xs text-green-600 font-medium hidden sm:inline">Reconnected ✓</span>
@@ -350,7 +392,7 @@ export default function InterviewPage() {
         <div className="flex items-center gap-3 md:hidden">
           <span
             className={`text-sm font-mono font-bold tabular-nums ${
-              isCriticalTime ? 'text-red-600 animate-pulse' : isLowTime ? 'text-orange-500' : 'text-blue-900'
+              isCriticalTime ? 'text-red-600 animate-pulse' : isLowTime ? 'text-orange-500' : 'text-blue-900 dark:text-blue-200'
             }`}
             aria-live="polite"
             aria-label={`Overall time remaining: ${formatSeconds(overallRemaining)}`}
@@ -424,7 +466,7 @@ export default function InterviewPage() {
                     >
                       {done ? '✓' : i + 1}
                     </div>
-                    <span className={`text-xs font-medium ${active ? 'text-blue-900' : done ? 'text-green-700' : 'text-slate-400'}`}>
+                    <span className={`text-xs font-medium ${active ? 'text-blue-900 dark:text-blue-200' : done ? 'text-green-700' : 'text-slate-400'}`}>
                       {formatSectionName(sec)}
                     </span>
                   </li>
@@ -473,10 +515,10 @@ export default function InterviewPage() {
                   </span>
                 )}
                 {currentQuestion.problem_title && (
-                  <span className="text-sm font-semibold text-blue-900">{currentQuestion.problem_title}</span>
+                  <span className="text-sm font-semibold text-blue-900 dark:text-blue-200">{currentQuestion.problem_title}</span>
                 )}
               </div>
-              <p className="text-blue-900 font-medium leading-relaxed text-base">
+              <p className="text-blue-900 dark:text-blue-200 font-medium leading-relaxed text-base">
                 {currentQuestion.question_text}
               </p>
             </div>
@@ -514,7 +556,7 @@ export default function InterviewPage() {
                     value={codeResponse}
                     onChange={(e) => setCodeResponse(e.target.value)}
                     rows={14}
-                    className="w-full font-mono text-sm border border-blue-200 rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-blue-500 resize-y bg-gray-950 text-green-400 placeholder-gray-600"
+                    className="w-full font-mono text-sm border border-blue-200 rounded-xl px-4 py-3 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 resize-y bg-gray-950 text-green-400 placeholder-gray-600"
                     placeholder="// Write your code here…"
                     spellCheck={false}
                     aria-label="Code response"
@@ -538,7 +580,7 @@ export default function InterviewPage() {
                     value={response}
                     onChange={(e) => setResponse(e.target.value)}
                     rows={6}
-                    className="w-full text-sm border border-blue-200 rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-blue-500 resize-y text-blue-900 bg-white placeholder:text-gray-400"
+                    className="w-full text-sm border border-blue-200 rounded-xl px-4 py-3 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 resize-y text-blue-900 dark:text-blue-200 bg-white placeholder:text-gray-400"
                     placeholder="Type your answer here…"
                     aria-label="Text response"
                   />
@@ -598,13 +640,13 @@ export default function InterviewPage() {
           {/* Conversation thread — collapsed history */}
           {thread.length > 0 && (
             <details className="bg-white rounded-2xl shadow-sm border border-blue-100 overflow-hidden">
-              <summary className="px-5 py-3 text-xs font-semibold tracking-widest uppercase text-blue-500 cursor-pointer hover:bg-blue-50 select-none">
+              <summary className="px-5 py-3 text-xs font-semibold tracking-widest uppercase text-blue-500 cursor-pointer hover:bg-blue-50 dark:hover:bg-blue-900/30 select-none">
                 Conversation history ({thread.length} exchange{thread.length !== 1 ? 's' : ''})
               </summary>
               <div className="px-5 pb-5 max-h-64 overflow-y-auto space-y-3 mt-2">
                 {thread.map((pair, i) => (
                   <div key={i}>
-                    <p className="text-sm font-medium text-blue-900 mb-1">Q: {pair.question}</p>
+                    <p className="text-sm font-medium text-blue-900 dark:text-blue-200 mb-1">Q: {pair.question}</p>
                     <p className="text-sm text-gray-600 pl-3 border-l-2 border-blue-200">A: {pair.answer}</p>
                   </div>
                 ))}

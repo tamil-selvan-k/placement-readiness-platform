@@ -7,6 +7,7 @@ import { EmptyState } from '../../components/ui/EmptyState'
 import { Modal } from '../../components/ui/Modal'
 import { Input } from '../../components/ui/Input'
 import { Button } from '../../components/ui/Button'
+import { CustomSelect } from '../../components/ui/CustomSelect'
 import {
   useQuestionBanks,
   useCreateQuestionBank,
@@ -157,15 +158,29 @@ export default function QuestionsPage() {
       <PageHero badge="Super Admin" title="Question Bank" subtitle="Manage interview questions across all job roles and domains" />
 
       {/* Tabs */}
-      <div className="flex gap-1 mb-6 border-b border-slate-200">
+      <div
+        role="tablist"
+        aria-label="Questions sections"
+        className="flex gap-1 mb-6 border-b border-slate-200"
+      >
         {tabs.map((tab) => (
           <button
             key={tab.key}
+            role="tab"
+            id={`qtab-${tab.key}`}
+            aria-selected={activeTab === tab.key}
+            aria-controls={`qpanel-${tab.key}`}
+            tabIndex={activeTab === tab.key ? 0 : -1}
             onClick={() => setActiveTab(tab.key)}
-            className={`px-4 py-2 text-sm font-medium rounded-t-md transition-colors ${
+            onKeyDown={(e) => {
+              const idx = tabs.findIndex((t) => t.key === activeTab)
+              if (e.key === 'ArrowRight') setActiveTab(tabs[(idx + 1) % tabs.length].key)
+              else if (e.key === 'ArrowLeft') setActiveTab(tabs[(idx - 1 + tabs.length) % tabs.length].key)
+            }}
+            className={`px-4 py-2 text-sm font-medium rounded-t-md transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
               activeTab === tab.key
                 ? 'text-blue-600 border-b-2 border-blue-600 bg-white'
-                : 'text-slate-500 hover:text-slate-700'
+                : 'text-slate-500 hover:text-slate-700 dark:text-gray-200'
             }`}
           >
             {tab.label}
@@ -175,7 +190,7 @@ export default function QuestionsPage() {
 
       {/* Question Banks tab */}
       {activeTab === 'banks' && (
-        <div>
+        <div role="tabpanel" id="qpanel-banks" aria-labelledby="qtab-banks">
           <div className="flex justify-end mb-4">
             <Button onClick={() => setBankOpen(true)}>
               <BookOpen className="w-4 h-4 mr-1" />
@@ -209,9 +224,9 @@ export default function QuestionsPage() {
                   </thead>
                   <tbody className="divide-y divide-slate-50">
                     {banks.map((bank) => (
-                      <tr key={bank.id} className="hover:bg-slate-50">
+                      <tr key={bank.id} className="hover:bg-slate-50 dark:hover:bg-gray-700/40">
                         <td className="px-6 py-4">
-                          <p className="font-medium text-slate-900">{bank.name}</p>
+                          <p className="font-medium text-slate-900 dark:text-gray-100">{bank.name}</p>
                           {bank.description && (
                             <p className="text-xs text-slate-500 truncate max-w-xs">{bank.description}</p>
                           )}
@@ -260,7 +275,7 @@ export default function QuestionsPage() {
 
       {/* Questions tab */}
       {activeTab === 'questions' && (
-        <div>
+        <div role="tabpanel" id="qpanel-questions" aria-labelledby="qtab-questions">
           <div className="flex justify-end mb-4">
             <Button onClick={() => setQuestionOpen(true)}>
               <HelpCircle className="w-4 h-4 mr-1" />
@@ -293,9 +308,9 @@ export default function QuestionsPage() {
                   </thead>
                   <tbody className="divide-y divide-slate-50">
                     {questions.map((q) => (
-                      <tr key={q.id} className="hover:bg-slate-50">
+                      <tr key={q.id} className="hover:bg-slate-50 dark:hover:bg-gray-700/40">
                         <td className="px-6 py-4">
-                          <p className="font-medium text-slate-900 truncate max-w-sm">{q.question_text}</p>
+                          <p className="font-medium text-slate-900 dark:text-gray-100 truncate max-w-sm">{q.question_text}</p>
                           <p className="text-xs text-slate-400 font-mono">{q.question_key}</p>
                         </td>
                         <td className="px-6 py-4 text-slate-600">{q.question_type}</td>
@@ -343,21 +358,19 @@ export default function QuestionsPage() {
               value={bankForm.description}
               onChange={(e) => setBankForm((f) => ({ ...f, description: e.target.value }))}
               placeholder="Questions for software engineering interviews"
-              className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 resize-none"
+              className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 resize-none"
               rows={3}
             />
           </div>
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Scope</label>
-            <select
-              value={bankForm.scope_type}
-              onChange={(e) => setBankForm((f) => ({ ...f, scope_type: e.target.value }))}
-              className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
-            >
-              <option style={{ color: "#111827", backgroundColor: "#ffffff" }} value="GLOBAL">GLOBAL</option>
-              <option style={{ color: "#111827", backgroundColor: "#ffffff" }} value="INSTITUTION">INSTITUTION</option>
-            </select>
-          </div>
+          <CustomSelect
+            label="Scope"
+            value={bankForm.scope_type}
+            onChange={(val) => setBankForm((f) => ({ ...f, scope_type: val }))}
+            options={[
+              { value: 'GLOBAL', label: 'GLOBAL' },
+              { value: 'INSTITUTION', label: 'INSTITUTION' },
+            ]}
+          />
           {bankError && <p className="text-sm text-red-600">{bankError}</p>}
           <div className="flex justify-end gap-3 pt-2">
             <Button
@@ -401,38 +414,34 @@ export default function QuestionsPage() {
               value={questionForm.question_text}
               onChange={(e) => setQuestionForm((f) => ({ ...f, question_text: e.target.value }))}
               placeholder="Explain the difference between a stack and a queue."
-              className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 resize-none"
+              className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 resize-none"
               rows={4}
               required
             />
           </div>
           <div className="grid grid-cols-2 gap-4">
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Type</label>
-              <select
-                value={questionForm.question_type}
-                onChange={(e) => setQuestionForm((f) => ({ ...f, question_type: e.target.value }))}
-                className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
-              >
-                <option style={{ color: "#111827", backgroundColor: "#ffffff" }} value="TECHNICAL">TECHNICAL</option>
-                <option style={{ color: "#111827", backgroundColor: "#ffffff" }} value="BEHAVIOURAL">BEHAVIOURAL</option>
-                <option style={{ color: "#111827", backgroundColor: "#ffffff" }} value="COMMUNICATION">COMMUNICATION</option>
-                <option style={{ color: "#111827", backgroundColor: "#ffffff" }} value="CODING">CODING</option>
-                <option style={{ color: "#111827", backgroundColor: "#ffffff" }} value="SYSTEM_DESIGN">SYSTEM_DESIGN</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Difficulty</label>
-              <select
-                value={questionForm.difficulty_level}
-                onChange={(e) => setQuestionForm((f) => ({ ...f, difficulty_level: e.target.value }))}
-                className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
-              >
-                <option style={{ color: "#111827", backgroundColor: "#ffffff" }} value="EASY">EASY</option>
-                <option style={{ color: "#111827", backgroundColor: "#ffffff" }} value="MEDIUM">MEDIUM</option>
-                <option style={{ color: "#111827", backgroundColor: "#ffffff" }} value="HARD">HARD</option>
-              </select>
-            </div>
+            <CustomSelect
+              label="Type"
+              value={questionForm.question_type}
+              onChange={(val) => setQuestionForm((f) => ({ ...f, question_type: val }))}
+              options={[
+                { value: 'TECHNICAL', label: 'TECHNICAL' },
+                { value: 'BEHAVIOURAL', label: 'BEHAVIOURAL' },
+                { value: 'COMMUNICATION', label: 'COMMUNICATION' },
+                { value: 'CODING', label: 'CODING' },
+                { value: 'SYSTEM_DESIGN', label: 'SYSTEM_DESIGN' },
+              ]}
+            />
+            <CustomSelect
+              label="Difficulty"
+              value={questionForm.difficulty_level}
+              onChange={(val) => setQuestionForm((f) => ({ ...f, difficulty_level: val }))}
+              options={[
+                { value: 'EASY', label: 'EASY' },
+                { value: 'MEDIUM', label: 'MEDIUM' },
+                { value: 'HARD', label: 'HARD' },
+              ]}
+            />
           </div>
           {questionError && <p className="text-sm text-red-600">{questionError}</p>}
           <div className="flex justify-end gap-3 pt-2">

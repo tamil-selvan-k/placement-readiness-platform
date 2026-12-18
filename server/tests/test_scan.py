@@ -13,8 +13,11 @@ from __future__ import annotations
 import uuid
 import zipfile
 from io import BytesIO
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock, MagicMock, patch
+
+if TYPE_CHECKING:
+    from collections.abc import Generator
 
 import pytest
 
@@ -464,19 +467,21 @@ async def test_scan_worker_marks_failed_after_max_attempts() -> None:
 
 
 @pytest.fixture()
-def _no_internal_secret(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Clear INTERNAL_API_SECRET so internal endpoint tests bypass the auth guard.
+def _no_internal_secret() -> Generator[None, None, None]:
+    """Bypass _require_internal_secret for internal endpoint tests.
 
-    The .env may set a non-empty value; tests call the endpoint directly and
-    should not need to supply the token.
+    Uses FastAPI dependency_overrides so the guard is replaced with a no-op
+    regardless of INTERNAL_API_SECRET value in .env.
     """
-    from unittest.mock import MagicMock
+    from app.main import app
+    from app.routers.internal import _require_internal_secret
 
-    from app.routers import internal as _internal_mod
+    async def _bypass() -> None:
+        pass
 
-    mock_settings = MagicMock()
-    mock_settings.INTERNAL_API_SECRET = ""
-    monkeypatch.setattr(_internal_mod, "get_settings", lambda: mock_settings)
+    app.dependency_overrides[_require_internal_secret] = _bypass
+    yield
+    del app.dependency_overrides[_require_internal_secret]
 
 
 @pytest.mark.asyncio

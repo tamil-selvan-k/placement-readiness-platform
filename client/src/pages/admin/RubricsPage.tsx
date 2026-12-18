@@ -117,7 +117,7 @@ export default function RubricsPage() {
       <PageHero badge="Super Admin" title="Evaluation Rubrics" subtitle="Configure scoring dimensions and weights for interview evaluation">
         <button
           type="button"
-          className="inline-flex items-center gap-2 bg-white text-blue-700 font-semibold text-sm px-5 py-2.5 rounded-full shadow-sm hover:bg-blue-50 transition-colors"
+          className="inline-flex items-center gap-2 bg-white text-blue-700 font-semibold text-sm px-5 py-2.5 rounded-full shadow-sm hover:bg-blue-50 dark:hover:bg-blue-900/30 transition-colors"
           onClick={() => setCreateOpen(true)}
         >
           <Plus className="w-4 h-4" />
@@ -152,8 +152,8 @@ export default function RubricsPage() {
               </thead>
               <tbody className="divide-y divide-slate-50">
                 {rubrics.map((rubric) => (
-                  <tr key={rubric.id} className="hover:bg-slate-50">
-                    <td className="px-6 py-4 font-medium text-slate-900">{rubric.name}</td>
+                  <tr key={rubric.id} className="hover:bg-slate-50 dark:hover:bg-gray-700/40">
+                    <td className="px-6 py-4 font-medium text-slate-900 dark:text-gray-100">{rubric.name}</td>
                     <td className="px-6 py-4">
                       <span className={`text-xs font-semibold px-3 py-1 rounded-full ${statusChip(rubric.rubric_status)}`}>
                         {rubric.rubric_status}
@@ -278,7 +278,7 @@ export default function RubricsPage() {
                       value={dim.evaluation_criteria}
                       onChange={(e) => updateDimension(i, 'evaluation_criteria', e.target.value)}
                       placeholder="Describe how this dimension is evaluated…"
-                      className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 resize-none"
+                      className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 resize-none"
                       rows={2}
                       required
                     />

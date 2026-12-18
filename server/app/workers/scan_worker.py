@@ -77,9 +77,12 @@ async def _post_scan_result(
     for i, delay in enumerate([0.0] + _CALLBACK_RETRY_DELAYS):
         if delay > 0:
             await asyncio.sleep(delay)
+        headers: dict[str, str] = {}
+        if settings.INTERNAL_API_SECRET:
+            headers["X-Internal-Token"] = settings.INTERNAL_API_SECRET
         try:
             async with httpx.AsyncClient(timeout=10.0) as client:
-                resp = await client.post(url, json=body)
+                resp = await client.post(url, json=body, headers=headers)
                 if resp.status_code == 200:
                     return
                 # 404 means the asset is gone — stop retrying

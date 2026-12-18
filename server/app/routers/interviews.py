@@ -319,11 +319,14 @@ async def patch_attempt_status(
     # IN_PROGRESS is an internal-only transition driven by deliver_next_question;
     # allowing it via PATCH would leave first_question_delivered_at unset and
     # break the credit-debit gate (CLAUDE.md non-negotiable rule).
-    _CLIENT_ALLOWED = {AttemptStatus.CANCELLED, AttemptStatus.PAUSED, AttemptStatus.COMPLETED}
+    # COMPLETED is an internal-only transition driven by the WebSocket
+    # INTERVIEW_COMPLETE_REQUEST message path, which runs the evaluation pipeline.
+    # Allowing COMPLETED via PATCH would skip evaluation entirely (V-06).
+    _CLIENT_ALLOWED = {AttemptStatus.CANCELLED, AttemptStatus.PAUSED}
     if new_status not in _CLIENT_ALLOWED:
         raise ValidationError(
             f"Status '{new_status}' cannot be set via this endpoint. "
-            "Allowed: CANCELLED, PAUSED, COMPLETED."
+            "Allowed: CANCELLED, PAUSED."
         )
 
     attempt = await svc.transition_attempt(

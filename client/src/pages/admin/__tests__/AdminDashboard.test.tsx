@@ -132,7 +132,9 @@ describe('AdminDashboard', () => {
       } as unknown as MR<typeof useCreditUsage>
     )
     wrap(<AdminDashboard />)
-    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'i1' } })
+    // CustomSelect is a button+listbox — click trigger to open, then mousedown the option
+    fireEvent.click(screen.getByRole('combobox'))
+    fireEvent.mouseDown(screen.getByRole('option', { name: 'MIT' }))
     expect(screen.getByText('320')).toBeInTheDocument()
   })
 
@@ -162,8 +164,8 @@ describe('AdminDashboard', () => {
       } as unknown as MR<typeof useInstitutions>
     )
     wrap(<AdminDashboard />)
-    // appears once in the dropdown option and once in the institution table row
-    expect(screen.getAllByText('Stanford University')).toHaveLength(2)
+    // appears in the institution table row; dropdown options only render when open
+    expect(screen.getAllByText('Stanford University')).toHaveLength(1)
     expect(screen.getByText('ACTIVE')).toBeInTheDocument()
   })
 

@@ -65,7 +65,7 @@ describe('InterviewPage (Live Interview)', () => {
 
   it('connects to WebSocket on mount', () => {
     renderInterviewPage()
-    expect(mockConnect).toHaveBeenCalledWith('attempt-123', 'test-token')
+    expect(mockConnect).toHaveBeenCalledWith('attempt-123')
   })
 
   it('renders question text when QUESTION_DELIVER message is received', async () => {

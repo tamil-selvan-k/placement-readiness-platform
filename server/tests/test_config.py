@@ -28,7 +28,8 @@ def test_settings_cors_origins() -> None:
 
         defaults = _TestSettings(
             DATABASE_URL="postgresql+asyncpg://user:pass@localhost/db",
-            JWT_SECRET_KEY="test-secret",
+            JWT_SECRET_KEY="test-secret-at-least-32-chars-long!!",
+            ENVIRONMENT="development",
         )
         assert "http://localhost:3000" in defaults.CORS_ORIGINS
         assert "http://localhost:5173" in defaults.CORS_ORIGINS

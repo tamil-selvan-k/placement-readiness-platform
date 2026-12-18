@@ -6,10 +6,27 @@ interface PageHeroProps {
   badge?: string
   children?: ReactNode
   className?: string
+  /** 'gradient' (default) = animated pr-panel; 'plain' = flat dark header, no animation */
+  variant?: 'gradient' | 'plain'
 }
 
-/** Animated gradient hero banner — replicates the login page's left-panel design language. */
-export function PageHero({ title, subtitle, badge, children, className = '' }: PageHeroProps) {
+/** Page hero banner. variant="gradient" (default) uses the animated blue gradient; variant="plain" is a flat dark header. */
+export function PageHero({ title, subtitle, badge, children, className = '', variant = 'gradient' }: PageHeroProps) {
+  if (variant === 'plain') {
+    return (
+      <div className={`bg-gray-900 dark:bg-gray-950 rounded-2xl px-8 py-8 mb-6 ${className}`}>
+        <div>
+          {badge && (
+            <p className="text-xs font-semibold tracking-widest uppercase text-gray-400 mb-2">{badge}</p>
+          )}
+          <h1 className="text-2xl font-bold text-white">{title}</h1>
+          {subtitle && <p className="text-sm text-gray-400 mt-1">{subtitle}</p>}
+          {children && <div className="mt-4">{children}</div>}
+        </div>
+      </div>
+    )
+  }
+
   return (
     <div
       className={`pr-panel relative overflow-hidden rounded-2xl px-8 py-10 mb-8 shadow-xl ${className}`}

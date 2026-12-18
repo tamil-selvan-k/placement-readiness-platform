@@ -36,11 +36,14 @@ async def get_current_user(
     authorization: str | None = Header(default=None),
     access_token: str | None = Cookie(default=None),
     db: AsyncSession = Depends(get_db),
+    redis: aioredis.Redis = Depends(get_redis),
 ) -> Any:
     """Extract and validate JWT from HTTP-only cookie or Authorization header.
 
     Cookie takes precedence (browsers send it automatically); the Bearer header
     is accepted as a fallback for API clients (mobile apps, CLI tools).
+    After signature/expiry validation the token's JTI is checked against the
+    Redis revocation list so that logged-out tokens are immediately rejected.
     """
     if access_token:
         token = access_token
@@ -67,6 +70,13 @@ async def get_current_user(
         user_uuid = uuid.UUID(str(user_id))
     except (ValueError, AttributeError) as exc:
         raise UnauthorizedError("Invalid token payload: sub is not a valid UUID") from exc
+
+    # V-05: Reject tokens whose JTI has been added to the revocation list (e.g. on logout).
+    jti = payload.get("jti")
+    if jti:
+        revoked = await redis.exists(f"access:revoked:{jti}")
+        if revoked:
+            raise UnauthorizedError("Token has been revoked")
 
     from app.models.identity import AppUser
 

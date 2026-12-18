@@ -8,7 +8,7 @@ export default function FilesPage() {
       <PageHero
         badge="Student Portal"
         title="My Files"
-        subtitle="All documents you have uploaded to the platform"
+        subtitle="Your uploaded documents"
       />
       <div className="pr-fade-in-up" style={{ animationDelay: '0.1s' }}>
         <FileList />

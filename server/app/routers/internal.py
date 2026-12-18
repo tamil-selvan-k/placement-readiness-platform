@@ -30,13 +30,18 @@ async def _require_internal_secret(
 ) -> None:
     """Guard internal endpoints with a shared secret.
 
-    In dev mode (INTERNAL_API_SECRET is empty) all requests pass through —
-    the network layer (loopback-only binding) is the sole guard.
-    In production, callers must supply the correct X-Internal-Token header.
+    INTERNAL_API_SECRET must always be set (config.py raises ValueError at startup
+    if it is empty in production; in development it is auto-generated).
+    Callers must supply the correct X-Internal-Token header.
     """
     settings = get_settings()
     if not settings.INTERNAL_API_SECRET:
-        return
+        # Should not reach here: config.py raises at startup if secret is empty
+        # outside of test environments.  Fail closed just in case.
+        raise HTTPException(
+            status_code=503,
+            detail="Internal authentication is not configured on this server",
+        )
     if x_internal_token != settings.INTERNAL_API_SECRET:
         raise HTTPException(status_code=401, detail="Invalid internal token")
 

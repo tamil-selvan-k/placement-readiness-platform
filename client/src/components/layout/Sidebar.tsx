@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { NavLink } from 'react-router-dom'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { NavLink, useLocation } from 'react-router-dom'
 import type { LucideIcon } from 'lucide-react'
 import { ChevronLeft, ChevronRight, X } from 'lucide-react'
 import type { User } from '../../stores/authStore'
@@ -18,34 +18,70 @@ interface SidebarProps {
   onMobileClose?: () => void
 }
 
-function navLinkClass({ isActive }: { isActive: boolean }): string {
-  return `flex items-center gap-3 px-3 py-2 rounded-md text-sm transition-colors focus:outline-none focus:ring-2 focus:ring-blue-400 ${
-    isActive
-      ? 'bg-blue-600 text-white'
-      : 'text-gray-300 hover:bg-gray-700 hover:text-white dark:hover:bg-gray-700'
-  }`
+// Normalize trailing slashes for exact-match comparison (mirrors NavLink `end` behavior)
+function normPath(p: string): string {
+  return p.replace(/\/$/, '') || '/'
 }
 
-export function Sidebar({ navItems, userRole, mobileOpen = false, onMobileClose }: SidebarProps) {
-  const [collapsed, setCollapsed] = useState(false)
+interface SliderNavProps {
+  items: NavItem[]
+  collapsed?: boolean
+  onItemClick?: () => void
+  showLabels: boolean
+}
 
-  const filteredItems = navItems.filter(
-    (item) => !item.roles || (userRole && item.roles.includes(userRole))
-  )
+function SliderNav({ items, collapsed = false, onItemClick, showLabels }: SliderNavProps) {
+  const location = useLocation()
+  const ulRef = useRef<HTMLUListElement>(null)
+  const itemRefs = useRef<(HTMLLIElement | null)[]>([])
+  const [pill, setPill] = useState<{ top: number; height: number } | null>(null)
 
-  const navList = (showLabels: boolean) => (
+  useLayoutEffect(() => {
+    const activeIdx = items.findIndex(
+      (item) => normPath(location.pathname) === normPath(item.href)
+    )
+    const li = itemRefs.current[activeIdx]
+    const ul = ulRef.current
+    if (!li || !ul) {
+      setPill(null)
+      return
+    }
+    setPill({ top: li.offsetTop, height: li.offsetHeight })
+  }, [location.pathname, items, collapsed])
+
+  return (
     <nav className="flex-1 py-4" aria-label="Main navigation">
-      <ul className="space-y-1 px-2">
-        {filteredItems.map((item) => {
+      <ul ref={ulRef} className="relative space-y-1 px-2">
+        {/* Sliding active indicator */}
+        {pill && (
+          <div
+            aria-hidden="true"
+            className="absolute left-2 right-2 bg-blue-600 rounded-md z-0 pointer-events-none"
+            style={{
+              top: pill.top,
+              height: pill.height,
+              transition: 'top 0.5s cubic-bezier(0.16,1,0.3,1), height 0.35s cubic-bezier(0.16,1,0.3,1)',
+              willChange: 'top',
+            }}
+          />
+        )}
+
+        {items.map((item, idx) => {
           const Icon = item.icon
           return (
-            <li key={item.href}>
+            <li key={item.href} ref={(el) => { itemRefs.current[idx] = el }}>
               <NavLink
                 to={item.href}
                 end
-                onClick={showLabels ? onMobileClose : undefined}
-                className={navLinkClass}
+                onClick={onItemClick}
                 aria-label={!showLabels ? item.label : undefined}
+                className={({ isActive }) =>
+                  `relative z-10 flex items-center gap-3 px-3 py-2 rounded-md text-sm outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:ring-offset-1 focus-visible:ring-offset-gray-900 transition-colors ${
+                    isActive
+                      ? 'text-white'
+                      : 'text-gray-300 hover:text-white hover:bg-white/5'
+                  }`
+                }
               >
                 <Icon size={18} aria-hidden="true" />
                 {showLabels && <span>{item.label}</span>}
@@ -55,6 +91,15 @@ export function Sidebar({ navItems, userRole, mobileOpen = false, onMobileClose 
         })}
       </ul>
     </nav>
+  )
+}
+
+export function Sidebar({ navItems, userRole, mobileOpen = false, onMobileClose }: SidebarProps) {
+  const [collapsed, setCollapsed] = useState(false)
+
+  const filteredItems = useMemo(
+    () => navItems.filter((item) => !item.roles || (userRole && item.roles.includes(userRole))),
+    [navItems, userRole]
   )
 
   return (
@@ -69,20 +114,22 @@ export function Sidebar({ navItems, userRole, mobileOpen = false, onMobileClose 
       >
         <div className="flex items-center justify-between px-4 py-4 border-b border-gray-700 dark:border-gray-800">
           <div className="flex items-center gap-2">
-            <div className="w-7 h-7 bg-blue-600 rounded-md flex items-center justify-center">
-              <span className="text-white text-xs font-bold">P</span>
-            </div>
+            <img src="/logo.png" alt="PlaceReady logo" className="w-7 h-7 object-contain rounded-md" />
             <span className="font-bold text-sm text-white">PlaceReady</span>
           </div>
           <button
             onClick={onMobileClose}
-            className="p-1 rounded hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-400"
+            className="p-1 rounded hover:bg-gray-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
             aria-label="Close navigation"
           >
             <X size={16} />
           </button>
         </div>
-        {navList(true)}
+        <SliderNav
+          items={filteredItems}
+          onItemClick={onMobileClose}
+          showLabels={true}
+        />
       </aside>
 
       {/* Desktop collapsible sidebar */}
@@ -93,45 +140,26 @@ export function Sidebar({ navItems, userRole, mobileOpen = false, onMobileClose 
         <div className="flex items-center justify-between px-4 py-4 border-b border-gray-700 dark:border-gray-800">
           {!collapsed && (
             <div className="flex items-center gap-2">
-              <div className="w-7 h-7 bg-blue-600 rounded-md flex items-center justify-center">
-                <span className="text-white text-xs font-bold">P</span>
-              </div>
+              <img src="/logo.png" alt="PlaceReady logo" className="w-7 h-7 object-contain rounded-md" />
               <span className="font-bold text-sm text-white">PlaceReady</span>
             </div>
           )}
           {collapsed && (
-            <div className="w-7 h-7 bg-blue-600 rounded-md flex items-center justify-center mx-auto">
-              <span className="text-white text-xs font-bold">P</span>
-            </div>
+            <img src="/logo.png" alt="PlaceReady logo" className="w-7 h-7 object-contain rounded-md mx-auto" />
           )}
           <button
             onClick={() => setCollapsed((prev) => !prev)}
-            className="p-1 rounded hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-400 ml-auto"
+            className="p-1 rounded hover:bg-gray-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 ml-auto"
             aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
           >
             {collapsed ? <ChevronRight size={16} /> : <ChevronLeft size={16} />}
           </button>
         </div>
-        <nav className="flex-1 py-4" aria-label="Main navigation">
-          <ul className="space-y-1 px-2">
-            {filteredItems.map((item) => {
-              const Icon = item.icon
-              return (
-                <li key={item.href}>
-                  <NavLink
-                    to={item.href}
-                    end
-                    className={navLinkClass}
-                    aria-label={collapsed ? item.label : undefined}
-                  >
-                    <Icon size={18} aria-hidden="true" />
-                    {!collapsed && <span>{item.label}</span>}
-                  </NavLink>
-                </li>
-              )
-            })}
-          </ul>
-        </nav>
+        <SliderNav
+          items={filteredItems}
+          collapsed={collapsed}
+          showLabels={!collapsed}
+        />
       </aside>
     </>
   )

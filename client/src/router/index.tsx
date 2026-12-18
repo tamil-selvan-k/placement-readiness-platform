@@ -19,6 +19,7 @@ import RecommendationsPage from '../pages/student/RecommendationsPage'
 import FilesPage from '../pages/student/FilesPage'
 
 import TrainerDashboard from '../pages/trainer/TrainerDashboard'
+import TrainerProfile from '../pages/trainer/TrainerProfile'
 import SessionsPage from '../pages/trainer/SessionsPage'
 import SessionDetailPage from '../pages/trainer/SessionDetailPage'
 import GroupDetailPage from '../pages/trainer/GroupDetailPage'
@@ -29,6 +30,7 @@ import ReportsPage from '../pages/trainer/ReportsPage'
 
 import NotFoundPage from '../pages/NotFoundPage'
 import AdminDashboard from '../pages/admin/AdminDashboard'
+import AdminProfile from '../pages/admin/AdminProfile'
 import InstitutionsPage from '../pages/admin/InstitutionsPage'
 import InstitutionDetailPage from '../pages/admin/InstitutionDetailPage'
 import TrainersPage from '../pages/admin/TrainersPage'
@@ -77,6 +79,7 @@ export const router = createBrowserRouter([
     ),
     children: [
       { index: true, element: <TrainerDashboard /> },
+      { path: 'profile', element: <TrainerProfile /> },
       { path: 'sessions', element: <SessionsPage /> },
       { path: 'sessions/:id', element: <SessionDetailPage /> },
       { path: 'groups/:id', element: <GroupDetailPage /> },
@@ -97,6 +100,7 @@ export const router = createBrowserRouter([
     ),
     children: [
       { index: true, element: <AdminDashboard /> },
+      { path: 'profile', element: <AdminProfile /> },
       { path: 'institutions', element: <InstitutionsPage /> },
       { path: 'institutions/:id', element: <InstitutionDetailPage /> },
       { path: 'trainers', element: <TrainersPage /> },

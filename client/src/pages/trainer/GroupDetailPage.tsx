@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useParams } from 'react-router-dom'
-import { Key, Trash2, Users } from 'lucide-react'
+import { Key, Trash2, Users, Pencil } from 'lucide-react'
 import { PageContainer } from '../../components/layout/PageContainer'
 import { PageHero } from '../../components/layout/PageHero'
 import { Button } from '../../components/ui/Button'
@@ -8,12 +8,14 @@ import { Modal } from '../../components/ui/Modal'
 import { Input } from '../../components/ui/Input'
 import { Spinner } from '../../components/ui/Spinner'
 import { EmptyState } from '../../components/ui/EmptyState'
+import { CustomSelect } from '../../components/ui/CustomSelect'
 import {
   useGroup,
   useGroupMembers,
   useRemoveMember,
   useGroupKeys,
   useGenerateKey,
+  useUpdateGroup,
 } from '../../hooks/useTrainer'
 
 function formatDate(iso: string): string {
@@ -34,6 +36,7 @@ export default function GroupDetailPage() {
 
   const removeMember = useRemoveMember(groupId)
   const generateKey = useGenerateKey(groupId)
+  const updateGroup = useUpdateGroup(groupId)
 
   const [tab, setTab] = useState<Tab>('members')
   const [removeTarget, setRemoveTarget] = useState<{ id: string; name: string } | null>(null)
@@ -41,6 +44,39 @@ export default function GroupDetailPage() {
   const [validityDays, setValidityDays] = useState('30')
   const [redemptionLimit, setRedemptionLimit] = useState('50')
   const [keyError, setKeyError] = useState('')
+  const [editOpen, setEditOpen] = useState(false)
+  const [editForm, setEditForm] = useState({ name: '', description: '', group_status: '', access_starts_at: '', access_ends_at: '' })
+  const [editError, setEditError] = useState('')
+
+  function openEdit() {
+    setEditForm({
+      name: group?.name ?? '',
+      description: (group as { description?: string })?.description ?? '',
+      group_status: (group as { group_status?: string })?.group_status ?? '',
+      access_starts_at: group?.access_starts_at ? group.access_starts_at.slice(0, 16) : '',
+      access_ends_at: group?.access_ends_at ? group.access_ends_at.slice(0, 16) : '',
+    })
+    setEditError('')
+    setEditOpen(true)
+  }
+
+  async function handleEditGroup(e: React.FormEvent) {
+    e.preventDefault()
+    setEditError('')
+    if (!editForm.name.trim()) { setEditError('Name is required'); return }
+    try {
+      await updateGroup.mutateAsync({
+        name: editForm.name.trim(),
+        description: editForm.description.trim() || undefined,
+        group_status: editForm.group_status || undefined,
+        access_starts_at: editForm.access_starts_at ? new Date(editForm.access_starts_at).toISOString() : undefined,
+        access_ends_at: editForm.access_ends_at ? new Date(editForm.access_ends_at).toISOString() : undefined,
+      })
+      setEditOpen(false)
+    } catch (err) {
+      setEditError(err instanceof Error ? err.message : 'Failed to update group')
+    }
+  }
 
   async function handleRemove() {
     if (!removeTarget) return
@@ -80,7 +116,16 @@ export default function GroupDetailPage() {
         badge="Trainer Portal"
         title={group.name}
         subtitle={`${group.member_count ?? 0} members${group.access_starts_at ? ` · Access: ${formatDate(group.access_starts_at)}${group.access_ends_at ? ` → ${formatDate(group.access_ends_at)}` : ''}` : ''}`}
-      />
+      >
+        <button
+          type="button"
+          className="inline-flex items-center gap-2 bg-white text-blue-700 font-semibold text-sm px-5 py-2 rounded-full shadow-sm hover:bg-blue-50 dark:hover:bg-blue-900/30 transition-colors"
+          onClick={openEdit}
+        >
+          <Pencil className="w-4 h-4" />
+          Edit Group
+        </button>
+      </PageHero>
 
       {/* Tabs */}
       <div className="flex gap-1 mb-6 border-b border-slate-200">
@@ -89,7 +134,7 @@ export default function GroupDetailPage() {
             key={t}
             onClick={() => setTab(t)}
             className={`px-5 py-2 text-sm font-medium transition-colors border-b-2 -mb-px capitalize ${
-              tab === t ? 'border-blue-600 text-blue-600' : 'border-transparent text-slate-500 hover:text-slate-700'
+              tab === t ? 'border-blue-600 text-blue-600' : 'border-transparent text-slate-500 hover:text-slate-700 dark:text-gray-200'
             }`}
           >
             {t}
@@ -109,9 +154,9 @@ export default function GroupDetailPage() {
               description="Students who redeem a key for this group will appear here."
             />
           ) : (
-            <div className="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden">
+            <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-slate-100 dark:border-gray-700 overflow-hidden">
               <table className="min-w-full text-sm">
-                <thead className="bg-slate-50 border-b border-slate-100">
+                <thead className="bg-slate-50 dark:bg-gray-700/50 border-b border-slate-100 dark:border-gray-700">
                   <tr>
                     <th className="px-5 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">Student</th>
                     <th className="px-5 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">Email</th>
@@ -122,8 +167,8 @@ export default function GroupDetailPage() {
                 </thead>
                 <tbody className="divide-y divide-slate-50">
                   {members.map((m) => (
-                    <tr key={m.id} className="hover:bg-slate-50">
-                      <td className="px-5 py-4 font-medium text-slate-900">{m.display_name ?? '—'}</td>
+                    <tr key={m.id} className="hover:bg-slate-50 dark:hover:bg-gray-700/40">
+                      <td className="px-5 py-4 font-medium text-slate-900 dark:text-gray-100">{m.display_name ?? '—'}</td>
                       <td className="px-5 py-4 text-slate-600">{m.email ?? '—'}</td>
                       <td className="px-5 py-4 text-slate-500">{m.joined_at ? formatDate(m.joined_at) : '—'}</td>
                       <td className="px-5 py-4">
@@ -168,9 +213,9 @@ export default function GroupDetailPage() {
               action={{ label: 'Generate key', onClick: () => setKeyModalOpen(true) }}
             />
           ) : (
-            <div className="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden">
+            <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-slate-100 dark:border-gray-700 overflow-hidden">
               <table className="min-w-full text-sm">
-                <thead className="bg-slate-50 border-b border-slate-100">
+                <thead className="bg-slate-50 dark:bg-gray-700/50 border-b border-slate-100 dark:border-gray-700">
                   <tr>
                     <th className="px-5 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">Key</th>
                     <th className="px-5 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">Valid until</th>
@@ -180,7 +225,7 @@ export default function GroupDetailPage() {
                 </thead>
                 <tbody className="divide-y divide-slate-50">
                   {keys.map((k) => (
-                    <tr key={k.id} className="hover:bg-slate-50">
+                    <tr key={k.id} className="hover:bg-slate-50 dark:hover:bg-gray-700/40">
                       <td className="px-5 py-4">
                         <code className="bg-slate-100 px-2 py-1 rounded text-xs font-mono">{k.key_value}</code>
                       </td>
@@ -248,6 +293,44 @@ export default function GroupDetailPage() {
             <Button loading={generateKey.isPending} onClick={handleGenerateKey}>Generate</Button>
           </div>
         </div>
+      </Modal>
+
+      {/* Edit group modal */}
+      <Modal isOpen={editOpen} onClose={() => setEditOpen(false)} title="Edit Group">
+        <form onSubmit={handleEditGroup} className="space-y-4">
+          <Input label="Name" value={editForm.name} onChange={(e) => setEditForm(f => ({ ...f, name: e.target.value }))} required />
+          <Input label="Description" value={editForm.description} onChange={(e) => setEditForm(f => ({ ...f, description: e.target.value }))} />
+          <CustomSelect
+            label="Status"
+            value={editForm.group_status}
+            onChange={(val) => setEditForm(f => ({ ...f, group_status: val }))}
+            options={[
+              { value: 'ACTIVE', label: 'ACTIVE' },
+              { value: 'UPCOMING', label: 'UPCOMING' },
+              { value: 'ENDED', label: 'ENDED' },
+              { value: 'ARCHIVED', label: 'ARCHIVED' },
+            ]}
+          />
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Access start</label>
+              <input type="datetime-local" value={editForm.access_starts_at} onChange={(e) => setEditForm(f => ({ ...f, access_starts_at: e.target.value }))}
+                className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500" />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Access end</label>
+              <input type="datetime-local" value={editForm.access_ends_at} onChange={(e) => setEditForm(f => ({ ...f, access_ends_at: e.target.value }))}
+                className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500" />
+            </div>
+          </div>
+          {editError && <p className="text-sm text-red-600">{editError}</p>}
+          <div className="flex justify-end gap-3 pt-2">
+            <Button type="button" variant="ghost" onClick={() => setEditOpen(false)}>Cancel</Button>
+            <Button type="submit" disabled={updateGroup.isPending}>
+              {updateGroup.isPending ? 'Saving…' : 'Save'}
+            </Button>
+          </div>
+        </form>
       </Modal>
     </PageContainer>
   )

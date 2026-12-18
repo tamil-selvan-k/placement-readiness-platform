@@ -149,7 +149,46 @@ async def get_one(
     current_user: Any = Depends(require_active_user),
     db: AsyncSession = Depends(get_db),
 ) -> Any:
-    return await get_session(db, session_id)
+    """Retrieve a single training session.
+
+    - STUDENT: forbidden — session management is trainer/admin only.
+    - TRAINER (ADMIN): allowed only for sessions within their institution.
+    - SUPER_ADMIN: unrestricted access.
+    """
+    role_result = await db.execute(
+        select(UserRole).where(
+            UserRole.user_id == current_user.id,
+            UserRole.revoked_at.is_(None),
+        )
+    )
+    roles = {r.role_code for r in role_result.scalars().all()}
+
+    if UserRoleCode.STUDENT in roles and UserRoleCode.SUPER_ADMIN not in roles and UserRoleCode.ADMIN not in roles:
+        raise ForbiddenError("Session details are not accessible to students")
+
+    session = await get_session(db, session_id)
+
+    if UserRoleCode.SUPER_ADMIN not in roles:
+        # TRAINER/ADMIN: enforce institution scope
+        tp = await _resolve_trainer(db, current_user)
+        if tp is None:
+            # Should not happen since SUPER_ADMIN was already handled, but be safe
+            raise ForbiddenError("No trainer profile found")
+        from app.models.enums import MembershipStatus
+        from app.models.institution import TrainerScopeGrant
+
+        grant = await db.execute(
+            select(TrainerScopeGrant).where(
+                TrainerScopeGrant.trainer_profile_id == tp.id,
+                TrainerScopeGrant.institution_id == session.institution_id,
+                TrainerScopeGrant.grant_status == MembershipStatus.ACTIVE,
+                TrainerScopeGrant.revoked_at.is_(None),
+            )
+        )
+        if grant.scalar_one_or_none() is None:
+            raise ForbiddenError("No active scope grant for this institution")
+
+    return session
 
 
 @router.patch("/sessions/{session_id}", response_model=SessionResponse)

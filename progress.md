@@ -1,21 +1,21 @@
 # Progress
 
-> **Last updated:** 2026-12-18T11:30:00Z
+> **Last updated:** 2026-12-18T13:15:00Z
 > **Updated by:** claude
-> **Platform version:** 0.15.3 | **SRS:** 1.3 | **Schema:** 1.3.1 | **Phase:** 15
+> **Platform version:** 0.15.4 | **SRS:** 1.3 | **Schema:** 1.3.1 | **Phase:** 15
 
 ---
 
 ## Services
 
-### client — `0.15.3` — UI upgrade to match login page design
+### client — `0.15.4` — security hardening, accessibility, profile pages, test fixes
 **Tech:** React 19 + TypeScript + Vite + Tailwind v4 + React Router v6 + TanStack Query v5 + Zustand
-**Last change:** Full UI upgrade across all pages — new shared `PageHero` component with animated gradient panel matching login page; `pr-` CSS animation system added (gradient-shift, fade-in-up, pulse-ring, float, shimmer); all student, trainer, and admin pages updated with PageHero, staggered entrance animations, hover-lift cards; LandingPage hero upgraded to full gradient panel; NotFoundPage upgraded with glassmorphism card on gradient background. 0 TS/ESLint errors, 53 tests passing.
+**Last change:** 4-phase security/UI/accessibility review and full remediation: CustomSelect replacing all native selects; AdminProfile + TrainerProfile pages (2-col layout); skip-nav + focus trap in Modal; ARIA tablist/tabpanel on tab UIs; focus-visible rings site-wide; logo + circular SVG favicon; stat card alignment fixes; sidebar pill transition; POUR compliance. All 59 tests passing, 0 TS/ESLint errors.
 
 **Pending:**
 - Move transcription audio path through platform server (architecture compliance)
 
-### server — `0.15.5` — xhigh code-review fixes
+### server — `0.15.6` — security hardening: auth, rate-limit, internal endpoints, test fixes
 **Tech:** Python FastAPI + SQLAlchemy 2.0 + Alembic + PyJWT + Redis + httpx + boto3
 **Last change:** 4 fixes from xhigh code review: (1) unauthenticated retries now get idempotent 201 instead of 409 — new-user idempotency guard scoped by email join; (2-3) MissingGreenlet prevention — current_user.id and session_obj.id saved to locals before try/rollback; (4) IntegrityError recovery for new users scoped by email join (attacker with wrong email → re-raise). 345 tests passing.
 

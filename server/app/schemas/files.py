@@ -3,7 +3,7 @@
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, Field, field_validator
 
 
 class FileUploadResponse(BaseModel):
@@ -18,9 +18,9 @@ class FileUploadResponse(BaseModel):
 
 
 class PresignRequest(BaseModel):
-    filename: str
-    mime_type: str
-    size_bytes: int | None = None
+    filename: str = Field(..., max_length=255)
+    mime_type: str = Field(..., max_length=127)
+    size_bytes: int | None = Field(default=None, ge=0, le=100 * 1024 * 1024)  # max 100 MB
 
     @field_validator("filename")
     @classmethod

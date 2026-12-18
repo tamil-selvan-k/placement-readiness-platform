@@ -53,11 +53,11 @@ class ErrorHandlerMiddleware(BaseHTTPMiddleware):
             request_id: str = getattr(request.state, "request_id", "unknown")
 
             settings = get_settings()
-            if settings.SECURE_COOKIES:
-                # Production: never leak internal details.
+            if settings.ENVIRONMENT not in ("development", "test"):
+                # Production: never leak internal details regardless of SECURE_COOKIES.
                 message = "An unexpected error occurred."
             else:
-                # Development: include condensed traceback in the message.
+                # Development/test: include condensed traceback in the message.
                 tb = traceback.format_exc(limit=5)
                 message = f"{type(exc).__name__}: {exc}\n\n{tb}"
 

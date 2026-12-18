@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { Clock, ArrowRight, Layers, AlertTriangle } from 'lucide-react'
 import { PageContainer } from '../../components/layout/PageContainer'
@@ -55,15 +56,18 @@ export default function InterviewWaitingRoom() {
 
   const { attempt_status } = attempt
 
-  // If already in progress or paused, redirect directly to session
-  if (attempt_status === 'IN_PROGRESS' || attempt_status === 'PAUSED') {
-    navigate(`/student/interviews/${id}`, { replace: true })
-    return null
-  }
+  // Redirect in an effect so navigation never happens during render
+  useEffect(() => {
+    if (!attempt_status) return
+    if (attempt_status === 'IN_PROGRESS' || attempt_status === 'PAUSED') {
+      navigate(`/student/interviews/${id}`, { replace: true })
+    } else if (attempt_status === 'COMPLETED') {
+      navigate(`/student/reports/${id}`, { replace: true })
+    }
+  }, [attempt_status, id, navigate])
 
-  // If completed, redirect to report
-  if (attempt_status === 'COMPLETED') {
-    navigate(`/student/reports/${id}`, { replace: true })
+  // While a redirect is pending, render nothing to avoid a flash
+  if (attempt_status === 'IN_PROGRESS' || attempt_status === 'PAUSED' || attempt_status === 'COMPLETED') {
     return null
   }
 
@@ -103,34 +107,34 @@ export default function InterviewWaitingRoom() {
         <div className="lg:col-span-2 space-y-6">
           {/* Attempt meta */}
           <div className="bg-white rounded-2xl shadow-sm border border-blue-100 p-6">
-            <h2 className="text-base font-semibold text-blue-900 mb-4">Interview details</h2>
+            <h2 className="text-base font-semibold text-blue-900 dark:text-blue-200 mb-4">Interview details</h2>
             <dl className="space-y-3">
               <div className="flex items-center justify-between">
                 <dt className="text-sm text-gray-500">Attempt number</dt>
-                <dd className="text-sm font-medium text-blue-900">#{attempt.attempt_number}</dd>
+                <dd className="text-sm font-medium text-blue-900 dark:text-blue-200">#{attempt.attempt_number}</dd>
               </div>
               <div className="flex items-center justify-between">
                 <dt className="text-sm text-gray-500">Status</dt>
-                <dd className="text-sm font-medium text-blue-900 capitalize">
+                <dd className="text-sm font-medium text-blue-900 dark:text-blue-200 capitalize">
                   {attempt_status.replace(/_/g, ' ').toLowerCase()}
                 </dd>
               </div>
               <div className="flex items-center justify-between">
                 <dt className="text-sm text-gray-500">Type</dt>
-                <dd className="text-sm font-medium text-blue-900 capitalize">
+                <dd className="text-sm font-medium text-blue-900 dark:text-blue-200 capitalize">
                   {attempt.funding_source.replace(/_/g, ' ').toLowerCase()}
                 </dd>
               </div>
               <div className="flex items-center justify-between">
                 <dt className="text-sm text-gray-500">Created</dt>
-                <dd className="text-sm font-medium text-blue-900">{formatDate(attempt.created_at)}</dd>
+                <dd className="text-sm font-medium text-blue-900 dark:text-blue-200">{formatDate(attempt.created_at)}</dd>
               </div>
             </dl>
           </div>
 
           {/* Preparation tips */}
           <div className="bg-white rounded-2xl shadow-sm border border-blue-100 p-6">
-            <h2 className="text-base font-semibold text-blue-900 mb-4">Before you start</h2>
+            <h2 className="text-base font-semibold text-blue-900 dark:text-blue-200 mb-4">Before you start</h2>
             <ul className="space-y-3">
               {PREPARATION_TIPS.map((tip, i) => (
                 <li key={i} className="flex items-start gap-3 text-sm text-gray-700">
@@ -148,7 +152,7 @@ export default function InterviewWaitingRoom() {
         <div className="space-y-6">
           {/* What to expect */}
           <div className="bg-white rounded-2xl shadow-sm border border-blue-100 p-6">
-            <h2 className="text-base font-semibold text-blue-900 mb-4">What to expect</h2>
+            <h2 className="text-base font-semibold text-blue-900 dark:text-blue-200 mb-4">What to expect</h2>
             <div className="space-y-3">
               <div className="flex items-start gap-3">
                 <Clock className="w-4 h-4 text-blue-500 mt-0.5 flex-shrink-0" aria-hidden="true" />

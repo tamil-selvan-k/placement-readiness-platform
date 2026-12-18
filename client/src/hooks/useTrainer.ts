@@ -7,6 +7,7 @@ import api from '../lib/api'
 export interface Session {
   id: string
   name: string
+  description?: string
   institution_id: string
   institution_name?: string
   status: 'ACTIVE' | 'INACTIVE' | 'ARCHIVED'
@@ -44,6 +45,28 @@ export function useCreateSession(): UseMutationResult<Session, Error, CreateSess
   return useMutation({
     mutationFn: (data) => api.post<Session>('/sessions', data).then((r) => r.data),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['sessions'] }),
+  })
+}
+
+export interface UpdateSessionPayload {
+  name?: string
+  description?: string
+  session_status?: string
+  starts_at?: string | null
+  ends_at?: string | null
+}
+
+export function useUpdateSession(
+  sessionId: string
+): UseMutationResult<Session, Error, UpdateSessionPayload> {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (data) =>
+      api.patch<Session>(`/sessions/${sessionId}`, data).then((r) => r.data),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['sessions', sessionId] })
+      qc.invalidateQueries({ queryKey: ['sessions'] })
+    },
   })
 }
 
@@ -90,6 +113,27 @@ export function useCreateGroup(
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['sessions', sessionId, 'groups'] })
       qc.invalidateQueries({ queryKey: ['sessions', sessionId] })
+    },
+  })
+}
+
+export interface UpdateGroupPayload {
+  name?: string
+  description?: string
+  group_status?: string
+  access_starts_at?: string | null
+  access_ends_at?: string | null
+}
+
+export function useUpdateGroup(
+  groupId: string
+): UseMutationResult<Group, Error, UpdateGroupPayload> {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (data) =>
+      api.patch<Group>(`/groups/${groupId}`, data).then((r) => r.data),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['groups', groupId] })
     },
   })
 }

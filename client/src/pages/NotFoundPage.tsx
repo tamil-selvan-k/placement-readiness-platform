@@ -35,7 +35,7 @@ export default function NotFoundPage() {
         </p>
         <div className="pr-fade-in-up" style={{ animationDelay: '0.3s' }}>
           <Link to={homeHref}>
-            <Button size="md" className="rounded-full bg-white text-blue-700 hover:bg-blue-50 font-semibold shadow-lg">
+            <Button size="md" className="rounded-full bg-white text-blue-700 hover:bg-blue-50 dark:hover:bg-blue-900/30 font-semibold shadow-lg">
               {user ? 'Back to dashboard' : 'Go to sign in'}
             </Button>
           </Link>

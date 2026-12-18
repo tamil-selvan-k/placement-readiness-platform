@@ -52,7 +52,7 @@ export function Table<T extends Record<string, unknown>>({
             </tr>
           ) : (
             data.map((row, rowIndex) => (
-              <tr key={rowIndex} className="hover:bg-gray-50">
+              <tr key={rowIndex} className="hover:bg-gray-50 dark:hover:bg-gray-700/40">
                 {columns.map((col) => (
                   <td key={col.key} className="px-6 py-4 text-sm text-gray-900">
                     {col.render ? col.render(row) : String(row[col.key] ?? '')}

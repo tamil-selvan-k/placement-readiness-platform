@@ -7,6 +7,7 @@ import { Modal } from '../../components/ui/Modal'
 import { Input } from '../../components/ui/Input'
 import { Button } from '../../components/ui/Button'
 import { EmptyState } from '../../components/ui/EmptyState'
+import { CustomSelect } from '../../components/ui/CustomSelect'
 import {
   useResolvedConfig,
   useCreateInterviewConfig,
@@ -121,15 +122,29 @@ export default function ConfigurationsPage() {
       <PageHero badge="Super Admin" title="Configurations" subtitle="Platform-wide configuration: credit policies, interview settings, and more" />
 
       {/* Tabs */}
-      <div className="flex gap-1 mb-6 border-b border-slate-200">
+      <div
+        role="tablist"
+        aria-label="Configuration sections"
+        className="flex gap-1 mb-6 border-b border-slate-200"
+      >
         {tabs.map((tab) => (
           <button
             key={tab.key}
+            role="tab"
+            id={`ctab-${tab.key}`}
+            aria-selected={activeTab === tab.key}
+            aria-controls={`cpanel-${tab.key}`}
+            tabIndex={activeTab === tab.key ? 0 : -1}
             onClick={() => setActiveTab(tab.key)}
-            className={`px-4 py-2 text-sm font-medium rounded-t-md transition-colors ${
+            onKeyDown={(e) => {
+              const idx = tabs.findIndex((t) => t.key === activeTab)
+              if (e.key === 'ArrowRight') setActiveTab(tabs[(idx + 1) % tabs.length].key)
+              else if (e.key === 'ArrowLeft') setActiveTab(tabs[(idx - 1 + tabs.length) % tabs.length].key)
+            }}
+            className={`px-4 py-2 text-sm font-medium rounded-t-md transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
               activeTab === tab.key
                 ? 'text-blue-600 border-b-2 border-blue-600 bg-white'
-                : 'text-slate-500 hover:text-slate-700'
+                : 'text-slate-500 hover:text-slate-700 dark:text-gray-200'
             }`}
           >
             {tab.label}
@@ -139,7 +154,7 @@ export default function ConfigurationsPage() {
 
       {/* Interview Config tab */}
       {activeTab === 'interview' && (
-        <div className="space-y-6">
+        <div role="tabpanel" id="cpanel-interview" aria-labelledby="ctab-interview" className="space-y-6">
           <div className="flex justify-end">
             <Button onClick={() => setConfigOpen(true)}>
               <Settings className="w-4 h-4 mr-1" />
@@ -149,7 +164,7 @@ export default function ConfigurationsPage() {
 
           {/* Resolved config card */}
           <div className="bg-white rounded-2xl shadow-sm border border-slate-100 p-6">
-            <h2 className="text-base font-semibold text-slate-900 mb-4">Resolved Global Configuration</h2>
+            <h2 className="text-base font-semibold text-slate-900 dark:text-gray-100 mb-4">Resolved Global Configuration</h2>
             {configLoading ? (
               <div className="flex justify-center py-8">
                 <Spinner />
@@ -165,27 +180,27 @@ export default function ConfigurationsPage() {
               <dl className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <div>
                   <dt className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">Name</dt>
-                  <dd className="text-sm text-slate-700">{resolvedConfig.name}</dd>
+                  <dd className="text-sm text-slate-700 dark:text-gray-200">{resolvedConfig.name}</dd>
                 </div>
                 <div>
                   <dt className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">Scope</dt>
-                  <dd className="text-sm text-slate-700">{resolvedConfig.effective_scope}</dd>
+                  <dd className="text-sm text-slate-700 dark:text-gray-200">{resolvedConfig.effective_scope}</dd>
                 </div>
                 <div>
                   <dt className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">Duration</dt>
-                  <dd className="text-sm text-slate-700">{resolvedConfig.default_duration_minutes} min</dd>
+                  <dd className="text-sm text-slate-700 dark:text-gray-200">{resolvedConfig.default_duration_minutes} min</dd>
                 </div>
                 <div>
                   <dt className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">Difficulty</dt>
-                  <dd className="text-sm text-slate-700">{resolvedConfig.difficulty_level}</dd>
+                  <dd className="text-sm text-slate-700 dark:text-gray-200">{resolvedConfig.difficulty_level}</dd>
                 </div>
                 <div>
                   <dt className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">Max Follow-ups / Q</dt>
-                  <dd className="text-sm text-slate-700">{resolvedConfig.max_followups_per_question}</dd>
+                  <dd className="text-sm text-slate-700 dark:text-gray-200">{resolvedConfig.max_followups_per_question}</dd>
                 </div>
                 <div>
                   <dt className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">Max Follow-ups / Section</dt>
-                  <dd className="text-sm text-slate-700">{resolvedConfig.max_followups_per_section}</dd>
+                  <dd className="text-sm text-slate-700 dark:text-gray-200">{resolvedConfig.max_followups_per_section}</dd>
                 </div>
                 <div className="col-span-full">
                   <dt className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2">Sections</dt>
@@ -219,7 +234,7 @@ export default function ConfigurationsPage() {
 
       {/* Credit Policy tab */}
       {activeTab === 'credit' && (
-        <div className="space-y-6">
+        <div role="tabpanel" id="cpanel-credit" aria-labelledby="ctab-credit" className="space-y-6">
           <div className="flex justify-end">
             <Button onClick={() => setPolicyOpen(true)}>
               <CreditCard className="w-4 h-4 mr-1" />
@@ -228,7 +243,7 @@ export default function ConfigurationsPage() {
           </div>
 
           <div className="bg-white rounded-2xl shadow-sm border border-slate-100 p-6">
-            <h2 className="text-base font-semibold text-slate-900 mb-4">Current Credit Policy</h2>
+            <h2 className="text-base font-semibold text-slate-900 dark:text-gray-100 mb-4">Current Credit Policy</h2>
             {policyLoading ? (
               <div className="flex justify-center py-8">
                 <Spinner />
@@ -244,7 +259,7 @@ export default function ConfigurationsPage() {
               <dl className="grid grid-cols-1 md:grid-cols-2 gap-6">
                 <div>
                   <dt className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">Version</dt>
-                  <dd className="text-3xl font-bold text-slate-900">v{policy.version_number}</dd>
+                  <dd className="text-3xl font-bold text-slate-900 dark:text-gray-100">v{policy.version_number}</dd>
                 </div>
                 <div>
                   <dt className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">
@@ -254,14 +269,14 @@ export default function ConfigurationsPage() {
                 </div>
                 <div>
                   <dt className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">Created</dt>
-                  <dd className="text-sm text-slate-700">
+                  <dd className="text-sm text-slate-700 dark:text-gray-200">
                     {new Date(policy.created_at).toLocaleDateString()}
                   </dd>
                 </div>
                 {policy.change_reason && (
                   <div>
                     <dt className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">Change Reason</dt>
-                    <dd className="text-sm text-slate-700">{policy.change_reason}</dd>
+                    <dd className="text-sm text-slate-700 dark:text-gray-200">{policy.change_reason}</dd>
                   </div>
                 )}
               </dl>
@@ -300,20 +315,16 @@ export default function ConfigurationsPage() {
               min="10"
               max="180"
             />
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Difficulty</label>
-              <select
-                value={configForm.difficulty_level}
-                onChange={(e) =>
-                  setConfigForm((f) => ({ ...f, difficulty_level: e.target.value }))
-                }
-                className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
-              >
-                <option style={{ color: "#111827", backgroundColor: "#ffffff" }} value="EASY">EASY</option>
-                <option style={{ color: "#111827", backgroundColor: "#ffffff" }} value="MEDIUM">MEDIUM</option>
-                <option style={{ color: "#111827", backgroundColor: "#ffffff" }} value="HARD">HARD</option>
-              </select>
-            </div>
+            <CustomSelect
+              label="Difficulty"
+              value={configForm.difficulty_level}
+              onChange={(val) => setConfigForm((f) => ({ ...f, difficulty_level: val }))}
+              options={[
+                { value: 'EASY', label: 'EASY' },
+                { value: 'MEDIUM', label: 'MEDIUM' },
+                { value: 'HARD', label: 'HARD' },
+              ]}
+            />
           </div>
           <div>
             <p className="text-sm font-medium text-gray-700 mb-2">Sections</p>

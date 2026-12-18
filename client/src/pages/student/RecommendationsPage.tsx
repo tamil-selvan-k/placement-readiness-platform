@@ -62,7 +62,7 @@ function RecommendationCard({
         </span>
       </div>
 
-      <p className="text-sm text-blue-900 font-medium mb-4">{rec.recommendation_text}</p>
+      <p className="text-sm text-blue-900 dark:text-blue-200 font-medium mb-4">{rec.recommendation_text}</p>
 
       {rec.resources.length > 0 && (
         <div className="mb-4">

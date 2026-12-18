@@ -11,7 +11,6 @@
 import { useEffect, useCallback } from 'react'
 import { interviewWsClient } from '../lib/wsClient'
 import { useWsStore } from '../stores/wsStore'
-import { useAuthStore } from '../stores/authStore'
 
 /** All client→server message types (server/app/schemas/ws.py). */
 export type ClientMessageType =
@@ -60,15 +59,17 @@ export interface UseInterviewWSReturn {
  */
 export function useInterviewWS(attemptId: string): UseInterviewWSReturn {
   const status = useWsStore((s) => s.status)
-  const accessToken = useAuthStore((s) => s.accessToken)
 
   useEffect(() => {
     if (!attemptId) return
-    interviewWsClient.connect(attemptId, accessToken ?? undefined)
+    // Authentication is handled via the HTTP-only access_token cookie.
+    // The browser sends the cookie automatically on the WebSocket upgrade request
+    // (SameSite=Strict, same-origin). No token is passed in the URL.
+    interviewWsClient.connect(attemptId)
     return () => {
       interviewWsClient.disconnect()
     }
-  }, [attemptId, accessToken])
+  }, [attemptId])
 
   const sendMessage = useCallback(
     (type: ClientMessageType, data?: Record<string, unknown>) => {
@@ -87,8 +88,8 @@ export function useInterviewWS(attemptId: string): UseInterviewWSReturn {
   const reconnect = useCallback(() => {
     if (!attemptId) return
     interviewWsClient.disconnect()
-    interviewWsClient.connect(attemptId, accessToken ?? undefined)
-  }, [attemptId, accessToken])
+    interviewWsClient.connect(attemptId)
+  }, [attemptId])
 
   return { status, sendMessage, on, reconnect }
 }

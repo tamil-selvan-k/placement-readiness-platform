@@ -122,9 +122,9 @@ class QuestionResponse(BaseModel):
 
 class ResponseSubmit(BaseModel):
     input_mode: str = Field(..., pattern="^(TEXT|VOICE)$")
-    response_text: str | None = None
+    response_text: str | None = Field(default=None, max_length=50_000)
     audio_asset_id: uuid.UUID | None = None
-    response_language: str | None = None
+    response_language: str | None = Field(default=None, max_length=10)
     is_final: bool = True
     idempotency_key: str = Field(..., min_length=1, max_length=180)
 

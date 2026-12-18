@@ -81,7 +81,7 @@ function AttemptRow({ attempt }: { attempt: AttemptDetail }) {
 
   return (
     <tr
-      className={`border-b border-blue-50 last:border-0 transition-colors ${isClickable ? 'hover:bg-blue-50 cursor-pointer' : ''}`}
+      className={`border-b border-blue-50 last:border-0 transition-colors ${isClickable ? 'hover:bg-blue-50 dark:hover:bg-blue-900/30 cursor-pointer' : ''}`}
       onClick={isClickable ? handleClick : undefined}
       tabIndex={isClickable ? 0 : undefined}
       role={isClickable ? 'button' : undefined}
@@ -98,7 +98,7 @@ function AttemptRow({ attempt }: { attempt: AttemptDetail }) {
       aria-label={isClickable ? `Open attempt ${attempt.attempt_number}` : undefined}
     >
       <td className="py-4 px-5">
-        <span className="text-sm font-medium text-blue-900">#{attempt.attempt_number}</span>
+        <span className="text-sm font-medium text-blue-900 dark:text-blue-200">#{attempt.attempt_number}</span>
       </td>
       <td className="py-4 px-5">
         <Badge variant={statusBadgeVariant(attempt.attempt_status)}>
@@ -178,11 +178,11 @@ export default function StudentInterviews() {
       <PageHero
         badge="Student Portal"
         title="My Interviews"
-        subtitle="Track your interview history and start new sessions"
+        subtitle="Your history and upcoming sessions"
       >
         <button
           type="button"
-          className="inline-flex items-center gap-2 bg-white text-blue-700 font-semibold text-sm px-5 py-2.5 rounded-full shadow-sm hover:bg-blue-50 transition-colors"
+          className="inline-flex items-center gap-2 bg-white text-blue-700 font-semibold text-sm px-5 py-2.5 rounded-full shadow-sm hover:bg-blue-50 dark:hover:bg-blue-900/30 transition-colors"
           onClick={() => navigate('/student/interviews/new')}
         >
           <Plus className="w-4 h-4" aria-hidden="true" />
@@ -199,7 +199,7 @@ export default function StudentInterviews() {
             className={`px-4 py-1.5 rounded-full text-xs font-semibold transition-colors ${
               filterStatus === 'ALL'
                 ? 'bg-blue-600 text-white'
-                : 'bg-white text-blue-700 border border-blue-200 hover:bg-blue-50'
+                : 'bg-white text-blue-700 border border-blue-200 hover:bg-blue-50 dark:hover:bg-blue-900/30'
             }`}
             aria-pressed={filterStatus === 'ALL'}
           >
@@ -216,7 +216,7 @@ export default function StudentInterviews() {
                   className={`px-4 py-1.5 rounded-full text-xs font-semibold transition-colors ${
                     filterStatus === s
                       ? 'bg-blue-600 text-white'
-                      : 'bg-white text-blue-700 border border-blue-200 hover:bg-blue-50'
+                      : 'bg-white text-blue-700 border border-blue-200 hover:bg-blue-50 dark:hover:bg-blue-900/30'
                   }`}
                   aria-pressed={filterStatus === s}
                 >
@@ -256,7 +256,7 @@ export default function StudentInterviews() {
 
       {/* Table */}
       {!isLoading && !isError && (attempts?.length ?? 0) > 0 && (
-        <div className="pr-fade-in-up bg-white rounded-2xl shadow-sm border border-blue-100 overflow-hidden" style={{ animationDelay: '0.1s' }}>
+        <div className="pr-fade-in-up bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-blue-100 dark:border-gray-700 overflow-hidden" style={{ animationDelay: '0.1s' }}>
           {filtered.length === 0 ? (
             <div className="py-12 text-center">
               <p className="text-sm text-gray-500">
@@ -267,7 +267,7 @@ export default function StudentInterviews() {
             <div className="overflow-x-auto">
               <table className="w-full text-left">
                 <thead>
-                  <tr className="border-b border-blue-100 bg-blue-50/50">
+                  <tr className="border-b border-blue-100 dark:border-gray-700 bg-blue-50 dark:bg-gray-700/50">
                     <th className="py-3 px-5 text-xs font-semibold uppercase tracking-widest text-blue-500">
                       #
                     </th>

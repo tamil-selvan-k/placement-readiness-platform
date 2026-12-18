@@ -125,7 +125,7 @@ export default function LandingPage() {
           <div className="hidden md:flex items-center gap-3">
             <Link
               to="/login"
-              className="px-4 py-2 text-sm font-medium text-blue-600 border border-blue-600 rounded-md hover:bg-blue-50 transition-colors"
+              className="px-4 py-2 text-sm font-medium text-blue-600 border border-blue-600 rounded-md hover:bg-blue-50 dark:hover:bg-blue-900/30 transition-colors"
             >
               Sign in
             </Link>
@@ -157,7 +157,7 @@ export default function LandingPage() {
               <Link
                 to="/login"
                 onClick={() => setNavOpen(false)}
-                className="flex-1 text-center px-4 py-2 text-sm font-medium text-blue-600 border border-blue-600 rounded-md hover:bg-blue-50"
+                className="flex-1 text-center px-4 py-2 text-sm font-medium text-blue-600 border border-blue-600 rounded-md hover:bg-blue-50 dark:hover:bg-blue-900/30"
               >
                 Sign in
               </Link>
@@ -216,7 +216,7 @@ export default function LandingPage() {
               >
                 <Link
                   to="/register"
-                  className="px-6 py-3 bg-white text-blue-700 font-semibold rounded-lg hover:bg-blue-50 text-center transition-all duration-200 hover:shadow-xl hover:-translate-y-0.5"
+                  className="px-6 py-3 bg-white text-blue-700 font-semibold rounded-lg hover:bg-blue-50 dark:hover:bg-blue-900/30 text-center transition-all duration-200 hover:shadow-xl hover:-translate-y-0.5"
                 >
                   Start Practising
                 </Link>

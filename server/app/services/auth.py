@@ -1,5 +1,6 @@
 """Authentication service: password hashing, JWT tokens, user registration/login."""
 
+import logging
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
@@ -17,6 +18,8 @@ from app.exceptions import ConflictError, UnauthorizedError
 from app.models.enums import AccountStatus, ProfileStatus, UserRoleCode
 from app.models.identity import AppUser, StudentProfile, UserRole
 from app.schemas.auth import RegisterRequest, TokenResponse
+
+logger = logging.getLogger(__name__)
 
 _pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 _settings = get_settings()
@@ -107,6 +110,25 @@ def decode_token(token: str) -> dict[str, object]:
         raise UnauthorizedError(f"Invalid token: {e}") from e
 
 
+def decode_token_no_verify_exp(token: str) -> dict[str, object]:
+    """Decode and validate a JWT token without checking expiry.
+
+    Used exclusively for token revocation at logout — a just-expired token
+    can still be added to the blocklist so its JTI is blocked for the
+    remaining TTL.  Never use this for authentication decisions.
+    """
+    try:
+        payload: dict[str, object] = jwt.decode(
+            token,
+            _settings.JWT_SECRET_KEY,
+            algorithms=[_settings.JWT_ALGORITHM],
+            options={"verify_exp": False},
+        )
+        return payload
+    except JWTError as e:
+        raise UnauthorizedError(f"Invalid token: {e}") from e
+
+
 async def register_user(
     db: AsyncSession,
     data: RegisterRequest,
@@ -171,9 +193,14 @@ async def authenticate_user(db: AsyncSession, email: str, password: str) -> AppU
         raise UnauthorizedError("Invalid email or password")
     if user.account_status != AccountStatus.ACTIVE:
         raise UnauthorizedError("Account is not active")
-    # Update last_login_at
-    user.last_login_at = datetime.now(UTC)
-    await db.commit()
+    # Update last_login_at — best-effort: a transient commit failure must
+    # never prevent a user with valid credentials from logging in.
+    try:
+        user.last_login_at = datetime.now(UTC)
+        await db.commit()
+    except Exception:
+        await db.rollback()
+        logger.warning("Failed to update last_login_at for user %s", user.id)
     return user
 
 

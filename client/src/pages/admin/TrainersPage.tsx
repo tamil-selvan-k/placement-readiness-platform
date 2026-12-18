@@ -8,6 +8,7 @@ import { EmptyState } from '../../components/ui/EmptyState'
 import { UserCheck } from 'lucide-react'
 import { useAllUsers, useUpdateUserStatus } from '../../hooks/useAdmin'
 import type { AdminUser } from '../../hooks/useAdmin'
+import { CustomSelect } from '../../components/ui/CustomSelect'
 
 function getRoleLabel(roles: string[]): string {
   if (roles.includes('SUPER_ADMIN')) return 'Super Admin'
@@ -22,7 +23,7 @@ function ActiveToggle({ isActive, onToggle, disabled }: { isActive: boolean; onT
       onClick={onToggle}
       disabled={disabled}
       aria-label={isActive ? 'Deactivate user' : 'Activate user'}
-      className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-blue-400 disabled:opacity-50 ${
+      className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 disabled:opacity-50 ${
         isActive ? 'bg-blue-600' : 'bg-gray-300'
       }`}
     >
@@ -45,8 +46,8 @@ function TrainerRow({ trainer }: { trainer: AdminUser }) {
   }
 
   return (
-    <tr className="hover:bg-slate-50 transition-colors">
-      <td className="px-6 py-4 font-medium text-slate-900">{trainer.display_name}</td>
+    <tr className="hover:bg-slate-50 dark:hover:bg-gray-700/40 transition-colors">
+      <td className="px-6 py-4 font-medium text-slate-900 dark:text-gray-100">{trainer.display_name}</td>
       <td className="px-6 py-4">
         <span className="text-xs font-medium px-2.5 py-1 rounded-full bg-blue-50 text-blue-700">
           {getRoleLabel(trainer.roles)}
@@ -100,19 +101,20 @@ export default function TrainersPage() {
             placeholder="Search..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="w-full pl-9 pr-4 py-2 border border-slate-200 rounded-xl text-sm text-gray-900 bg-white placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-400"
+            className="w-full pl-9 pr-4 py-2 border border-slate-200 rounded-xl text-sm text-gray-900 bg-white placeholder:text-gray-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
           />
         </div>
 
-        <select
+        <CustomSelect
           value={roleFilter}
-          onChange={(e) => setRoleFilter(e.target.value as 'ALL' | 'ADMIN' | 'TRAINER')}
-          className="px-3 py-2 border border-slate-200 rounded-xl text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-400 bg-white"
-        >
-          <option value="ALL" style={{ color: '#111827', backgroundColor: '#ffffff' }}>All roles</option>
-          <option value="ADMIN" style={{ color: '#111827', backgroundColor: '#ffffff' }}>Admin</option>
-          <option value="TRAINER" style={{ color: '#111827', backgroundColor: '#ffffff' }}>Trainer</option>
-        </select>
+          onChange={(val) => setRoleFilter(val as 'ALL' | 'ADMIN' | 'TRAINER')}
+          options={[
+            { value: 'ALL', label: 'All roles' },
+            { value: 'ADMIN', label: 'Admin' },
+            { value: 'TRAINER', label: 'Trainer' },
+          ]}
+          className="min-w-[140px]"
+        />
 
         <button
           type="button"

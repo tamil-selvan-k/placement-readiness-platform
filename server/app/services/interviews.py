@@ -475,6 +475,10 @@ async def start_interview(
         db, interview_assignment_id, student_profile_id
     )
 
+    # Create the attempt directly in READY status so the WS handler can accept
+    # the connection immediately.  Creating in CREATED then immediately updating
+    # to READY required two separate commits, leaving a brief window where the
+    # attempt was visible in CREATED state.
     attempt = InterviewAttempt(
         student_profile_id=student_profile_id,
         interview_assignment_id=interview_assignment_id,
@@ -483,7 +487,7 @@ async def start_interview(
         resolved_configuration_snapshot=config_snapshot,
         funding_source=funding_source,
         attempt_number=attempt_number,
-        attempt_status=AttemptStatus.CREATED,
+        attempt_status=AttemptStatus.READY,
         plan_schema_version=1,
         plan_generated_at=datetime.now(UTC),
         interview_plan_snapshot=plan,
@@ -509,12 +513,7 @@ async def start_interview(
     await db.commit()
     await db.refresh(attempt)
 
-    # 8. Transition to READY so the WS handler can accept the connection
-    attempt.attempt_status = AttemptStatus.READY
-    await db.commit()
-    await db.refresh(attempt)
-
-    # 9. Initialize Redis state
+    # 8. Initialize Redis state
     await state_manager.initialize(attempt.id, plan)
 
     return attempt

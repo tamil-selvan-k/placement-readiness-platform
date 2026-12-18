@@ -15,7 +15,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 import redis.asyncio as aioredis
-from fastapi import APIRouter, Cookie, Depends, Query, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Cookie, Depends, WebSocket, WebSocketDisconnect
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -735,18 +735,16 @@ async def interview_ws(
     db: AsyncSession = Depends(get_db),
     redis: aioredis.Redis = Depends(get_redis),
     access_token_cookie: str | None = Cookie(default=None, alias="access_token"),
-    token: str | None = Query(default=None),
 ) -> None:
     """Live interview WebSocket.
 
-    Authentication priority: HTTP-only cookie ``access_token`` → ``token`` query param.
-    Prefer the cookie path; the query param is a fallback for clients that cannot set
-    cookies (e.g. native apps).  Tokens in URLs end up in server logs, so the cookie
-    path must be preferred.
+    Authentication is performed exclusively via the HTTP-only ``access_token`` cookie
+    (SameSite=Strict, same-origin).  The cookie is included automatically on the
+    WebSocket upgrade request by the browser, so no token needs to be passed in the URL.
+    Passing tokens in query parameters exposes them in proxy/CDN logs and browser history.
     Single-active-connection per attempt enforced via Redis lock + in-process registry.
     """
-    # Resolve token: cookie beats query param
-    resolved_token = access_token_cookie or token
+    resolved_token = access_token_cookie
 
     # 1. Auth and attempt validation (before accept — allows clean close with code)
     sp: StudentProfile
@@ -945,6 +943,13 @@ async def interview_ws(
     except Exception as exc:
         logger.warning("WebSocket error for attempt %s: %s", attempt_id, exc)
     finally:
+        # Cancel all per-question timers for this attempt so stale timers cannot
+        # fire after disconnect and advance/complete a PAUSED or EXPIRED interview.
+        for _key in list(_question_timers.keys()):
+            if _key[0] == attempt_id:
+                _task = _question_timers.pop(_key, None)
+                if _task is not None:
+                    _task.cancel()
         timer_task.cancel()
         kick_task.cancel()
         with contextlib.suppress(asyncio.CancelledError):

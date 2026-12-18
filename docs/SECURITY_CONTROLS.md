@@ -108,8 +108,10 @@
 | Atomic Lua script (`_UPDATE_STATE_LUA`) merges interview state in Redis server-side, eliminating read-modify-write races | Interview state | `server/app/services/interview_state.py` |
 | Outbox worker uses `WITH FOR UPDATE SKIP LOCKED` to claim batches exclusively, preventing duplicate event processing across replicas | Event publishing | `server/app/workers/outbox_worker.py`, `scan_worker.py` |
 | Transactional outbox pattern ensures file-upload events survive worker crashes — the DB row is durable until `scan_processed_at` is set | File scan pipeline | `server/app/workers/scan_worker.py` |
+| Outbox event `idempotency_key` unique index with `ON CONFLICT DO NOTHING` prevents duplicate scan events even when outbox publishing is retried or backfilled | Outbox event deduplication | `server/app/services/outbox.py` |
 | `IntegrityError` race recovery in key redemption re-queries the winning `GroupMembership` and verifies email scope to prevent cross-user leakage | Group key redemption | `server/app/services/keys.py` |
 | `consume_refresh_jti` uses Redis `SET NX EX` — a single atomic command — to atomically detect and block JTI replay | Refresh token | `server/app/services/auth.py` |
+| File deletion is atomic: `SELECT … FOR UPDATE` locks the row, S3 object is deleted first, DB soft-delete is committed only after S3 confirms removal — if S3 fails the DB row remains intact and 500 is returned so the client can retry; `NoSuchKey` is treated as already-deleted (idempotent) | File deletion | `server/app/routers/files.py` |
 
 ## 9. Error Handling & Information Disclosure
 
@@ -140,6 +142,7 @@
 | Transcription bridge sends `Authorization: Bearer {TRANSCRIPTION_SERVICE_AUTH_TOKEN}` to authenticate server→transcription calls | Server → transcription service | `server/app/services/transcription_bridge.py` |
 | Transcription `ServiceAuthMiddleware` is a pure ASGI middleware (not `BaseHTTPMiddleware`) so WebSocket upgrade requests are also authenticated — not just HTTP | Transcription service | `transcription-service/app/middleware.py` |
 | `/health` and `/health/ready` paths are exempt from service auth to allow load-balancer probes without credentials | Transcription health checks | `transcription-service/app/middleware.py` |
+| Scan worker sends `X-Internal-Token: {INTERNAL_API_SECRET}` on every `POST /internal/files/{asset_id}/scan-result` callback — without this header the internal endpoint rejects the callback with 401 | Scan worker → internal API auth | `server/app/workers/scan_worker.py` |
 | Outbox worker calls only `AV_INTERNAL_BASE_URL` (loopback-validated) and never writes `FileAsset` rows directly — all mutations go through the authenticated internal endpoint | Scan worker isolation | `server/app/workers/scan_worker.py` |
 
 ## 12. Frontend Security
@@ -152,3 +155,5 @@
 | Axios `withCredentials: true` sends HTTP-only cookies (including access and refresh tokens) automatically on all requests | API authentication | `client/src/lib/api.ts` |
 | Axios 401 interceptor serialises concurrent token-refresh requests into a single queue — prevents multiple simultaneous refresh calls | Token refresh | `client/src/lib/api.ts` |
 | `logout()` clears user, accessToken, and authentication state atomically from the Zustand store | Session termination | `client/src/stores/authStore.ts` |
+| `localStorage` contains only `pr-theme-dark` (`'true'`/`'false'` string — the user's dark-mode preference); no tokens, user data, session state, or any sensitive value is ever written there | Client-side storage | `client/src/stores/themeStore.ts` |
+| Theme store uses manual `localStorage.getItem/setItem` with no Zustand `persist` middleware — eliminates the mount-time `forceStoreRerender` side-effect that could be triggered by external storage writes | Client-side storage | `client/src/stores/themeStore.ts` |

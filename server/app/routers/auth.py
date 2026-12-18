@@ -8,6 +8,7 @@ refresh_token — set as HTTP-only, Secure, SameSite=strict cookie ONLY.
                 Never returned in the response body; JS cannot read it.
 """
 
+import time
 import uuid
 from typing import Any
 
@@ -30,6 +31,7 @@ from app.services.auth import (
     consume_refresh_jti,
     create_access_token,
     create_refresh_token,
+    decode_token_no_verify_exp,
     refresh_access_token,
     register_user,
 )
@@ -136,6 +138,19 @@ async def refresh(
     if not consumed:
         raise UnauthorizedError("Token already used")
 
+    # V-09: Check whether a logout-all was issued after this token was minted.
+    sub = payload.get("sub")
+    iat = payload.get("iat")
+    if sub and iat is not None:
+        gen_key = f"user:token_gen:{sub}"
+        gen_ts_raw = await redis.get(gen_key)
+        if gen_ts_raw is not None:
+            try:
+                if int(float(str(iat))) < int(str(gen_ts_raw)):
+                    raise UnauthorizedError("Token has been superseded by a newer session")
+            except (ValueError, TypeError):
+                pass  # Corrupt key — allow through; the JTI consumed above is still safe
+
     result = await refresh_access_token(db, refresh_token_cookie)
     # Rotate: use the already-decoded sub to avoid a third decode
     sub = uuid.UUID(str(payload["sub"]))
@@ -151,12 +166,78 @@ def _sub_from_token(token: str) -> uuid.UUID:
     return uuid.UUID(str(payload["sub"]))
 
 
-@router.post("/logout", status_code=200)
-async def logout(response: Response) -> dict[str, str]:
-    """Logout — clears auth cookies.
+@router.post("/logout-all", status_code=200)
+async def logout_all(
+    response: Response,
+    redis: aioredis.Redis = Depends(get_redis),
+    access_token_cookie: str | None = Cookie(default=None, alias=_ACCESS_COOKIE),
+) -> dict[str, str]:
+    """Revoke all refresh tokens issued to the current user.
 
-    The access_token expires naturally (15 min).  The refresh_token cookie
-    is cleared immediately so it cannot be used to issue new tokens.
+    Writes a generation timestamp to Redis (``user:token_gen:{user_id}``).
+    Any refresh token whose ``iat`` is older than this timestamp will be
+    rejected at the ``POST /auth/refresh`` endpoint.  This allows users to
+    invalidate all existing sessions (e.g. after a suspected account compromise).
+    The current access token JTI is also added to the revocation list.
+    Both auth cookies are cleared.
     """
+    from app.exceptions import UnauthorizedError
+
+    if access_token_cookie is None:
+        raise UnauthorizedError("Not authenticated")
+
+    try:
+        payload = decode_token_no_verify_exp(access_token_cookie)
+    except Exception as exc:
+        raise UnauthorizedError("Invalid token") from exc
+
+    user_id = payload.get("sub")
+    if not user_id:
+        raise UnauthorizedError("Invalid token payload")
+
+    settings = get_settings()
+    ttl = settings.REFRESH_TOKEN_EXPIRE_DAYS * 86400
+    now_ts = int(time.time())
+
+    # Invalidate all refresh tokens older than now
+    await redis.set(f"user:token_gen:{user_id}", str(now_ts), ex=ttl)
+
+    # Also revoke the current access token JTI
+    jti = payload.get("jti")
+    exp = payload.get("exp")
+    if jti and exp is not None:
+        remaining_ttl = max(0, int(float(str(exp))) - now_ts)
+        if remaining_ttl > 0:
+            await redis.set(f"access:revoked:{jti}", "1", ex=remaining_ttl)
+
+    _clear_auth_cookies(response)
+    return {"message": "All sessions revoked"}
+
+
+@router.post("/logout", status_code=200)
+async def logout(
+    response: Response,
+    redis: aioredis.Redis = Depends(get_redis),
+    access_token_cookie: str | None = Cookie(default=None, alias=_ACCESS_COOKIE),
+) -> dict[str, str]:
+    """Logout — revokes the access token JTI and clears auth cookies.
+
+    The access_token JTI is added to the Redis revocation list so the token
+    cannot be used for the remainder of its TTL (up to 15 min), even if an
+    attacker has captured it.  The refresh_token cookie is cleared immediately.
+    """
+    # V-05: Revoke the access token JTI before clearing cookies.
+    if access_token_cookie:
+        try:
+            payload = decode_token_no_verify_exp(access_token_cookie)
+            jti = payload.get("jti")
+            exp = payload.get("exp")
+            if jti and exp is not None:
+                remaining_ttl = max(0, int(float(str(exp))) - int(time.time()))
+                if remaining_ttl > 0:
+                    await redis.set(f"access:revoked:{jti}", "1", ex=remaining_ttl)
+        except Exception:
+            pass  # Best-effort; never let revocation failure block logout
+
     _clear_auth_cookies(response)
     return {"message": "Logged out successfully"}

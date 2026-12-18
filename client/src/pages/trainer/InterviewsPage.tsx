@@ -82,10 +82,10 @@ export default function InterviewsPage() {
 
   return (
     <PageContainer>
-      <PageHero badge="Trainer Portal" title="Interview Assignments" subtitle="Assign and track interview sessions for your students">
+      <PageHero badge="Trainer Portal" title="Interview Assignments" subtitle="Assign and track student interviews">
         <button
           type="button"
-          className="inline-flex items-center gap-2 bg-white text-blue-700 font-semibold text-sm px-5 py-2.5 rounded-full shadow-sm hover:bg-blue-50 transition-colors"
+          className="inline-flex items-center gap-2 bg-white text-blue-700 font-semibold text-sm px-5 py-2.5 rounded-full shadow-sm hover:bg-blue-50 dark:hover:bg-blue-900/30 transition-colors"
           onClick={() => { resetModal(); setModalOpen(true) }}
         >
           <Plus className="w-4 h-4" />
@@ -102,7 +102,7 @@ export default function InterviewsPage() {
             className={`px-3 py-1 rounded-full text-xs font-semibold transition-colors ${
               filterStatus === s
                 ? 'bg-blue-600 text-white'
-                : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
+                : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50 dark:hover:bg-gray-700/40'
             }`}
           >
             {s}
@@ -122,7 +122,7 @@ export default function InterviewsPage() {
       ) : (
         <div className="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-x-auto">
           <table className="min-w-[600px] w-full text-sm">
-            <thead className="bg-slate-50 border-b border-slate-100">
+            <thead className="bg-slate-50 dark:bg-gray-700/50 border-b border-slate-100 dark:border-gray-700">
               <tr>
                 <th className="px-5 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">Student</th>
                 <th className="px-5 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">Job role</th>
@@ -133,8 +133,8 @@ export default function InterviewsPage() {
             </thead>
             <tbody className="divide-y divide-slate-50">
               {filtered.map((a) => (
-                <tr key={a.id} className="hover:bg-slate-50">
-                  <td className="px-5 py-4 font-medium text-slate-900">
+                <tr key={a.id} className="hover:bg-slate-50 dark:hover:bg-gray-700/40">
+                  <td className="px-5 py-4 font-medium text-slate-900 dark:text-gray-100">
                     {a.student_name ?? a.group_name ?? '—'}
                   </td>
                   <td className="px-5 py-4 text-slate-600">{a.job_role_name ?? '—'}</td>
@@ -147,7 +147,7 @@ export default function InterviewsPage() {
                       <span className="ml-2 text-xs text-slate-500">({a.attempt_status})</span>
                     )}
                   </td>
-                  <td className="px-5 py-4 text-slate-700">
+                  <td className="px-5 py-4 text-slate-700 dark:text-gray-200">
                     {a.overall_score != null ? `${a.overall_score}/100` : '—'}
                   </td>
                 </tr>
@@ -162,7 +162,7 @@ export default function InterviewsPage() {
         {/* Step 1: select target */}
         {step === 1 && (
           <div className="space-y-4">
-            <p className="text-sm font-semibold text-slate-700">Step 1 — Select target</p>
+            <p className="text-sm font-semibold text-slate-700 dark:text-gray-200">Step 1 — Select target</p>
             <div className="flex gap-3">
               <button
                 onClick={() => setTargetType('student')}
@@ -182,7 +182,7 @@ export default function InterviewsPage() {
               <Select
                 label="Student"
                 value={selectedStudentId}
-                onChange={(e) => setSelectedStudentId(e.target.value)}
+                onChange={(value) => setSelectedStudentId(value)}
                 options={[
                   { value: '', label: 'Select a student…' },
                   ...(students ?? []).map((s) => ({
@@ -198,7 +198,7 @@ export default function InterviewsPage() {
                 <Select
                   label="Session"
                   value={selectedSessionId}
-                  onChange={(e) => { setSelectedSessionId(e.target.value); setSelectedGroupId('') }}
+                  onChange={(value) => { setSelectedSessionId(value); setSelectedGroupId('') }}
                   options={[
                     { value: '', label: 'Select a session…' },
                     ...(sessions ?? []).map((s) => ({ value: s.id, label: s.name })),
@@ -208,7 +208,7 @@ export default function InterviewsPage() {
                   <Select
                     label="Group"
                     value={selectedGroupId}
-                    onChange={(e) => setSelectedGroupId(e.target.value)}
+                    onChange={(value) => setSelectedGroupId(value)}
                     options={[
                       { value: '', label: 'Select a group…' },
                       ...(groups ?? []).map((g) => ({ value: g.id, label: g.name })),
@@ -232,11 +232,11 @@ export default function InterviewsPage() {
         {/* Step 2: configuration */}
         {step === 2 && (
           <div className="space-y-4">
-            <p className="text-sm font-semibold text-slate-700">Step 2 — Interview configuration</p>
+            <p className="text-sm font-semibold text-slate-700 dark:text-gray-200">Step 2 — Interview configuration</p>
             <Select
               label="Job role"
               value={selectedJobRoleId}
-              onChange={(e) => setSelectedJobRoleId(e.target.value)}
+              onChange={(value) => setSelectedJobRoleId(value)}
               options={[
                 { value: '', label: 'Select a job role…' },
                 ...(jobRoles ?? []).map((r) => ({ value: r.id, label: r.name })),
@@ -245,7 +245,7 @@ export default function InterviewsPage() {
             <Select
               label="Difficulty"
               value={difficulty}
-              onChange={(e) => setDifficulty(e.target.value)}
+              onChange={(value) => setDifficulty(value)}
               options={[
                 { value: 'EASY', label: 'Easy' },
                 { value: 'MEDIUM', label: 'Medium' },
@@ -262,11 +262,11 @@ export default function InterviewsPage() {
         {/* Step 3: confirm */}
         {step === 3 && (
           <div className="space-y-4">
-            <p className="text-sm font-semibold text-slate-700">Step 3 — Confirm assignment</p>
-            <div className="bg-slate-50 rounded-xl p-4 text-sm space-y-2">
+            <p className="text-sm font-semibold text-slate-700 dark:text-gray-200">Step 3 — Confirm assignment</p>
+            <div className="bg-slate-50 dark:bg-gray-700/50 rounded-xl p-4 text-sm space-y-2">
               <div className="flex justify-between">
                 <span className="text-slate-500">Target</span>
-                <span className="font-medium text-slate-900">
+                <span className="font-medium text-slate-900 dark:text-gray-100">
                   {targetType === 'student'
                     ? students?.find((s) => s.id === selectedStudentId)?.display_name ?? '—'
                     : groups?.find((g) => g.id === selectedGroupId)?.name ?? '—'}
@@ -274,13 +274,13 @@ export default function InterviewsPage() {
               </div>
               <div className="flex justify-between">
                 <span className="text-slate-500">Job role</span>
-                <span className="font-medium text-slate-900">
+                <span className="font-medium text-slate-900 dark:text-gray-100">
                   {jobRoles?.find((r) => r.id === selectedJobRoleId)?.name ?? '—'}
                 </span>
               </div>
               <div className="flex justify-between">
                 <span className="text-slate-500">Difficulty</span>
-                <span className="font-medium text-slate-900">{difficulty}</span>
+                <span className="font-medium text-slate-900 dark:text-gray-100">{difficulty}</span>
               </div>
             </div>
             {assignError && <p className="text-sm text-red-600">{assignError}</p>}

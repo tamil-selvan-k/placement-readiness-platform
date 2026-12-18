@@ -22,6 +22,7 @@ export interface CreateInstitutionPayload {
 export interface UpdateInstitutionPayload {
   name?: string
   institution_status?: string
+  institution_type?: string | null
 }
 
 export function useInstitutions(): UseQueryResult<Institution[], Error> {

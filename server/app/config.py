@@ -1,7 +1,12 @@
 """Application configuration via pydantic-settings."""
 
+import logging
+import secrets
+
 from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+_config_logger = logging.getLogger(__name__)
 
 # Permitted loopback prefixes for AV_INTERNAL_BASE_URL (SSRF guard)
 _LOOPBACK_PREFIXES: tuple[str, ...] = (
@@ -40,7 +45,7 @@ class Settings(BaseSettings):
     #   CORS_ORIGIN_REGEX=https?://[^/]*\.local(:\d+)?
     CORS_ORIGIN_REGEX: str = ""
 
-    # Cookies — set SECURE_COOKIES=true in production (requires HTTPS)
+    # Cookies — set True in production (HTTPS). False is safe for local HTTP dev.
     SECURE_COOKIES: bool = False
 
     # LLM provider — set LLM_PROVIDER to switch (deepseek|openai|groq|gemini)
@@ -120,10 +125,38 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _validate_production_secrets(self) -> "Settings":
-        if self.SECURE_COOKIES and self.JWT_SECRET_KEY == "CHANGE-ME-IN-PRODUCTION":
+        # V-03: JWT secret validation is decoupled from SECURE_COOKIES.
+        # Any non-development/test environment must have a changed, strong secret.
+        if self.ENVIRONMENT not in ("development", "test"):
+            if self.JWT_SECRET_KEY == "CHANGE-ME-IN-PRODUCTION":
+                raise ValueError(
+                    "JWT_SECRET_KEY must be changed from the default value in production"
+                )
+            if len(self.JWT_SECRET_KEY) < 32:
+                raise ValueError(
+                    "JWT_SECRET_KEY must be at least 32 characters for sufficient entropy"
+                )
+        # V-08: Warn when SECURE_COOKIES is disabled in a non-dev environment.
+        if self.ENVIRONMENT not in ("development", "test") and not self.SECURE_COOKIES:
+            _config_logger.warning(
+                "SECURE_COOKIES=False in a non-development environment. "
+                "Auth cookies will not have the Secure flag; use only behind HTTPS termination."
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _validate_internal_secret(self) -> "Settings":
+        # V-04: Enforce INTERNAL_API_SECRET in non-dev environments.
+        if self.ENVIRONMENT == "development" and not self.INTERNAL_API_SECRET:
+            # Auto-generate for developer convenience; log so it is visible.
+            self.INTERNAL_API_SECRET = secrets.token_hex(32)
+            _config_logger.warning(
+                "INTERNAL_API_SECRET not configured; auto-generated for development: %s",
+                self.INTERNAL_API_SECRET,
+            )
+        elif self.ENVIRONMENT not in ("development", "test") and not self.INTERNAL_API_SECRET:
             raise ValueError(
-                "JWT_SECRET_KEY must be changed from the default value in production "
-                "(SECURE_COOKIES=True implies a production environment)"
+                "INTERNAL_API_SECRET must be set to a strong random value in production"
             )
         return self
 

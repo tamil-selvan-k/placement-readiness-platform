@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useParams, Link } from 'react-router-dom'
-import { Plus, Upload, ChevronRight, Users, Calendar } from 'lucide-react'
+import { Plus, Upload, ChevronRight, Users, Calendar, Pencil } from 'lucide-react'
 import { PageContainer } from '../../components/layout/PageContainer'
 import { PageHero } from '../../components/layout/PageHero'
 import { Button } from '../../components/ui/Button'
@@ -8,10 +8,12 @@ import { Modal } from '../../components/ui/Modal'
 import { Input } from '../../components/ui/Input'
 import { Spinner } from '../../components/ui/Spinner'
 import { EmptyState } from '../../components/ui/EmptyState'
+import { CustomSelect } from '../../components/ui/CustomSelect'
 import {
   useSession,
   useGroups,
   useCreateGroup,
+  useUpdateSession,
   useEnrollments,
   useSchedules,
   useCreateSchedule,
@@ -44,11 +46,47 @@ export default function SessionDetailPage() {
   const { data: schedules, isLoading: schedulesLoading } = useSchedules(sessionId)
 
   const createGroup = useCreateGroup(sessionId)
+  const updateSession = useUpdateSession(sessionId)
   const createSchedule = useCreateSchedule(sessionId)
   const importPreview = useImportPreview(sessionId)
   const executeImport = useExecuteImport(sessionId)
 
   const [tab, setTab] = useState<Tab>('groups')
+
+  // Edit session modal
+  const [editSessionOpen, setEditSessionOpen] = useState(false)
+  const [editForm, setEditForm] = useState({ name: '', description: '', session_status: '', starts_at: '', ends_at: '' })
+  const [editError, setEditError] = useState('')
+
+  function openEditSession() {
+    setEditForm({
+      name: session?.name ?? '',
+      description: session?.description ?? '',
+      session_status: session?.status ?? '',
+      starts_at: session?.starts_at ? session.starts_at.slice(0, 16) : '',
+      ends_at: session?.ends_at ? session.ends_at.slice(0, 16) : '',
+    })
+    setEditError('')
+    setEditSessionOpen(true)
+  }
+
+  async function handleEditSession(e: React.FormEvent) {
+    e.preventDefault()
+    setEditError('')
+    if (!editForm.name.trim()) { setEditError('Name is required'); return }
+    try {
+      await updateSession.mutateAsync({
+        name: editForm.name.trim(),
+        description: editForm.description.trim() || undefined,
+        session_status: editForm.session_status || undefined,
+        starts_at: editForm.starts_at ? new Date(editForm.starts_at).toISOString() : undefined,
+        ends_at: editForm.ends_at ? new Date(editForm.ends_at).toISOString() : undefined,
+      })
+      setEditSessionOpen(false)
+    } catch (err) {
+      setEditError(err instanceof Error ? err.message : 'Failed to update session')
+    }
+  }
 
   // Create group modal
   const [groupModalOpen, setGroupModalOpen] = useState(false)
@@ -132,7 +170,15 @@ export default function SessionDetailPage() {
           </span>
           <button
             type="button"
-            className="inline-flex items-center gap-2 bg-white text-blue-700 font-semibold text-sm px-5 py-2 rounded-full shadow-sm hover:bg-blue-50 transition-colors"
+            className="inline-flex items-center gap-2 bg-white text-blue-700 font-semibold text-sm px-5 py-2 rounded-full shadow-sm hover:bg-blue-50 dark:hover:bg-blue-900/30 transition-colors"
+            onClick={openEditSession}
+          >
+            <Pencil className="w-4 h-4" />
+            Edit
+          </button>
+          <button
+            type="button"
+            className="inline-flex items-center gap-2 bg-white text-blue-700 font-semibold text-sm px-5 py-2 rounded-full shadow-sm hover:bg-blue-50 dark:hover:bg-blue-900/30 transition-colors"
             onClick={() => { setImportStep(1); setImportFile(null); importPreview.reset(); executeImport.reset(); setImportModalOpen(true) }}
           >
             <Upload className="w-4 h-4" />
@@ -150,7 +196,7 @@ export default function SessionDetailPage() {
             className={`px-5 py-2 text-sm font-medium transition-colors border-b-2 -mb-px ${
               tab === t.key
                 ? 'border-blue-600 text-blue-600'
-                : 'border-transparent text-slate-500 hover:text-slate-700'
+                : 'border-transparent text-slate-500 hover:text-slate-700 dark:text-gray-200'
             }`}
           >
             {t.label}
@@ -177,9 +223,9 @@ export default function SessionDetailPage() {
               action={{ label: 'New group', onClick: () => setGroupModalOpen(true) }}
             />
           ) : (
-            <div className="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden">
+            <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-slate-100 dark:border-gray-700 overflow-hidden">
               <table className="min-w-full text-sm">
-                <thead className="bg-slate-50 border-b border-slate-100">
+                <thead className="bg-slate-50 dark:bg-gray-700/50 border-b border-slate-100 dark:border-gray-700">
                   <tr>
                     <th className="px-5 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">Name</th>
                     <th className="px-5 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">Members</th>
@@ -189,8 +235,8 @@ export default function SessionDetailPage() {
                 </thead>
                 <tbody className="divide-y divide-slate-50">
                   {groups.map((g) => (
-                    <tr key={g.id} className="hover:bg-slate-50">
-                      <td className="px-5 py-4 font-medium text-slate-900">{g.name}</td>
+                    <tr key={g.id} className="hover:bg-slate-50 dark:hover:bg-gray-700/40">
+                      <td className="px-5 py-4 font-medium text-slate-900 dark:text-gray-100">{g.name}</td>
                       <td className="px-5 py-4 text-slate-600">{g.member_count ?? 0}</td>
                       <td className="px-5 py-4 text-slate-500 text-xs">
                         {g.access_starts_at
@@ -219,9 +265,9 @@ export default function SessionDetailPage() {
           ) : !enrollments?.length ? (
             <EmptyState icon={Users} title="No enrollments" description="Students who join a group in this session will appear here." />
           ) : (
-            <div className="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden">
+            <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-slate-100 dark:border-gray-700 overflow-hidden">
               <table className="min-w-full text-sm">
-                <thead className="bg-slate-50 border-b border-slate-100">
+                <thead className="bg-slate-50 dark:bg-gray-700/50 border-b border-slate-100 dark:border-gray-700">
                   <tr>
                     <th className="px-5 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">Student</th>
                     <th className="px-5 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">Email</th>
@@ -231,8 +277,8 @@ export default function SessionDetailPage() {
                 </thead>
                 <tbody className="divide-y divide-slate-50">
                   {enrollments.map((e) => (
-                    <tr key={e.id} className="hover:bg-slate-50">
-                      <td className="px-5 py-4 font-medium text-slate-900">{e.display_name ?? '—'}</td>
+                    <tr key={e.id} className="hover:bg-slate-50 dark:hover:bg-gray-700/40">
+                      <td className="px-5 py-4 font-medium text-slate-900 dark:text-gray-100">{e.display_name ?? '—'}</td>
                       <td className="px-5 py-4 text-slate-600">{e.email ?? '—'}</td>
                       <td className="px-5 py-4 text-slate-500">{formatDate(e.enrolled_at)}</td>
                       <td className="px-5 py-4">
@@ -268,9 +314,9 @@ export default function SessionDetailPage() {
               action={{ label: 'New schedule', onClick: () => setScheduleModalOpen(true) }}
             />
           ) : (
-            <div className="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden">
+            <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-slate-100 dark:border-gray-700 overflow-hidden">
               <table className="min-w-full text-sm">
-                <thead className="bg-slate-50 border-b border-slate-100">
+                <thead className="bg-slate-50 dark:bg-gray-700/50 border-b border-slate-100 dark:border-gray-700">
                   <tr>
                     <th className="px-5 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">Title</th>
                     <th className="px-5 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">Start</th>
@@ -279,8 +325,8 @@ export default function SessionDetailPage() {
                 </thead>
                 <tbody className="divide-y divide-slate-50">
                   {schedules.map((s) => (
-                    <tr key={s.id} className="hover:bg-slate-50">
-                      <td className="px-5 py-4 font-medium text-slate-900">{s.title}</td>
+                    <tr key={s.id} className="hover:bg-slate-50 dark:hover:bg-gray-700/40">
+                      <td className="px-5 py-4 font-medium text-slate-900 dark:text-gray-100">{s.title}</td>
                       <td className="px-5 py-4 text-slate-600">{formatDateTime(s.start_time)}</td>
                       <td className="px-5 py-4 text-slate-600">{formatDateTime(s.end_time)}</td>
                     </tr>
@@ -385,7 +431,7 @@ export default function SessionDetailPage() {
             </div>
             <div className="max-h-64 overflow-y-auto border border-slate-200 rounded-lg">
               <table className="min-w-full text-xs">
-                <thead className="bg-slate-50 sticky top-0">
+                <thead className="bg-slate-50 dark:bg-gray-700/50 sticky top-0">
                   <tr>
                     <th className="px-3 py-2 text-left text-slate-500">Row</th>
                     <th className="px-3 py-2 text-left text-slate-500">Email</th>
@@ -440,6 +486,44 @@ export default function SessionDetailPage() {
             <Button onClick={() => setImportModalOpen(false)}>Done</Button>
           </div>
         )}
+      </Modal>
+
+      {/* Edit session modal */}
+      <Modal isOpen={editSessionOpen} onClose={() => setEditSessionOpen(false)} title="Edit Session">
+        <form onSubmit={handleEditSession} className="space-y-4">
+          <Input label="Name" value={editForm.name} onChange={(e) => setEditForm(f => ({ ...f, name: e.target.value }))} required />
+          <Input label="Description" value={editForm.description} onChange={(e) => setEditForm(f => ({ ...f, description: e.target.value }))} />
+          <CustomSelect
+            label="Status"
+            value={editForm.session_status}
+            onChange={(val) => setEditForm(f => ({ ...f, session_status: val }))}
+            options={[
+              { value: 'ACTIVE', label: 'ACTIVE' },
+              { value: 'UPCOMING', label: 'UPCOMING' },
+              { value: 'COMPLETED', label: 'COMPLETED' },
+              { value: 'ARCHIVED', label: 'ARCHIVED' },
+            ]}
+          />
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Start date</label>
+              <input type="datetime-local" value={editForm.starts_at} onChange={(e) => setEditForm(f => ({ ...f, starts_at: e.target.value }))}
+                className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500" />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">End date</label>
+              <input type="datetime-local" value={editForm.ends_at} onChange={(e) => setEditForm(f => ({ ...f, ends_at: e.target.value }))}
+                className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500" />
+            </div>
+          </div>
+          {editError && <p className="text-sm text-red-600">{editError}</p>}
+          <div className="flex justify-end gap-3 pt-2">
+            <Button type="button" variant="ghost" onClick={() => setEditSessionOpen(false)}>Cancel</Button>
+            <Button type="submit" disabled={updateSession.isPending}>
+              {updateSession.isPending ? 'Saving…' : 'Save'}
+            </Button>
+          </div>
+        </form>
       </Modal>
     </PageContainer>
   )

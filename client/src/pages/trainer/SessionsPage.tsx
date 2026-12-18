@@ -63,7 +63,7 @@ export default function SessionsPage() {
       <PageHero badge="Trainer Portal" title="Sessions" subtitle="Manage your training sessions and groups">
         <button
           type="button"
-          className="inline-flex items-center gap-2 bg-white text-blue-700 font-semibold text-sm px-5 py-2.5 rounded-full shadow-sm hover:bg-blue-50 transition-colors"
+          className="inline-flex items-center gap-2 bg-white text-blue-700 font-semibold text-sm px-5 py-2.5 rounded-full shadow-sm hover:bg-blue-50 dark:hover:bg-blue-900/30 transition-colors"
           onClick={() => setModalOpen(true)}
         >
           <Plus className="w-4 h-4" />
@@ -80,7 +80,7 @@ export default function SessionsPage() {
             className={`px-3 py-1 rounded-full text-xs font-semibold transition-colors ${
               filterStatus === s
                 ? 'bg-blue-600 text-white'
-                : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
+                : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50 dark:hover:bg-gray-700/40'
             }`}
           >
             {s}
@@ -100,7 +100,7 @@ export default function SessionsPage() {
       ) : (
         <div className="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-x-auto">
           <table className="min-w-[600px] w-full text-sm">
-            <thead className="bg-slate-50 border-b border-slate-100">
+            <thead className="bg-slate-50 dark:bg-gray-700/50 border-b border-slate-100 dark:border-gray-700">
               <tr>
                 <th className="px-5 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">Name</th>
                 <th className="px-5 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">Groups</th>
@@ -112,8 +112,8 @@ export default function SessionsPage() {
             </thead>
             <tbody className="divide-y divide-slate-50">
               {filtered.map((s) => (
-                <tr key={s.id} className="hover:bg-slate-50 transition-colors">
-                  <td className="px-5 py-4 font-medium text-slate-900">{s.name}</td>
+                <tr key={s.id} className="hover:bg-slate-50 dark:hover:bg-gray-700/40 transition-colors">
+                  <td className="px-5 py-4 font-medium text-slate-900 dark:text-gray-100">{s.name}</td>
                   <td className="px-5 py-4 text-slate-600">{s.group_count ?? 0}</td>
                   <td className="px-5 py-4 text-slate-600">{s.enrollment_count ?? 0}</td>
                   <td className="px-5 py-4 text-slate-500">

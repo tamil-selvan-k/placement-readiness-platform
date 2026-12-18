@@ -72,7 +72,7 @@ export default function TrainerCreditsPage() {
       <PageHero badge="Trainer Portal" title="Credit Management" subtitle="Review student credit requests and allocate credits">
         <button
           type="button"
-          className="inline-flex items-center gap-2 bg-white text-blue-700 font-semibold text-sm px-5 py-2.5 rounded-full shadow-sm hover:bg-blue-50 transition-colors"
+          className="inline-flex items-center gap-2 bg-white text-blue-700 font-semibold text-sm px-5 py-2.5 rounded-full shadow-sm hover:bg-blue-50 dark:hover:bg-blue-900/30 transition-colors"
           onClick={() => setAllocateModal(true)}
         >
           <Plus className="w-4 h-4" />
@@ -84,11 +84,11 @@ export default function TrainerCreditsPage() {
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
         <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-5">
           <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 mb-1">Pending requests</p>
-          <p className="text-3xl font-bold text-slate-900">{pending.length}</p>
+          <p className="text-3xl font-bold text-slate-900 dark:text-gray-100">{pending.length}</p>
         </div>
         <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-5">
           <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 mb-1">Approved this month</p>
-          <p className="text-3xl font-bold text-slate-900">
+          <p className="text-3xl font-bold text-slate-900 dark:text-gray-100">
             {reviewed.filter((r) => {
               const d = new Date(r.reviewed_at ?? r.created_at)
               const now = new Date()
@@ -98,13 +98,13 @@ export default function TrainerCreditsPage() {
         </div>
         <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-5">
           <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 mb-1">Total requests</p>
-          <p className="text-3xl font-bold text-slate-900">{(requests ?? []).length}</p>
+          <p className="text-3xl font-bold text-slate-900 dark:text-gray-100">{(requests ?? []).length}</p>
         </div>
       </div>
 
       {/* Pending requests */}
       <div className="mb-6">
-        <h2 className="text-base font-semibold text-slate-900 mb-3">Pending requests</h2>
+        <h2 className="text-base font-semibold text-slate-900 dark:text-gray-100 mb-3">Pending requests</h2>
         {isLoading ? (
           <div className="flex justify-center py-8"><Spinner /></div>
         ) : pending.length === 0 ? (
@@ -121,7 +121,7 @@ export default function TrainerCreditsPage() {
       {/* Reviewed */}
       {reviewed.length > 0 && (
         <div>
-          <h2 className="text-base font-semibold text-slate-900 mb-3">Recent decisions</h2>
+          <h2 className="text-base font-semibold text-slate-900 dark:text-gray-100 mb-3">Recent decisions</h2>
           <div className="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden">
             <table className="min-w-full text-sm">
               <thead className="bg-slate-50 border-b border-slate-100">
@@ -135,8 +135,8 @@ export default function TrainerCreditsPage() {
               </thead>
               <tbody className="divide-y divide-slate-50">
                 {reviewed.slice(0, 10).map((r) => (
-                  <tr key={r.id} className="hover:bg-slate-50">
-                    <td className="px-5 py-4 font-medium text-slate-900 font-mono text-xs">{r.id.slice(0, 8)}</td>
+                  <tr key={r.id} className="hover:bg-slate-50 dark:hover:bg-gray-700/40">
+                    <td className="px-5 py-4 font-medium text-slate-900 dark:text-gray-100 font-mono text-xs">{r.id.slice(0, 8)}</td>
                     <td className="px-5 py-4 text-slate-600">{r.amount}</td>
                     <td className="px-5 py-4 text-slate-500 max-w-xs truncate">{r.reason}</td>
                     <td className="px-5 py-4 text-slate-500">{formatDate(r.reviewed_at ?? r.created_at)}</td>
@@ -183,7 +183,7 @@ export default function TrainerCreditsPage() {
             <Select
               label="Student"
               value={allocateStudentId}
-              onChange={(e) => setAllocateStudentId(e.target.value)}
+              onChange={(value) => setAllocateStudentId(value)}
               options={[
                 { value: '', label: 'Select a student…' },
                 ...(students ?? []).map((s) => ({
@@ -198,7 +198,7 @@ export default function TrainerCreditsPage() {
               <Select
                 label="Session"
                 value={allocateSessionId}
-                onChange={(e) => { setAllocateSessionId(e.target.value); setAllocateGroupId('') }}
+                onChange={(value) => { setAllocateSessionId(value); setAllocateGroupId('') }}
                 options={[
                   { value: '', label: 'Select a session…' },
                   ...(sessions ?? []).map((s) => ({ value: s.id, label: s.name })),
@@ -208,7 +208,7 @@ export default function TrainerCreditsPage() {
                 <Select
                   label="Group"
                   value={allocateGroupId}
-                  onChange={(e) => setAllocateGroupId(e.target.value)}
+                  onChange={(value) => setAllocateGroupId(value)}
                   options={[
                     { value: '', label: 'Select a group…' },
                     ...(groups ?? []).map((g) => ({ value: g.id, label: g.name })),
@@ -256,7 +256,7 @@ function RequestRow({ req }: { req: { id: string; amount: number; reason: string
     <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-5">
       <div className="flex items-start justify-between gap-4">
         <div>
-          <p className="font-medium text-slate-900 text-sm">{req.reason}</p>
+          <p className="font-medium text-slate-900 dark:text-gray-100 text-sm">{req.reason}</p>
           <p className="text-xs text-slate-500 mt-0.5">
             {req.amount} credits · {new Date(req.created_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
           </p>

@@ -5,6 +5,7 @@ import { PageHero } from '../../components/layout/PageHero'
 import { Spinner } from '../../components/ui/Spinner'
 import { EmptyState } from '../../components/ui/EmptyState'
 import { useCreditUsage, useInstitutions } from '../../hooks/useAdmin'
+import { CustomSelect } from '../../components/ui/CustomSelect'
 
 function statusChip(status: string): string {
   switch (status) {
@@ -74,20 +75,16 @@ export default function AnalyticsPage() {
 
       {/* Institution selector for credit usage */}
       <div className="flex items-center gap-3 mb-6">
-        <label htmlFor="analytics-inst-select" className="text-sm font-medium text-slate-600 shrink-0">
-          Institution
-        </label>
-        <select
-          id="analytics-inst-select"
+        <span className="text-sm font-medium text-slate-600 shrink-0">Institution</span>
+        <CustomSelect
           value={selectedInstitutionId}
-          onChange={(e) => setSelectedInstitutionId(e.target.value)}
-          className="text-sm border border-slate-200 rounded-lg px-3 py-1.5 bg-white text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer"
-        >
-          <option value="">— select institution —</option>
-          {institutions?.map((inst) => (
-            <option key={inst.id} value={inst.id}>{inst.name}</option>
-          ))}
-        </select>
+          onChange={(val) => setSelectedInstitutionId(val)}
+          options={[
+            { value: '', label: '— select institution —' },
+            ...(institutions?.map((inst) => ({ value: inst.id, label: inst.name })) ?? []),
+          ]}
+          className="min-w-[220px]"
+        />
         {instLoading && <Spinner size="sm" />}
       </div>
 
@@ -115,12 +112,12 @@ export default function AnalyticsPage() {
       {/* Credit utilisation summary */}
       {!usageLoading && usage && (
         <div className="bg-white rounded-2xl shadow-sm border border-slate-100 p-6 mb-8">
-          <h2 className="text-base font-semibold text-slate-900 mb-4">Credit Utilisation</h2>
+          <h2 className="text-base font-semibold text-slate-900 dark:text-gray-100 mb-4">Credit Utilisation</h2>
           <div className="space-y-3">
             <div>
               <div className="flex items-center justify-between mb-1">
                 <span className="text-sm text-slate-600">Debit rate</span>
-                <span className="text-sm font-semibold text-slate-900">
+                <span className="text-sm font-semibold text-slate-900 dark:text-gray-100">
                   {usage.total_credits_granted > 0
                     ? Math.round((usage.total_credits_debited / usage.total_credits_granted) * 100)
                     : 0}
@@ -148,7 +145,7 @@ export default function AnalyticsPage() {
             <div>
               <div className="flex items-center justify-between mb-1">
                 <span className="text-sm text-slate-600">Refund rate</span>
-                <span className="text-sm font-semibold text-slate-900">
+                <span className="text-sm font-semibold text-slate-900 dark:text-gray-100">
                   {usage.total_credits_debited > 0
                     ? Math.round((usage.total_credits_refunded / usage.total_credits_debited) * 100)
                     : 0}
@@ -179,7 +176,7 @@ export default function AnalyticsPage() {
 
       {/* Institution table */}
       <div className="bg-white rounded-2xl shadow-sm border border-slate-100 p-6">
-        <h2 className="text-base font-semibold text-slate-900 mb-4">Institutions Overview</h2>
+        <h2 className="text-base font-semibold text-slate-900 dark:text-gray-100 mb-4">Institutions Overview</h2>
         {instLoading ? (
           <div className="flex justify-center py-8">
             <Spinner />
@@ -211,9 +208,9 @@ export default function AnalyticsPage() {
               </thead>
               <tbody className="divide-y divide-slate-50">
                 {institutions.map((inst) => (
-                  <tr key={inst.id} className="hover:bg-slate-50">
+                  <tr key={inst.id} className="hover:bg-slate-50 dark:hover:bg-gray-700/40">
                     <td className="py-3">
-                      <p className="font-medium text-slate-900">{inst.name}</p>
+                      <p className="font-medium text-slate-900 dark:text-gray-100">{inst.name}</p>
                       <p className="text-xs font-mono text-slate-400">{inst.slug}</p>
                     </td>
                     <td className="py-3 text-slate-600">{inst.institution_type ?? '—'}</td>

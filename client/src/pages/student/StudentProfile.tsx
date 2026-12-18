@@ -136,7 +136,7 @@ export default function StudentProfile() {
 
   if (profileLoading) {
     return (
-      <PageContainer className="bg-blue-50 min-h-screen">
+      <PageContainer className="bg-blue-50 dark:bg-gray-900 min-h-screen">
         <div className="flex justify-center py-16">
           <Spinner />
         </div>
@@ -145,7 +145,7 @@ export default function StudentProfile() {
   }
 
   return (
-    <PageContainer className="bg-blue-50 min-h-screen">
+    <PageContainer className="bg-blue-50 dark:bg-gray-900 min-h-screen">
       <PageHero
         badge="Student Portal"
         title="Profile"
@@ -153,8 +153,8 @@ export default function StudentProfile() {
       />
 
       {/* Personal details */}
-      <div className="pr-fade-in-up bg-white rounded-2xl shadow-sm border border-blue-100 p-6 mb-6" style={{ animationDelay: '0.1s' }}>
-        <h2 className="text-base font-semibold text-blue-900 mb-4">Personal details</h2>
+      <div className="pr-fade-in-up bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-blue-100 dark:border-gray-700 p-6 mb-6" style={{ animationDelay: '0.1s' }}>
+        <h2 className="text-base font-semibold text-blue-900 dark:text-blue-200 mb-4">Personal details</h2>
         <form onSubmit={handleSaveProfile} className="space-y-4 max-w-sm">
           <Input
             label="Display name"
@@ -175,8 +175,8 @@ export default function StudentProfile() {
       </div>
 
       {/* Resume upload */}
-      <div className="bg-white rounded-2xl shadow-sm border border-blue-100 p-6 mb-6">
-        <h2 className="text-base font-semibold text-blue-900 mb-4">Resume</h2>
+      <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-blue-100 dark:border-gray-700 p-6 mb-6">
+        <h2 className="text-base font-semibold text-blue-900 dark:text-blue-200 mb-4">Resume</h2>
         <div className="flex items-center gap-4 mb-3">
           <Button
             type="button"
@@ -223,7 +223,7 @@ export default function StudentProfile() {
               <div key={key as string}>
                 <button
                   type="button"
-                  className="w-full px-5 py-3 flex items-center justify-between text-left text-sm font-medium text-blue-900 hover:bg-blue-50 transition-colors"
+                  className="w-full px-5 py-3 flex items-center justify-between text-left text-sm font-medium text-blue-900 dark:text-blue-200 hover:bg-blue-50 dark:hover:bg-blue-900/30 transition-colors"
                   aria-expanded={openSection === key}
                   onClick={() => toggleSection(key)}
                 >
@@ -231,7 +231,7 @@ export default function StudentProfile() {
                   <span className="text-blue-400 text-xs">{openSection === key ? '▲' : '▼'}</span>
                 </button>
                 {openSection === key && (
-                  <div className="px-5 pb-4 bg-blue-50">
+                  <div className="px-5 pb-4 bg-blue-50 dark:bg-blue-900/20">
                     <div className="flex flex-wrap gap-2 pt-2">
                       {data.map((item) => (
                         <span
@@ -249,7 +249,7 @@ export default function StudentProfile() {
             <div>
               <button
                 type="button"
-                className="w-full px-5 py-3 flex items-center justify-between text-left text-sm font-medium text-blue-900 hover:bg-blue-50 transition-colors"
+                className="w-full px-5 py-3 flex items-center justify-between text-left text-sm font-medium text-blue-900 dark:text-blue-200 hover:bg-blue-50 dark:hover:bg-blue-900/30 transition-colors"
                 aria-expanded={openSection === 'experience'}
                 onClick={() => toggleSection('experience')}
               >
@@ -261,8 +261,8 @@ export default function StudentProfile() {
               {openSection === 'experience' && (
                 <div className="px-5 pb-4 bg-blue-50 space-y-3 pt-2">
                   {profile.resume_data.experience.map((exp, i) => (
-                    <div key={i} className="border-l-2 border-blue-400 pl-3">
-                      <p className="font-semibold text-sm text-blue-900">{exp.title}</p>
+                    <div key={`${exp.company}-${exp.title}-${i}`} className="border-l-2 border-blue-400 pl-3">
+                      <p className="font-semibold text-sm text-blue-900 dark:text-blue-200">{exp.title}</p>
                       <p className="text-xs text-gray-500">{exp.company} · {exp.duration}</p>
                       <p className="text-sm text-gray-700 mt-1">{exp.description}</p>
                     </div>
@@ -275,8 +275,8 @@ export default function StudentProfile() {
       </div>
 
       {/* Group memberships */}
-      <div className="bg-white rounded-2xl shadow-sm border border-blue-100 p-6 mb-6">
-        <h2 className="text-base font-semibold text-blue-900 mb-4">Group memberships</h2>
+      <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-blue-100 dark:border-gray-700 p-6 mb-6">
+        <h2 className="text-base font-semibold text-blue-900 dark:text-blue-200 mb-4">Group memberships</h2>
         {membershipsLoading ? (
           <div className="flex justify-center py-4">
             <Spinner />
@@ -284,12 +284,12 @@ export default function StudentProfile() {
         ) : memberships.length === 0 ? (
           <p className="text-sm text-gray-400 mb-4">No group memberships yet.</p>
         ) : (
-          <ul className="divide-y divide-blue-50 mb-5">
+          <ul className="divide-y divide-blue-50 dark:divide-gray-700 mb-5">
             {memberships.map((m) => (
               <li key={m.id} className="py-3">
                 <div className="flex items-start justify-between">
                   <div>
-                    <p className="font-semibold text-blue-900">{m.group_name}</p>
+                    <p className="font-semibold text-blue-900 dark:text-blue-200">{m.group_name}</p>
                     <p className="text-sm text-gray-500">
                       {m.session_name} · {m.institution_name}
                     </p>
@@ -330,8 +330,8 @@ export default function StudentProfile() {
       </div>
 
       {/* Job target */}
-      <div className="bg-white rounded-2xl shadow-sm border border-blue-100 p-6">
-        <h2 className="text-base font-semibold text-blue-900 mb-4">Job target</h2>
+      <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-blue-100 dark:border-gray-700 p-6">
+        <h2 className="text-base font-semibold text-blue-900 dark:text-blue-200 mb-4">Job target</h2>
         {targetLoading ? (
           <div className="flex justify-center py-4">
             <Spinner />
@@ -339,8 +339,8 @@ export default function StudentProfile() {
         ) : (
           <>
             {jobTarget && (
-              <div className="mb-4 px-4 py-3 bg-blue-50 rounded-xl border border-blue-100">
-                <p className="text-sm font-semibold text-blue-900">
+              <div className="mb-4 px-4 py-3 bg-blue-50 dark:bg-blue-900/20 rounded-xl border border-blue-100 dark:border-blue-800">
+                <p className="text-sm font-semibold text-blue-900 dark:text-blue-200">
                   Current target:{' '}
                   <span className="text-blue-600">{jobTarget.job_role_name}</span>
                 </p>
@@ -350,12 +350,11 @@ export default function StudentProfile() {
               <Select
                 label="Job role"
                 value={selectedRole}
-                onChange={(e) => setSelectedRole(e.target.value)}
+                onChange={(value) => setSelectedRole(value)}
                 options={[
                   { value: '', label: 'Select a role…' },
                   ...jobRoles.map((r) => ({ value: r.id, label: r.name })),
                 ]}
-                required
               />
               <div className="flex items-center gap-3">
                 <Button

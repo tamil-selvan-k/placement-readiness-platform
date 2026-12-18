@@ -84,7 +84,7 @@ export default function NewInterviewPage() {
             </div>
             <span
               className={`text-sm font-medium ${
-                step === s ? 'text-blue-900' : 'text-gray-400'
+                step === s ? 'text-blue-900 dark:text-blue-200' : 'text-gray-400'
               }`}
             >
               {s === 1 ? 'Select role' : 'Confirm'}
@@ -97,7 +97,7 @@ export default function NewInterviewPage() {
       <div className="pr-fade-in-up bg-white rounded-2xl shadow-sm border border-blue-100 p-8 max-w-lg" style={{ animationDelay: '0.1s' }}>
         {step === 1 && (
           <>
-            <h2 className="text-xl font-bold text-blue-900 mb-2">Select a job role</h2>
+            <h2 className="text-xl font-bold text-blue-900 dark:text-blue-200 mb-2">Select a job role</h2>
             <p className="text-sm text-gray-500 mb-6">
               Choose the role you want to be interviewed for. This determines the interview
               content and evaluation criteria.
@@ -111,12 +111,11 @@ export default function NewInterviewPage() {
                 <Select
                   label="Job role"
                   value={selectedRoleId}
-                  onChange={(e) => setSelectedRoleId(e.target.value)}
+                  onChange={(value) => setSelectedRoleId(value)}
                   options={[
                     { value: '', label: 'Select a role…' },
                     ...jobRoles.map((r) => ({ value: r.id, label: r.name })),
                   ]}
-                  required
                 />
                 {selectedRole?.description && (
                   <p className="text-sm text-gray-600 bg-blue-50 rounded-xl p-3">
@@ -138,26 +137,26 @@ export default function NewInterviewPage() {
 
         {step === 2 && (
           <>
-            <h2 className="text-xl font-bold text-blue-900 mb-2">Confirm interview</h2>
+            <h2 className="text-xl font-bold text-blue-900 dark:text-blue-200 mb-2">Confirm interview</h2>
             <p className="text-sm text-gray-500 mb-6">
               Review the details before starting your interview session.
             </p>
 
             <div className="space-y-4 mb-6">
               <div className="flex items-center justify-between p-4 bg-blue-50 rounded-xl">
-                <span className="text-sm font-medium text-blue-900">Job role</span>
+                <span className="text-sm font-medium text-blue-900 dark:text-blue-200">Job role</span>
                 <span className="text-sm text-blue-700 font-semibold">
                   {selectedRole?.name ?? '—'}
                 </span>
               </div>
               <div className="flex items-center justify-between p-4 bg-blue-50 rounded-xl">
-                <span className="text-sm font-medium text-blue-900">Credit cost</span>
+                <span className="text-sm font-medium text-blue-900 dark:text-blue-200">Credit cost</span>
                 <span className="text-sm text-blue-700 font-semibold">
                   {CREDIT_COST} credit
                 </span>
               </div>
               <div className="flex items-center justify-between p-4 bg-blue-50 rounded-xl">
-                <span className="text-sm font-medium text-blue-900">Your balance</span>
+                <span className="text-sm font-medium text-blue-900 dark:text-blue-200">Your balance</span>
                 <span
                   className={`text-sm font-semibold ${
                     hasEnough ? 'text-green-700' : 'text-red-700'

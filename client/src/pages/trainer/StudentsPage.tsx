@@ -66,8 +66,8 @@ export default function StudentsPage() {
             </thead>
             <tbody className="divide-y divide-slate-50">
               {filtered.map((s) => (
-                <tr key={s.id} className="hover:bg-slate-50">
-                  <td className="px-5 py-4 font-medium text-slate-900">{s.display_name ?? '—'}</td>
+                <tr key={s.id} className="hover:bg-slate-50 dark:hover:bg-gray-700/40">
+                  <td className="px-5 py-4 font-medium text-slate-900 dark:text-gray-100">{s.display_name ?? '—'}</td>
                   <td className="px-5 py-4 text-slate-600">{s.email}</td>
                   <td className="px-5 py-4 text-slate-500">{s.group_name ?? '—'}</td>
                   <td className="px-5 py-4 text-slate-600">{s.credit_balance ?? '—'}</td>
@@ -98,24 +98,24 @@ export default function StudentsPage() {
             <div className="grid grid-cols-2 gap-3 text-sm">
               <div>
                 <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 mb-0.5">Email</p>
-                <p className="text-slate-900">{selectedStudent.email}</p>
+                <p className="text-slate-900 dark:text-gray-100">{selectedStudent.email}</p>
               </div>
               <div>
                 <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 mb-0.5">Credits</p>
-                <p className="text-slate-900">{selectedStudent.credit_balance ?? '—'}</p>
+                <p className="text-slate-900 dark:text-gray-100">{selectedStudent.credit_balance ?? '—'}</p>
               </div>
               <div>
                 <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 mb-0.5">Group</p>
-                <p className="text-slate-900">{selectedStudent.group_name ?? '—'}</p>
+                <p className="text-slate-900 dark:text-gray-100">{selectedStudent.group_name ?? '—'}</p>
               </div>
               <div>
                 <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 mb-0.5">Interviews</p>
-                <p className="text-slate-900">{selectedStudent.interview_count ?? 0}</p>
+                <p className="text-slate-900 dark:text-gray-100">{selectedStudent.interview_count ?? 0}</p>
               </div>
               {selectedStudent.last_interview_at && (
                 <div>
                   <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 mb-0.5">Last interview</p>
-                  <p className="text-slate-900">{formatDate(selectedStudent.last_interview_at)}</p>
+                  <p className="text-slate-900 dark:text-gray-100">{formatDate(selectedStudent.last_interview_at)}</p>
                 </div>
               )}
             </div>

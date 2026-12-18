@@ -23,7 +23,7 @@ function scoreBar(score: number | undefined): React.ReactNode {
       <div className="w-20 bg-slate-100 rounded-full h-2">
         <div className={`${color} h-2 rounded-full`} style={{ width: `${pct}%` }} />
       </div>
-      <span className="text-sm font-semibold text-slate-700">{score}</span>
+      <span className="text-sm font-semibold text-slate-700 dark:text-gray-200">{score}</span>
     </div>
   )
 }
@@ -59,7 +59,7 @@ export default function ReportsPage() {
 
   return (
     <PageContainer>
-      <PageHero badge="Trainer Portal" title="Reports" subtitle="Student interview performance reports across your sessions" />
+      <PageHero badge="Trainer Portal" title="Reports" subtitle="Student interview performance" />
 
       {/* Filters */}
       <div className="flex gap-4 mb-6 flex-wrap">
@@ -67,7 +67,7 @@ export default function ReportsPage() {
           <Select
             label="Session"
             value={filterSessionId}
-            onChange={(e) => { setFilterSessionId(e.target.value); setFilterGroupId('') }}
+            onChange={(value) => { setFilterSessionId(value); setFilterGroupId('') }}
             options={[
               { value: '', label: 'All sessions' },
               ...(sessions ?? []).map((s) => ({ value: s.id, label: s.name })),
@@ -79,7 +79,7 @@ export default function ReportsPage() {
             <Select
               label="Group"
               value={filterGroupId}
-              onChange={(e) => setFilterGroupId(e.target.value)}
+              onChange={(value) => setFilterGroupId(value)}
               options={[
                 { value: '', label: 'All groups' },
                 ...(groups ?? []).map((g) => ({ value: g.id, label: g.name })),
@@ -92,7 +92,7 @@ export default function ReportsPage() {
       {/* Group analytics */}
       {Object.keys(groupStats).length > 0 && (
         <div className="bg-white rounded-2xl shadow-sm border border-slate-100 p-6 mb-6">
-          <h2 className="text-base font-semibold text-slate-900 mb-4">Group analytics</h2>
+          <h2 className="text-base font-semibold text-slate-900 dark:text-gray-100 mb-4">Group analytics</h2>
           <div className="overflow-x-auto">
             <table className="min-w-full text-sm">
               <thead>
@@ -107,7 +107,7 @@ export default function ReportsPage() {
                   const avg = gs.count > 0 ? Math.round(gs.totalScore / gs.count) : undefined
                   return (
                     <tr key={gs.name}>
-                      <td className="py-3 pr-4 font-medium text-slate-900">{gs.name}</td>
+                      <td className="py-3 pr-4 font-medium text-slate-900 dark:text-gray-100">{gs.name}</td>
                       <td className="py-3 pr-4 text-slate-600">{gs.completed}</td>
                       <td className="py-3">{scoreBar(avg)}</td>
                     </tr>
@@ -121,7 +121,7 @@ export default function ReportsPage() {
 
       {/* Individual reports */}
       <div>
-        <h2 className="text-base font-semibold text-slate-900 mb-4">Individual reports</h2>
+        <h2 className="text-base font-semibold text-slate-900 dark:text-gray-100 mb-4">Individual reports</h2>
         {isLoading ? (
           <div className="flex justify-center py-8"><Spinner /></div>
         ) : filtered.length === 0 ? (
@@ -144,8 +144,8 @@ export default function ReportsPage() {
               </thead>
               <tbody className="divide-y divide-slate-50">
                 {filtered.map((a) => (
-                  <tr key={a.id} className="hover:bg-slate-50">
-                    <td className="px-5 py-4 font-medium text-slate-900">{a.student_name ?? '—'}</td>
+                  <tr key={a.id} className="hover:bg-slate-50 dark:hover:bg-gray-700/40">
+                    <td className="px-5 py-4 font-medium text-slate-900 dark:text-gray-100">{a.student_name ?? '—'}</td>
                     <td className="px-5 py-4 text-slate-600">{a.job_role_name ?? '—'}</td>
                     <td className="px-5 py-4 text-slate-500">{formatDate(a.assigned_at ?? a.created_at)}</td>
                     <td className="px-5 py-4">{scoreBar(a.overall_score)}</td>

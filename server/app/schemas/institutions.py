@@ -15,6 +15,7 @@ class InstitutionCreate(BaseModel):
 class InstitutionPatch(BaseModel):
     name: str | None = None
     institution_status: str | None = None
+    institution_type: str | None = None
 
 
 class InstitutionResponse(BaseModel):

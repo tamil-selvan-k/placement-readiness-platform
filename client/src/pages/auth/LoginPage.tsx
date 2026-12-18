@@ -574,7 +574,7 @@ export default function LoginPage() {
 
               <div className="flex items-center justify-between text-sm">
                 {/* <label className="flex items-center gap-2 text-gray-600 cursor-pointer select-none">
-                  <input type="checkbox" className="rounded border-gray-300 text-blue-600 focus:ring-blue-500" />
+                  <input type="checkbox" className="rounded border-gray-300 text-blue-600 focus-visible:ring-blue-500" />
                   Remember me
                 </label> */}
                 <span />

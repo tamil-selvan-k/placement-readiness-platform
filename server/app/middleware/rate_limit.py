@@ -49,10 +49,7 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         # Skip rate limiting entirely in test environment (E2E test suites hit
         # the same backend repeatedly from one IP and would otherwise self-rate-limit).
         if settings.ENVIRONMENT == "test":
-            logger.warning(
-                "Rate limiting DISABLED — ENVIRONMENT=test. "
-                "If this is a production server, set ENVIRONMENT=production immediately."
-            )
+            logger.debug("Rate limiting disabled (ENVIRONMENT=test)")
             return await call_next(request)
 
         # --- Determine which limit applies ---
@@ -169,4 +166,4 @@ async def _check_sliding_window(
         results = await pipe.execute()
 
     count: int = results[2]
-    return count >= limit
+    return count > limit

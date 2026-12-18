@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useParams, Link } from 'react-router-dom'
-import { ArrowLeft, Shield } from 'lucide-react'
+import { ArrowLeft, Shield, UserCog } from 'lucide-react'
 import { PageContainer } from '../../components/layout/PageContainer'
 import { PageHero } from '../../components/layout/PageHero'
 import { Spinner } from '../../components/ui/Spinner'
@@ -8,11 +8,13 @@ import { Modal } from '../../components/ui/Modal'
 import { Input } from '../../components/ui/Input'
 import { Button } from '../../components/ui/Button'
 import { EmptyState } from '../../components/ui/EmptyState'
+import { CustomSelect } from '../../components/ui/CustomSelect'
 import {
   useAdminUser,
   useTrainerScopes,
   useGrantScope,
   useRevokeScope,
+  useUpdateUserStatus,
 } from '../../hooks/useAdmin'
 
 function statusChip(status: string): string {
@@ -53,7 +55,11 @@ export default function TrainerDetailPage() {
   const { data: scopes } = useTrainerScopes(id)
   const grantScope = useGrantScope(id)
   const revokeScope = useRevokeScope(id)
+  const updateStatus = useUpdateUserStatus(id)
 
+  const [statusOpen, setStatusOpen] = useState(false)
+  const [newStatus, setNewStatus] = useState('')
+  const [statusError, setStatusError] = useState('')
   const [grantOpen, setGrantOpen] = useState(false)
   const [form, setForm] = useState({
     scope_type: 'INSTITUTION',
@@ -63,6 +69,19 @@ export default function TrainerDetailPage() {
     student_group_id: '',
   })
   const [grantError, setGrantError] = useState('')
+
+  function handleStatusUpdate(e: React.FormEvent) {
+    e.preventDefault()
+    setStatusError('')
+    if (!newStatus) { setStatusError('Please select a status.'); return }
+    updateStatus.mutate(
+      { account_status: newStatus },
+      {
+        onSuccess: () => { setStatusOpen(false); setNewStatus('') },
+        onError: () => setStatusError('Failed to update status.'),
+      }
+    )
+  }
 
   function handleGrantSubmit(e: React.FormEvent) {
     e.preventDefault()
@@ -117,15 +136,25 @@ export default function TrainerDetailPage() {
     <PageContainer className="bg-slate-50 min-h-screen">
       <Link
         to="/admin/trainers"
-        className="inline-flex items-center gap-1 text-sm text-slate-500 hover:text-slate-700 mb-4"
+        className="inline-flex items-center gap-1 text-sm text-slate-500 hover:text-slate-700 dark:text-gray-200 mb-4"
       >
         <ArrowLeft className="w-4 h-4" />
         Back to Trainers
       </Link>
       <PageHero badge="Trainer" title={user.display_name ?? user.email} subtitle={user.email}>
-        <span className={`text-xs font-semibold px-3 py-1 rounded-full ${user.account_status === 'ACTIVE' ? 'bg-green-400/30 text-green-100' : 'bg-white/20 text-white/80'}`}>
-          {user.account_status}
-        </span>
+        <div className="flex items-center gap-3">
+          <span className={`text-xs font-semibold px-3 py-1 rounded-full ${user.account_status === 'ACTIVE' ? 'bg-green-400/30 text-green-100' : 'bg-white/20 text-white/80'}`}>
+            {user.account_status}
+          </span>
+          <button
+            type="button"
+            className="inline-flex items-center gap-2 bg-white text-blue-700 font-semibold text-sm px-5 py-2 rounded-full shadow-sm hover:bg-blue-50 dark:hover:bg-blue-900/30 transition-colors"
+            onClick={() => { setNewStatus(user.account_status); setStatusOpen(true) }}
+          >
+            <UserCog size={14} />
+            Change Status
+          </button>
+        </div>
       </PageHero>
 
       {/* Trainer info */}
@@ -133,19 +162,19 @@ export default function TrainerDetailPage() {
         <dl className="grid grid-cols-1 md:grid-cols-2 gap-6">
           <div>
             <dt className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">ID</dt>
-            <dd className="text-sm font-mono text-slate-700 break-all">{user.id}</dd>
+            <dd className="text-sm font-mono text-slate-700 dark:text-gray-200 break-all">{user.id}</dd>
           </div>
           <div>
             <dt className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">Display Name</dt>
-            <dd className="text-sm text-slate-700">{user.display_name}</dd>
+            <dd className="text-sm text-slate-700 dark:text-gray-200">{user.display_name}</dd>
           </div>
           <div>
             <dt className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">Email</dt>
-            <dd className="text-sm text-slate-700">{user.email}</dd>
+            <dd className="text-sm text-slate-700 dark:text-gray-200">{user.email}</dd>
           </div>
           <div>
             <dt className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">Joined</dt>
-            <dd className="text-sm text-slate-700">{formatDate(user.created_at)}</dd>
+            <dd className="text-sm text-slate-700 dark:text-gray-200">{formatDate(user.created_at)}</dd>
           </div>
         </dl>
       </div>
@@ -153,7 +182,7 @@ export default function TrainerDetailPage() {
       {/* Scope grants */}
       <div className="bg-white rounded-2xl shadow-sm border border-slate-100 p-6">
         <div className="flex items-center justify-between mb-4">
-          <h2 className="text-base font-semibold text-slate-900">Scope Grants</h2>
+          <h2 className="text-base font-semibold text-slate-900 dark:text-gray-100">Scope Grants</h2>
           <Button size="sm" onClick={() => setGrantOpen(true)}>
             <Shield className="w-4 h-4 mr-1" />
             Grant Scope
@@ -178,7 +207,7 @@ export default function TrainerDetailPage() {
                     {scope.scope_type}
                   </span>
                   <div>
-                    <p className="text-sm font-medium text-slate-900">{scope.scope_role}</p>
+                    <p className="text-sm font-medium text-slate-900 dark:text-gray-100">{scope.scope_role}</p>
                     <p className="text-xs text-slate-500">
                       {scope.institution_id ? `Institution: ${scope.institution_id.slice(0, 8)}…` : ''}
                       {scope.training_session_id ? `Session: ${scope.training_session_id.slice(0, 8)}…` : ''}
@@ -217,18 +246,16 @@ export default function TrainerDetailPage() {
         title="Grant Scope"
       >
         <form onSubmit={handleGrantSubmit} className="space-y-4">
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Scope Type</label>
-            <select
-              value={form.scope_type}
-              onChange={(e) => setForm((f) => ({ ...f, scope_type: e.target.value }))}
-              className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
-            >
-              <option style={{ color: "#111827", backgroundColor: "#ffffff" }} value="INSTITUTION">INSTITUTION</option>
-              <option style={{ color: "#111827", backgroundColor: "#ffffff" }} value="SESSION">SESSION</option>
-              <option style={{ color: "#111827", backgroundColor: "#ffffff" }} value="GROUP">GROUP</option>
-            </select>
-          </div>
+          <CustomSelect
+            label="Scope Type"
+            value={form.scope_type}
+            onChange={(val) => setForm((f) => ({ ...f, scope_type: val }))}
+            options={[
+              { value: 'INSTITUTION', label: 'INSTITUTION' },
+              { value: 'SESSION', label: 'SESSION' },
+              { value: 'GROUP', label: 'GROUP' },
+            ]}
+          />
           <Input
             label="Scope Role"
             value={form.scope_role}
@@ -275,6 +302,35 @@ export default function TrainerDetailPage() {
             </Button>
             <Button type="submit" disabled={grantScope.isPending}>
               {grantScope.isPending ? 'Granting…' : 'Grant'}
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Change status modal */}
+      <Modal
+        isOpen={statusOpen}
+        onClose={() => { setStatusOpen(false); setStatusError('') }}
+        title="Change Account Status"
+        size="sm"
+      >
+        <form onSubmit={handleStatusUpdate} className="space-y-4">
+          <CustomSelect
+            label="Status"
+            value={newStatus}
+            onChange={(val) => setNewStatus(val)}
+            options={[
+              { value: 'ACTIVE', label: 'ACTIVE' },
+              { value: 'SUSPENDED', label: 'SUSPENDED' },
+            ]}
+          />
+          {statusError && <p className="text-sm text-red-600">{statusError}</p>}
+          <div className="flex justify-end gap-3 pt-2">
+            <Button type="button" variant="ghost" onClick={() => { setStatusOpen(false); setStatusError('') }}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={updateStatus.isPending}>
+              {updateStatus.isPending ? 'Saving…' : 'Save'}
             </Button>
           </div>
         </form>

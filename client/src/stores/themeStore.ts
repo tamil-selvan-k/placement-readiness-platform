@@ -1,33 +1,34 @@
 import { create } from 'zustand'
-import { persist } from 'zustand/middleware'
+
+const STORAGE_KEY = 'pr-theme-dark'
+
+function readDark(): boolean {
+  try {
+    return localStorage.getItem(STORAGE_KEY) === 'true'
+  } catch {
+    return false
+  }
+}
 
 interface ThemeState {
   dark: boolean
   toggle: () => void
 }
 
-export const useThemeStore = create<ThemeState>()(
-  persist(
-    (set, get) => ({
-      dark: false,
-      toggle: () => {
-        const next = !get().dark
-        set({ dark: next })
-        document.documentElement.classList.toggle('dark', next)
-      },
-    }),
-    { name: 'pr-theme' }
-  )
-)
+export const useThemeStore = create<ThemeState>((set, get) => ({
+  dark: readDark(),
+  toggle: () => {
+    const next = !get().dark
+    set({ dark: next })
+    document.documentElement.classList.toggle('dark', next)
+    try { localStorage.setItem(STORAGE_KEY, String(next)) } catch { /* ignore */ }
+  },
+}))
 
 export function initTheme(): void {
-  const stored = localStorage.getItem('pr-theme')
-  if (stored) {
-    try {
-      const parsed = JSON.parse(stored) as { state?: { dark?: boolean } }
-      if (parsed.state?.dark) document.documentElement.classList.add('dark')
-    } catch {
-      // ignore malformed storage
+  try {
+    if (localStorage.getItem(STORAGE_KEY) === 'true') {
+      document.documentElement.classList.add('dark')
     }
-  }
+  } catch { /* ignore */ }
 }
