@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { CheckCircle, XCircle, Plus, CreditCard } from 'lucide-react'
 import { PageContainer } from '../../components/layout/PageContainer'
+import { PageHero } from '../../components/layout/PageHero'
 import { Button } from '../../components/ui/Button'
 import { Modal } from '../../components/ui/Modal'
 import { Input } from '../../components/ui/Input'
@@ -68,13 +69,16 @@ export default function TrainerCreditsPage() {
 
   return (
     <PageContainer>
-      <div className="flex items-center justify-between mb-6">
-        <h1 className="text-2xl font-bold text-slate-900">Credit management</h1>
-        <Button onClick={() => setAllocateModal(true)}>
+      <PageHero badge="Trainer Portal" title="Credit Management" subtitle="Review student credit requests and allocate credits">
+        <button
+          type="button"
+          className="inline-flex items-center gap-2 bg-white text-blue-700 font-semibold text-sm px-5 py-2.5 rounded-full shadow-sm hover:bg-blue-50 transition-colors"
+          onClick={() => setAllocateModal(true)}
+        >
           <Plus className="w-4 h-4" />
           Allocate credits
-        </Button>
-      </div>
+        </button>
+      </PageHero>
 
       {/* Stats */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">

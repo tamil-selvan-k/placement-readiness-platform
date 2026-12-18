@@ -10,6 +10,7 @@ import {
   TrendingUp,
 } from 'lucide-react'
 import { PageContainer } from '../../components/layout/PageContainer'
+import { PageHero } from '../../components/layout/PageHero'
 import { Spinner } from '../../components/ui/Spinner'
 import { useInstitutions, useAllUsers, useTransfers, useCreditUsage } from '../../hooks/useAdmin'
 
@@ -90,12 +91,7 @@ export default function AdminDashboard() {
 
   return (
     <PageContainer className="bg-slate-50 min-h-screen">
-      <div className="mb-8">
-        <p className="text-xs font-semibold tracking-widest uppercase text-blue-600 mb-1">
-          Super Admin
-        </p>
-        <h1 className="text-3xl font-bold text-slate-900">Dashboard</h1>
-      </div>
+      <PageHero badge="Super Admin" title="Dashboard" subtitle="Platform-wide overview and institution analytics" />
 
       {/* Institution selector for credit usage */}
       <div className="flex items-center gap-3 mb-4">
@@ -118,7 +114,7 @@ export default function AdminDashboard() {
 
       {/* Stats row */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4 mb-8">
-        <div className="bg-white rounded-2xl shadow-sm border border-slate-100 p-5">
+        <div className="pr-fade-in-up bg-white rounded-2xl shadow-sm border border-slate-100 p-5 hover:-translate-y-0.5 hover:shadow-md transition-all duration-200" style={{ animationDelay: '0.1s' }}>
           <div className="flex items-center gap-3 mb-2">
             <span className="p-2 bg-blue-50 rounded-xl">
               <Building2 className="w-4 h-4 text-blue-600" />
@@ -134,7 +130,7 @@ export default function AdminDashboard() {
           )}
         </div>
 
-        <div className="bg-white rounded-2xl shadow-sm border border-slate-100 p-5">
+        <div className="pr-fade-in-up bg-white rounded-2xl shadow-sm border border-slate-100 p-5 hover:-translate-y-0.5 hover:shadow-md transition-all duration-200" style={{ animationDelay: '0.18s' }}>
           <div className="flex items-center gap-3 mb-2">
             <span className="p-2 bg-blue-50 rounded-xl">
               <UserCheck className="w-4 h-4 text-blue-600" />
@@ -150,7 +146,7 @@ export default function AdminDashboard() {
           )}
         </div>
 
-        <div className="bg-white rounded-2xl shadow-sm border border-slate-100 p-5">
+        <div className="pr-fade-in-up bg-white rounded-2xl shadow-sm border border-slate-100 p-5 hover:-translate-y-0.5 hover:shadow-md transition-all duration-200" style={{ animationDelay: '0.26s' }}>
           <div className="flex items-center gap-3 mb-2">
             <span className="p-2 bg-blue-50 rounded-xl">
               <Users className="w-4 h-4 text-blue-600" />
@@ -167,11 +163,12 @@ export default function AdminDashboard() {
         </div>
 
         <div
-          className={`rounded-2xl shadow-sm p-5 ${
+          className={`pr-fade-in-up rounded-2xl shadow-sm p-5 hover:-translate-y-0.5 hover:shadow-md transition-all duration-200 ${
             pendingTransfers.length > 0
               ? 'bg-amber-50 border border-amber-100'
               : 'bg-white border border-slate-100'
           }`}
+          style={{ animationDelay: '0.34s' }}
         >
           <div className="flex items-center gap-3 mb-2">
             <span className="p-2 bg-amber-100 rounded-xl">
@@ -196,7 +193,7 @@ export default function AdminDashboard() {
           )}
         </div>
 
-        <div className="bg-blue-800 rounded-2xl shadow-sm p-5 text-white">
+        <div className="pr-fade-in-up pr-panel rounded-2xl shadow-sm p-5 text-white hover:-translate-y-0.5 hover:shadow-md transition-all duration-200" style={{ animationDelay: '0.42s' }}>
           <div className="flex items-center gap-3 mb-2">
             <span className="p-2 bg-blue-700 rounded-xl">
               <CreditCard className="w-4 h-4 text-blue-200" />

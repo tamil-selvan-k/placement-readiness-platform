@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Settings, CreditCard } from 'lucide-react'
 import { PageContainer } from '../../components/layout/PageContainer'
+import { PageHero } from '../../components/layout/PageHero'
 import { Spinner } from '../../components/ui/Spinner'
 import { Modal } from '../../components/ui/Modal'
 import { Input } from '../../components/ui/Input'
@@ -117,12 +118,7 @@ export default function ConfigurationsPage() {
 
   return (
     <PageContainer className="bg-slate-50 min-h-screen">
-      <div className="mb-6">
-        <p className="text-xs font-semibold tracking-widest uppercase text-blue-600 mb-1">
-          Super Admin
-        </p>
-        <h1 className="text-3xl font-bold text-slate-900">Configurations</h1>
-      </div>
+      <PageHero badge="Super Admin" title="Configurations" subtitle="Platform-wide configuration: credit policies, interview settings, and more" />
 
       {/* Tabs */}
       <div className="flex gap-1 mb-6 border-b border-slate-200">

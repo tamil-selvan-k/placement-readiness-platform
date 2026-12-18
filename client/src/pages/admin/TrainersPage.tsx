@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Search, ChevronRight } from 'lucide-react'
 import { PageContainer } from '../../components/layout/PageContainer'
+import { PageHero } from '../../components/layout/PageHero'
 import { Spinner } from '../../components/ui/Spinner'
 import { EmptyState } from '../../components/ui/EmptyState'
 import { UserCheck } from 'lucide-react'
@@ -88,12 +89,7 @@ export default function TrainersPage() {
 
   return (
     <PageContainer className="bg-slate-50 min-h-screen">
-      <div className="mb-6">
-        <p className="text-xs font-semibold tracking-widest uppercase text-blue-600 mb-1">
-          Super Admin
-        </p>
-        <h1 className="text-3xl font-bold text-slate-900">Admin &amp; Trainer Access</h1>
-      </div>
+      <PageHero badge="Super Admin" title="Admin &amp; Trainer Access" subtitle="Manage admin and trainer accounts across all institutions" />
 
       {/* Toolbar */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center gap-3 mb-4">

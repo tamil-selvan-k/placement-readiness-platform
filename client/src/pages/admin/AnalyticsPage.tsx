@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { TrendingUp, CreditCard, Wallet, Building2 } from 'lucide-react'
 import { PageContainer } from '../../components/layout/PageContainer'
+import { PageHero } from '../../components/layout/PageHero'
 import { Spinner } from '../../components/ui/Spinner'
 import { EmptyState } from '../../components/ui/EmptyState'
 import { useCreditUsage, useInstitutions } from '../../hooks/useAdmin'
@@ -69,12 +70,7 @@ export default function AnalyticsPage() {
 
   return (
     <PageContainer className="bg-slate-50 min-h-screen">
-      <div className="mb-8">
-        <p className="text-xs font-semibold tracking-widest uppercase text-blue-600 mb-1">
-          Super Admin
-        </p>
-        <h1 className="text-3xl font-bold text-slate-900">Analytics</h1>
-      </div>
+      <PageHero badge="Super Admin" title="Analytics" subtitle="Credit usage and wallet metrics per institution" />
 
       {/* Institution selector for credit usage */}
       <div className="flex items-center gap-3 mb-6">

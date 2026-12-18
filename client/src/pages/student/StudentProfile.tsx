@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect } from 'react'
 import { PageContainer } from '../../components/layout/PageContainer'
+import { PageHero } from '../../components/layout/PageHero'
 import { Button } from '../../components/ui/Button'
 import { Input } from '../../components/ui/Input'
 import { Select } from '../../components/ui/Select'
@@ -145,15 +146,14 @@ export default function StudentProfile() {
 
   return (
     <PageContainer className="bg-blue-50 min-h-screen">
-      <div className="mb-8">
-        <p className="text-xs font-semibold tracking-widest uppercase text-blue-600 mb-1">
-          Student portal
-        </p>
-        <h1 className="text-3xl font-bold text-blue-900">Profile</h1>
-      </div>
+      <PageHero
+        badge="Student Portal"
+        title="Profile"
+        subtitle="Manage your personal details, resume, and group memberships"
+      />
 
       {/* Personal details */}
-      <div className="bg-white rounded-2xl shadow-sm border border-blue-100 p-6 mb-6">
+      <div className="pr-fade-in-up bg-white rounded-2xl shadow-sm border border-blue-100 p-6 mb-6" style={{ animationDelay: '0.1s' }}>
         <h2 className="text-base font-semibold text-blue-900 mb-4">Personal details</h2>
         <form onSubmit={handleSaveProfile} className="space-y-4 max-w-sm">
           <Input

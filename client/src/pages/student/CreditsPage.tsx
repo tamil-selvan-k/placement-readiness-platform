@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { CreditCard, ArrowUpCircle, ArrowDownCircle, RefreshCw } from 'lucide-react'
 import { PageContainer } from '../../components/layout/PageContainer'
+import { PageHero } from '../../components/layout/PageHero'
 import { Button } from '../../components/ui/Button'
 import { Input } from '../../components/ui/Input'
 import { TextArea } from '../../components/ui/TextArea'
@@ -69,15 +70,14 @@ export default function CreditsPage() {
 
   return (
     <PageContainer className="bg-blue-50 min-h-screen">
-      <div className="mb-8">
-        <p className="text-xs font-semibold tracking-widest uppercase text-blue-600 mb-1">
-          Student portal
-        </p>
-        <h1 className="text-3xl font-bold text-blue-900">Credits</h1>
-      </div>
+      <PageHero
+        badge="Student Portal"
+        title="Credits"
+        subtitle="Your interview credit balance and transaction history"
+      />
 
       {/* Balance */}
-      <div className="bg-blue-800 rounded-2xl shadow-sm p-8 mb-6 flex items-center gap-6">
+      <div className="pr-fade-in-up pr-panel rounded-2xl shadow-sm p-8 mb-6 flex items-center gap-6" style={{ animationDelay: '0.1s' }}>
         <div className="p-4 bg-blue-700 rounded-2xl">
           <CreditCard className="w-8 h-8 text-white" aria-hidden="true" />
         </div>

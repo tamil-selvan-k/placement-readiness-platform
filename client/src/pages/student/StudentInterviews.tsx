@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { FileText, Plus } from 'lucide-react'
 import { PageContainer } from '../../components/layout/PageContainer'
+import { PageHero } from '../../components/layout/PageHero'
 import { Button } from '../../components/ui/Button'
 import { Badge } from '../../components/ui/Badge'
 import { Spinner } from '../../components/ui/Spinner'
@@ -174,23 +175,20 @@ export default function StudentInterviews() {
 
   return (
     <PageContainer className="bg-blue-50 min-h-screen">
-      {/* Header */}
-      <div className="mb-8 flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
-        <div>
-          <p className="text-xs font-semibold tracking-widest uppercase text-blue-600 mb-1">
-            Student portal
-          </p>
-          <h1 className="text-3xl font-bold text-blue-900">My Interviews</h1>
-        </div>
-        <Button
-          size="md"
-          className="rounded-full self-start sm:self-auto"
+      <PageHero
+        badge="Student Portal"
+        title="My Interviews"
+        subtitle="Track your interview history and start new sessions"
+      >
+        <button
+          type="button"
+          className="inline-flex items-center gap-2 bg-white text-blue-700 font-semibold text-sm px-5 py-2.5 rounded-full shadow-sm hover:bg-blue-50 transition-colors"
           onClick={() => navigate('/student/interviews/new')}
         >
           <Plus className="w-4 h-4" aria-hidden="true" />
           Start New Interview
-        </Button>
-      </div>
+        </button>
+      </PageHero>
 
       {/* Filter bar */}
       {!isLoading && !isError && (attempts?.length ?? 0) > 0 && (
@@ -258,7 +256,7 @@ export default function StudentInterviews() {
 
       {/* Table */}
       {!isLoading && !isError && (attempts?.length ?? 0) > 0 && (
-        <div className="bg-white rounded-2xl shadow-sm border border-blue-100 overflow-hidden">
+        <div className="pr-fade-in-up bg-white rounded-2xl shadow-sm border border-blue-100 overflow-hidden" style={{ animationDelay: '0.1s' }}>
           {filtered.length === 0 ? (
             <div className="py-12 text-center">
               <p className="text-sm text-gray-500">

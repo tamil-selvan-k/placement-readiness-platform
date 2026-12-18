@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { ArrowRightLeft } from 'lucide-react'
 import { PageContainer } from '../../components/layout/PageContainer'
+import { PageHero } from '../../components/layout/PageHero'
 import { Spinner } from '../../components/ui/Spinner'
 import { EmptyState } from '../../components/ui/EmptyState'
 import { Modal } from '../../components/ui/Modal'
@@ -170,19 +171,13 @@ export default function TransfersPage() {
 
   return (
     <PageContainer className="bg-slate-50 min-h-screen">
-      <div className="mb-6">
-        <p className="text-xs font-semibold tracking-widest uppercase text-blue-600 mb-1">
-          Super Admin
-        </p>
-        <div className="flex items-center justify-between">
-          <h1 className="text-3xl font-bold text-slate-900">Transfer Requests</h1>
-          {pendingCount > 0 && (
-            <span className="bg-amber-100 text-amber-700 text-xs font-semibold px-3 py-1.5 rounded-full">
-              {pendingCount} pending
-            </span>
-          )}
-        </div>
-      </div>
+      <PageHero badge="Super Admin" title="Transfer Requests" subtitle="Review and approve institution transfer requests">
+        {pendingCount > 0 && (
+          <span className="bg-amber-400/30 text-amber-100 text-xs font-semibold px-3 py-1 rounded-full border border-amber-300/30">
+            {pendingCount} pending
+          </span>
+        )}
+      </PageHero>
 
       {/* Filter chips */}
       <div className="flex gap-2 mb-4">

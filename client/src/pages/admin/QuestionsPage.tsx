@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { BookOpen, HelpCircle } from 'lucide-react'
 import { PageContainer } from '../../components/layout/PageContainer'
+import { PageHero } from '../../components/layout/PageHero'
 import { Spinner } from '../../components/ui/Spinner'
 import { EmptyState } from '../../components/ui/EmptyState'
 import { Modal } from '../../components/ui/Modal'
@@ -153,12 +154,7 @@ export default function QuestionsPage() {
 
   return (
     <PageContainer className="bg-slate-50 min-h-screen">
-      <div className="mb-6">
-        <p className="text-xs font-semibold tracking-widest uppercase text-blue-600 mb-1">
-          Super Admin
-        </p>
-        <h1 className="text-3xl font-bold text-slate-900">Question Bank</h1>
-      </div>
+      <PageHero badge="Super Admin" title="Question Bank" subtitle="Manage interview questions across all job roles and domains" />
 
       {/* Tabs */}
       <div className="flex gap-1 mb-6 border-b border-slate-200">

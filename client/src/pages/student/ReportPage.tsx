@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { CheckCircle, ChevronDown, ChevronUp } from 'lucide-react'
 import { PageContainer } from '../../components/layout/PageContainer'
+import { PageHero } from '../../components/layout/PageHero'
 import { Spinner } from '../../components/ui/Spinner'
 import {
   useReport,
@@ -124,16 +125,15 @@ export default function ReportPage() {
 
   return (
     <PageContainer className="bg-blue-50 min-h-screen">
-      <div className="mb-8">
-        <p className="text-xs font-semibold tracking-widest uppercase text-blue-600 mb-1">
-          Interview report
-        </p>
-        <h1 className="text-3xl font-bold text-blue-900">Your Results</h1>
-      </div>
+      <PageHero
+        badge="Interview Report"
+        title="Your Results"
+        subtitle="Detailed performance breakdown and actionable feedback"
+      />
 
       {/* Overall score + scores */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
-        <div className="bg-white rounded-2xl shadow-sm border border-blue-100 p-8 flex flex-col items-center">
+        <div className="pr-fade-in-up bg-white rounded-2xl shadow-sm border border-blue-100 p-8 flex flex-col items-center hover:-translate-y-0.5 hover:shadow-md transition-all duration-200" style={{ animationDelay: '0.1s' }}>
           <p className="text-xs font-semibold tracking-widest uppercase text-blue-600 mb-4">
             Overall readiness score
           </p>
@@ -147,7 +147,7 @@ export default function ReportPage() {
           </p>
         </div>
 
-        <div className="bg-white rounded-2xl shadow-sm border border-blue-100 p-8 space-y-5">
+        <div className="pr-fade-in-up bg-white rounded-2xl shadow-sm border border-blue-100 p-8 space-y-5 hover:-translate-y-0.5 hover:shadow-md transition-all duration-200" style={{ animationDelay: '0.18s' }}>
           <p className="text-xs font-semibold tracking-widest uppercase text-blue-600">
             Score breakdown
           </p>

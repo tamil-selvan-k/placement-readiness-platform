@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { AlertTriangle } from 'lucide-react'
 import { PageContainer } from '../../components/layout/PageContainer'
+import { PageHero } from '../../components/layout/PageHero'
 import { Button } from '../../components/ui/Button'
 import { Select } from '../../components/ui/Select'
 import { Spinner } from '../../components/ui/Spinner'
@@ -59,12 +60,11 @@ export default function NewInterviewPage() {
 
   return (
     <PageContainer className="bg-blue-50 min-h-screen">
-      <div className="mb-8">
-        <p className="text-xs font-semibold tracking-widest uppercase text-blue-600 mb-1">
-          Student portal
-        </p>
-        <h1 className="text-3xl font-bold text-blue-900">New Interview</h1>
-      </div>
+      <PageHero
+        badge="Student Portal"
+        title="New Interview"
+        subtitle="Choose your target role and start an AI-powered interview session"
+      />
 
       {/* Step indicator */}
       <div className="flex items-center gap-4 mb-8">
@@ -94,7 +94,7 @@ export default function NewInterviewPage() {
         ))}
       </div>
 
-      <div className="bg-white rounded-2xl shadow-sm border border-blue-100 p-8 max-w-lg">
+      <div className="pr-fade-in-up bg-white rounded-2xl shadow-sm border border-blue-100 p-8 max-w-lg" style={{ animationDelay: '0.1s' }}>
         {step === 1 && (
           <>
             <h2 className="text-xl font-bold text-blue-900 mb-2">Select a job role</h2>

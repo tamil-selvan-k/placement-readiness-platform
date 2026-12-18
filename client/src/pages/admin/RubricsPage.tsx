@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { ClipboardList, Plus, Trash2 } from 'lucide-react'
 import { PageContainer } from '../../components/layout/PageContainer'
+import { PageHero } from '../../components/layout/PageHero'
 import { Spinner } from '../../components/ui/Spinner'
 import { EmptyState } from '../../components/ui/EmptyState'
 import { Modal } from '../../components/ui/Modal'
@@ -113,18 +114,16 @@ export default function RubricsPage() {
 
   return (
     <PageContainer className="bg-slate-50 min-h-screen">
-      <div className="mb-6 flex items-center justify-between">
-        <div>
-          <p className="text-xs font-semibold tracking-widest uppercase text-blue-600 mb-1">
-            Super Admin
-          </p>
-          <h1 className="text-3xl font-bold text-slate-900">Evaluation Rubrics</h1>
-        </div>
-        <Button onClick={() => setCreateOpen(true)}>
-          <Plus className="w-4 h-4 mr-1" />
+      <PageHero badge="Super Admin" title="Evaluation Rubrics" subtitle="Configure scoring dimensions and weights for interview evaluation">
+        <button
+          type="button"
+          className="inline-flex items-center gap-2 bg-white text-blue-700 font-semibold text-sm px-5 py-2.5 rounded-full shadow-sm hover:bg-blue-50 transition-colors"
+          onClick={() => setCreateOpen(true)}
+        >
+          <Plus className="w-4 h-4" />
           New Rubric
-        </Button>
-      </div>
+        </button>
+      </PageHero>
 
       <div className="bg-white rounded-2xl shadow-sm border border-slate-100">
         {isLoading ? (

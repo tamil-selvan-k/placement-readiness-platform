@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom'
 import { Users, BookOpen, CreditCard, AlertCircle, ChevronRight } from 'lucide-react'
 import { PageContainer } from '../../components/layout/PageContainer'
+import { PageHero } from '../../components/layout/PageHero'
 import { Spinner } from '../../components/ui/Spinner'
 import { useSessions } from '../../hooks/useTrainer'
 import { useCreditRequests } from '../../hooks/useCredits'
@@ -35,16 +36,11 @@ export default function TrainerDashboard() {
 
   return (
     <PageContainer className="bg-slate-50 min-h-screen">
-      <div className="mb-8">
-        <p className="text-xs font-semibold tracking-widest uppercase text-blue-600 mb-1">
-          Trainer portal
-        </p>
-        <h1 className="text-3xl font-bold text-slate-900">Dashboard</h1>
-      </div>
+      <PageHero badge="Trainer Portal" title="Dashboard" subtitle="Manage sessions, students, and credit requests" />
 
       {/* Stats row */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
-        <div className="bg-white rounded-2xl shadow-sm border border-slate-100 p-5">
+        <div className="pr-fade-in-up bg-white rounded-2xl shadow-sm border border-slate-100 p-5 hover:-translate-y-0.5 hover:shadow-md transition-all duration-200" style={{ animationDelay: '0.1s' }}>
           <div className="flex items-center gap-3 mb-2">
             <span className="p-2 bg-blue-50 rounded-xl"><BookOpen className="w-4 h-4 text-blue-600" /></span>
             <p className="text-xs font-semibold tracking-widest uppercase text-slate-500">Active sessions</p>
@@ -54,7 +50,7 @@ export default function TrainerDashboard() {
           )}
         </div>
 
-        <div className="bg-white rounded-2xl shadow-sm border border-slate-100 p-5">
+        <div className="pr-fade-in-up bg-white rounded-2xl shadow-sm border border-slate-100 p-5 hover:-translate-y-0.5 hover:shadow-md transition-all duration-200" style={{ animationDelay: '0.18s' }}>
           <div className="flex items-center gap-3 mb-2">
             <span className="p-2 bg-blue-50 rounded-xl"><Users className="w-4 h-4 text-blue-600" /></span>
             <p className="text-xs font-semibold tracking-widest uppercase text-slate-500">Total students</p>
@@ -64,7 +60,7 @@ export default function TrainerDashboard() {
           )}
         </div>
 
-        <div className="bg-blue-800 rounded-2xl shadow-sm p-5 text-white">
+        <div className="pr-fade-in-up pr-panel rounded-2xl shadow-sm p-5 text-white hover:-translate-y-0.5 hover:shadow-md transition-all duration-200" style={{ animationDelay: '0.26s' }}>
           <div className="flex items-center gap-3 mb-2">
             <span className="p-2 bg-blue-700 rounded-xl"><CreditCard className="w-4 h-4 text-blue-200" /></span>
             <p className="text-xs font-semibold tracking-widest uppercase text-blue-200">Pending requests</p>
@@ -79,7 +75,8 @@ export default function TrainerDashboard() {
         </div>
 
         <div
-          className={`rounded-2xl shadow-sm p-5 ${failedAssignments.length > 0 ? 'bg-red-50 border border-red-100' : 'bg-white border border-slate-100'}`}
+          className={`pr-fade-in-up rounded-2xl shadow-sm p-5 hover:-translate-y-0.5 hover:shadow-md transition-all duration-200 ${failedAssignments.length > 0 ? 'bg-red-50 border border-red-100' : 'bg-white border border-slate-100'}`}
+          style={{ animationDelay: '0.34s' }}
         >
           <div className="flex items-center gap-3 mb-2">
             <span className="p-2 bg-red-100 rounded-xl"><AlertCircle className="w-4 h-4 text-red-600" /></span>
@@ -91,7 +88,7 @@ export default function TrainerDashboard() {
       </div>
 
       {/* Sessions list */}
-      <div className="bg-white rounded-2xl shadow-sm border border-slate-100 p-6">
+      <div className="pr-fade-in-up bg-white rounded-2xl shadow-sm border border-slate-100 p-6" style={{ animationDelay: '0.42s' }}>
         <div className="flex items-center justify-between mb-4">
           <h2 className="text-base font-semibold text-slate-900">Sessions</h2>
           <Link

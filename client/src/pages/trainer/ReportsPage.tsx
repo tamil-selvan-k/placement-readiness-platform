@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Download, FileText } from 'lucide-react'
+import { FileText } from 'lucide-react'
 import { PageContainer } from '../../components/layout/PageContainer'
-import { Button } from '../../components/ui/Button'
+import { PageHero } from '../../components/layout/PageHero'
 import { Select } from '../../components/ui/Select'
 import { Spinner } from '../../components/ui/Spinner'
 import { EmptyState } from '../../components/ui/EmptyState'
@@ -33,13 +33,7 @@ export default function ReportsPage() {
   const { data: sessions } = useSessions()
   const [filterSessionId, setFilterSessionId] = useState('')
   const [filterGroupId, setFilterGroupId] = useState('')
-  const [toast, setToast] = useState(false)
   const { data: groups } = useGroups(filterSessionId)
-
-  function showToast() {
-    setToast(true)
-    setTimeout(() => setToast(false), 3000)
-  }
 
   const completed = (assignments ?? []).filter(
     (a) => a.attempt_status === 'COMPLETED' && a.overall_score != null
@@ -65,24 +59,7 @@ export default function ReportsPage() {
 
   return (
     <PageContainer>
-      <div className="flex items-center justify-between mb-6">
-        <h1 className="text-2xl font-bold text-slate-900">Reports</h1>
-        <Button variant="secondary" onClick={showToast}>
-          <Download className="w-4 h-4" />
-          Export
-        </Button>
-      </div>
-
-      {/* Toast */}
-      {toast && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="fixed bottom-6 left-1/2 -translate-x-1/2 bg-slate-900 text-white text-sm font-medium px-5 py-3 rounded-xl shadow-lg z-50"
-        >
-          Export feature coming soon
-        </div>
-      )}
+      <PageHero badge="Trainer Portal" title="Reports" subtitle="Student interview performance reports across your sessions" />
 
       {/* Filters */}
       <div className="flex gap-4 mb-6 flex-wrap">

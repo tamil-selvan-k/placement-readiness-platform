@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Search, Users } from 'lucide-react'
 import { PageContainer } from '../../components/layout/PageContainer'
+import { PageHero } from '../../components/layout/PageHero'
 import { Input } from '../../components/ui/Input'
 import { Spinner } from '../../components/ui/Spinner'
 import { EmptyState } from '../../components/ui/EmptyState'
@@ -31,9 +32,7 @@ export default function StudentsPage() {
 
   return (
     <PageContainer>
-      <div className="flex items-center justify-between mb-6">
-        <h1 className="text-2xl font-bold text-slate-900">Students</h1>
-      </div>
+      <PageHero badge="Trainer Portal" title="Students" subtitle="All students across your active sessions" />
 
       <div className="mb-5 max-w-sm">
         <Input

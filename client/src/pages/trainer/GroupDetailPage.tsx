@@ -1,7 +1,8 @@
 import { useState } from 'react'
-import { useParams, Link } from 'react-router-dom'
+import { useParams } from 'react-router-dom'
 import { Key, Trash2, Users } from 'lucide-react'
 import { PageContainer } from '../../components/layout/PageContainer'
+import { PageHero } from '../../components/layout/PageHero'
 import { Button } from '../../components/ui/Button'
 import { Modal } from '../../components/ui/Modal'
 import { Input } from '../../components/ui/Input'
@@ -75,23 +76,11 @@ export default function GroupDetailPage() {
 
   return (
     <PageContainer>
-      {/* Header */}
-      <div className="mb-6">
-        <div className="flex items-center gap-2 text-sm text-slate-500 mb-1">
-          <Link to="/trainer/sessions" className="hover:text-blue-600">Sessions</Link>
-          <span>/</span>
-          <Link to={`/trainer/sessions/${group.training_session_id}`} className="hover:text-blue-600">
-            Session
-          </Link>
-          <span>/</span>
-          <span>{group.name}</span>
-        </div>
-        <h1 className="text-2xl font-bold text-slate-900">{group.name}</h1>
-        <p className="text-sm text-slate-500 mt-1">
-          {group.member_count ?? 0} members
-          {group.access_starts_at && ` · Access: ${formatDate(group.access_starts_at)}${group.access_ends_at ? ` → ${formatDate(group.access_ends_at)}` : ''}`}
-        </p>
-      </div>
+      <PageHero
+        badge="Trainer Portal"
+        title={group.name}
+        subtitle={`${group.member_count ?? 0} members${group.access_starts_at ? ` · Access: ${formatDate(group.access_starts_at)}${group.access_ends_at ? ` → ${formatDate(group.access_ends_at)}` : ''}` : ''}`}
+      />
 
       {/* Tabs */}
       <div className="flex gap-1 mb-6 border-b border-slate-200">

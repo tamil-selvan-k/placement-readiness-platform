@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom'
 import { Plus, FileText, Award, Clock, ChevronRight } from 'lucide-react'
 import { PageContainer } from '../../components/layout/PageContainer'
-import { Button } from '../../components/ui/Button'
+import { PageHero } from '../../components/layout/PageHero'
 import { Spinner } from '../../components/ui/Spinner'
 import { useProfile } from '../../hooks/useProfile'
 import { useWallet } from '../../hooks/useCredits'
@@ -66,25 +66,26 @@ export default function StudentDashboard() {
 
   return (
     <PageContainer className="bg-blue-50 min-h-screen">
-      <div className="mb-8 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <p className="text-xs font-semibold tracking-widest uppercase text-blue-600 mb-1">
-            Student portal
-          </p>
-          <h1 className="text-3xl font-bold text-blue-900">Dashboard</h1>
-        </div>
-        <Link to="/student/interviews/new" className="sm:flex-shrink-0">
-          <Button size="md" className="rounded-full w-full sm:w-auto">
+      <PageHero
+        badge="Student Portal"
+        title="Dashboard"
+        subtitle={profile?.display_name ? `Welcome back, ${profile.display_name}` : 'Welcome back'}
+      >
+        <Link to="/student/interviews/new">
+          <button
+            type="button"
+            className="inline-flex items-center gap-2 bg-white text-blue-700 font-semibold text-sm px-5 py-2.5 rounded-full shadow-sm hover:bg-blue-50 transition-colors"
+          >
             <Plus className="w-4 h-4" />
             Start Self-Service Interview
-          </Button>
+          </button>
         </Link>
-      </div>
+      </PageHero>
 
       {/* Stats row */}
       <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-5 mb-8">
         {/* Profile completion */}
-        <div className="bg-white rounded-2xl shadow-sm border border-blue-100 p-6">
+        <div className="pr-fade-in-up bg-white rounded-2xl shadow-sm border border-blue-100 p-6 hover:-translate-y-0.5 hover:shadow-md transition-all duration-200" style={{ animationDelay: '0.1s' }}>
           <p className="text-xs font-semibold tracking-widest uppercase text-blue-600 mb-3">
             Profile completion
           </p>
@@ -120,7 +121,7 @@ export default function StudentDashboard() {
         </div>
 
         {/* Credits */}
-        <div className="bg-blue-800 rounded-2xl shadow-sm p-6 text-white">
+        <div className="pr-fade-in-up pr-panel rounded-2xl shadow-sm p-6 text-white hover:-translate-y-0.5 hover:shadow-md transition-all duration-200" style={{ animationDelay: '0.18s' }}>
           <p className="text-xs font-semibold tracking-widest uppercase text-blue-200 mb-3">
             Credits
           </p>
@@ -146,7 +147,7 @@ export default function StudentDashboard() {
         </div>
 
         {/* Job target */}
-        <div className="bg-white rounded-2xl shadow-sm border border-blue-100 p-6">
+        <div className="pr-fade-in-up bg-white rounded-2xl shadow-sm border border-blue-100 p-6 hover:-translate-y-0.5 hover:shadow-md transition-all duration-200" style={{ animationDelay: '0.26s' }}>
           <p className="text-xs font-semibold tracking-widest uppercase text-blue-600 mb-3">
             Job target
           </p>
@@ -165,7 +166,7 @@ export default function StudentDashboard() {
       </div>
 
       {/* Upcoming assigned interviews */}
-      <div className="bg-white rounded-2xl shadow-sm border border-blue-100 p-6 mb-6">
+      <div className="pr-fade-in-up bg-white rounded-2xl shadow-sm border border-blue-100 p-6 mb-6" style={{ animationDelay: '0.34s' }}>
         <h2 className="text-base font-semibold text-blue-900 flex items-center gap-2 mb-4">
           <span className="p-1.5 bg-blue-50 rounded-full">
             <Clock className="w-4 h-4 text-blue-600" />
@@ -203,7 +204,7 @@ export default function StudentDashboard() {
       </div>
 
       {/* Interview history */}
-      <div className="bg-white rounded-2xl shadow-sm border border-blue-100 p-6 mb-6">
+      <div className="pr-fade-in-up bg-white rounded-2xl shadow-sm border border-blue-100 p-6 mb-6" style={{ animationDelay: '0.42s' }}>
         <h2 className="text-base font-semibold text-blue-900 flex items-center gap-2 mb-4">
           <span className="p-1.5 bg-blue-50 rounded-full">
             <FileText className="w-4 h-4 text-blue-600" />

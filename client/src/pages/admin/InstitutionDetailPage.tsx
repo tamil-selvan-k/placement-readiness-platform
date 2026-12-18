@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import { ArrowLeft, Building2 } from 'lucide-react'
 import { PageContainer } from '../../components/layout/PageContainer'
+import { PageHero } from '../../components/layout/PageHero'
 import { Spinner } from '../../components/ui/Spinner'
 import { Modal } from '../../components/ui/Modal'
 import { Button } from '../../components/ui/Button'
@@ -110,34 +111,27 @@ export default function InstitutionDetailPage() {
 
   return (
     <PageContainer className="bg-slate-50 min-h-screen">
-      <div className="mb-6">
-        <Link
-          to="/admin/institutions"
-          className="inline-flex items-center gap-1 text-sm text-slate-500 hover:text-slate-700 mb-4"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          Back to Institutions
-        </Link>
-        <div className="flex items-start justify-between">
-          <div>
-            <p className="text-xs font-semibold tracking-widest uppercase text-blue-600 mb-1">
-              Institution
-            </p>
-            <h1 className="text-3xl font-bold text-slate-900">{institution.name}</h1>
-            <p className="text-slate-500 mt-1 font-mono text-sm">{institution.slug}</p>
-          </div>
-          <div className="flex items-center gap-3">
-            <span
-              className={`text-xs font-semibold px-3 py-1.5 rounded-full ${statusChip(institution.institution_status)}`}
-            >
-              {institution.institution_status}
-            </span>
-            <Button size="sm" variant="secondary" onClick={() => setStatusOpen(true)}>
-              Update Status
-            </Button>
-          </div>
+      <Link
+        to="/admin/institutions"
+        className="inline-flex items-center gap-1 text-sm text-slate-500 hover:text-slate-700 mb-4"
+      >
+        <ArrowLeft className="w-4 h-4" />
+        Back to Institutions
+      </Link>
+      <PageHero badge="Institution" title={institution.name} subtitle={institution.slug}>
+        <div className="flex items-center gap-3">
+          <span className={`text-xs font-semibold px-3 py-1 rounded-full ${institution.institution_status === 'ACTIVE' ? 'bg-green-400/30 text-green-100' : 'bg-white/20 text-white/80'}`}>
+            {institution.institution_status}
+          </span>
+          <button
+            type="button"
+            className="inline-flex items-center gap-2 bg-white text-blue-700 font-semibold text-sm px-5 py-2 rounded-full shadow-sm hover:bg-blue-50 transition-colors"
+            onClick={() => setStatusOpen(true)}
+          >
+            Update Status
+          </button>
         </div>
-      </div>
+      </PageHero>
 
       {/* Tabs */}
       <div className="flex gap-1 mb-6 border-b border-slate-200">

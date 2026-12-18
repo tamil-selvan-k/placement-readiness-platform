@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import { Plus, Upload, ChevronRight, Users, Calendar } from 'lucide-react'
 import { PageContainer } from '../../components/layout/PageContainer'
+import { PageHero } from '../../components/layout/PageHero'
 import { Button } from '../../components/ui/Button'
 import { Modal } from '../../components/ui/Modal'
 import { Input } from '../../components/ui/Input'
@@ -124,35 +125,21 @@ export default function SessionDetailPage() {
 
   return (
     <PageContainer>
-      {/* Header */}
-      <div className="flex items-start justify-between mb-6">
-        <div>
-          <div className="flex items-center gap-2 text-sm text-slate-500 mb-1">
-            <Link to="/trainer/sessions" className="hover:text-blue-600">Sessions</Link>
-            <span>/</span>
-            <span>{session.name}</span>
-          </div>
-          <h1 className="text-2xl font-bold text-slate-900">{session.name}</h1>
-          <div className="flex items-center gap-3 mt-2">
-            <span className={`text-xs font-semibold px-3 py-1 rounded-full ${session.status === 'ACTIVE' ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-700'}`}>
-              {session.status}
-            </span>
-            {session.starts_at && (
-              <span className="text-xs text-slate-500">
-                {formatDate(session.starts_at)}
-                {session.ends_at && ` → ${formatDate(session.ends_at)}`}
-              </span>
-            )}
-          </div>
+      <PageHero badge="Trainer Portal" title={session.name} subtitle={session.starts_at ? `${formatDate(session.starts_at)}${session.ends_at ? ` → ${formatDate(session.ends_at)}` : ''}` : 'Session details'}>
+        <div className="flex items-center gap-3">
+          <span className={`text-xs font-semibold px-3 py-1 rounded-full ${session.status === 'ACTIVE' ? 'bg-green-400/30 text-green-100' : 'bg-white/20 text-white/80'}`}>
+            {session.status}
+          </span>
+          <button
+            type="button"
+            className="inline-flex items-center gap-2 bg-white text-blue-700 font-semibold text-sm px-5 py-2 rounded-full shadow-sm hover:bg-blue-50 transition-colors"
+            onClick={() => { setImportStep(1); setImportFile(null); importPreview.reset(); executeImport.reset(); setImportModalOpen(true) }}
+          >
+            <Upload className="w-4 h-4" />
+            Import students
+          </button>
         </div>
-        <Button
-          variant="secondary"
-          onClick={() => { setImportStep(1); setImportFile(null); importPreview.reset(); executeImport.reset(); setImportModalOpen(true) }}
-        >
-          <Upload className="w-4 h-4" />
-          Import students
-        </Button>
-      </div>
+      </PageHero>
 
       {/* Tabs */}
       <div className="flex gap-1 mb-6 border-b border-slate-200">

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import { ArrowLeft, Shield } from 'lucide-react'
 import { PageContainer } from '../../components/layout/PageContainer'
+import { PageHero } from '../../components/layout/PageHero'
 import { Spinner } from '../../components/ui/Spinner'
 import { Modal } from '../../components/ui/Modal'
 import { Input } from '../../components/ui/Input'
@@ -114,29 +115,18 @@ export default function TrainerDetailPage() {
 
   return (
     <PageContainer className="bg-slate-50 min-h-screen">
-      <div className="mb-6">
-        <Link
-          to="/admin/trainers"
-          className="inline-flex items-center gap-1 text-sm text-slate-500 hover:text-slate-700 mb-4"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          Back to Trainers
-        </Link>
-        <div className="flex items-start justify-between">
-          <div>
-            <p className="text-xs font-semibold tracking-widest uppercase text-blue-600 mb-1">
-              Trainer
-            </p>
-            <h1 className="text-3xl font-bold text-slate-900">{user.display_name}</h1>
-            <p className="text-slate-500 mt-1 text-sm">{user.email}</p>
-          </div>
-          <span
-            className={`text-xs font-semibold px-3 py-1.5 rounded-full ${statusChip(user.account_status)}`}
-          >
-            {user.account_status}
-          </span>
-        </div>
-      </div>
+      <Link
+        to="/admin/trainers"
+        className="inline-flex items-center gap-1 text-sm text-slate-500 hover:text-slate-700 mb-4"
+      >
+        <ArrowLeft className="w-4 h-4" />
+        Back to Trainers
+      </Link>
+      <PageHero badge="Trainer" title={user.display_name ?? user.email} subtitle={user.email}>
+        <span className={`text-xs font-semibold px-3 py-1 rounded-full ${user.account_status === 'ACTIVE' ? 'bg-green-400/30 text-green-100' : 'bg-white/20 text-white/80'}`}>
+          {user.account_status}
+        </span>
+      </PageHero>
 
       {/* Trainer info */}
       <div className="bg-white rounded-2xl shadow-sm border border-slate-100 p-6 mb-6">

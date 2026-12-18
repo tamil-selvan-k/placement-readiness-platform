@@ -175,63 +175,76 @@ export default function LandingPage() {
         {/* ── Hero ── */}
         <section
           id="home"
-          className="flex flex-col md:flex-row items-center px-4 sm:px-8 py-12 md:py-20 max-w-6xl mx-auto w-full gap-10"
+          className="pr-panel relative overflow-hidden"
         >
-          {/* Text side — staggered load animations */}
-          <div className="flex-1 text-center md:text-left">
-            <p
-              className="lp-hero-rise lp-badge inline-block text-xs font-semibold tracking-widest uppercase text-blue-600 bg-blue-50 border border-blue-100 rounded-full px-3 py-1 mb-4"
-              style={{ animationDelay: '0.05s' }}
-            >
-              AI-Powered Placement Preparation
-            </p>
-            <h1
-              className="lp-hero-rise text-3xl sm:text-4xl md:text-5xl font-bold text-gray-900 leading-tight mb-2"
-              style={{ animationDelay: '0.18s' }}
-            >
-              Get Placement Ready.
-            </h1>
-            <p
-              className="lp-hero-rise text-3xl sm:text-4xl md:text-5xl font-bold text-blue-600 leading-tight mb-6"
+          {/* Decorative rings */}
+          <div className="pr-pulse-ring pointer-events-none absolute -top-20 -right-20 w-80 h-80 rounded-full border border-white/10" />
+          <div className="pr-pulse-ring pointer-events-none absolute -bottom-20 -left-20 w-72 h-72 rounded-full border border-white/10" style={{ animationDelay: '1.4s' }} />
+          <div className="pr-shimmer pointer-events-none absolute inset-0" />
+
+          <div className="relative z-10 flex flex-col md:flex-row items-center px-4 sm:px-8 py-14 md:py-24 max-w-6xl mx-auto w-full gap-10">
+            {/* Text side */}
+            <div className="flex-1 text-center md:text-left">
+              <p
+                className="lp-hero-rise lp-badge inline-flex items-center gap-2 bg-white/15 backdrop-blur-sm border border-white/20 rounded-full px-3 py-1 text-xs font-semibold tracking-widest uppercase text-white/90 mb-5"
+                style={{ animationDelay: '0.05s' }}
+              >
+                <span className="w-1.5 h-1.5 rounded-full bg-blue-300" />
+                AI-Powered Placement Preparation
+              </p>
+              <h1
+                className="lp-hero-rise text-3xl sm:text-4xl md:text-5xl font-bold text-white leading-tight mb-2"
+                style={{ animationDelay: '0.18s' }}
+              >
+                Get Placement Ready.
+              </h1>
+              <p
+                className="lp-hero-rise text-3xl sm:text-4xl md:text-5xl font-bold text-blue-200 leading-tight mb-6"
+                style={{ animationDelay: '0.3s' }}
+              >
+                Practise. Improve. Get Hired.
+              </p>
+              <p
+                className="lp-hero-rise text-blue-100/80 text-base sm:text-lg mb-8 max-w-md mx-auto md:mx-0"
+                style={{ animationDelay: '0.44s' }}
+              >
+                AI-powered mock interviews, personalised feedback, and trainer guidance — all in one platform.
+              </p>
+              <div
+                className="lp-hero-rise flex flex-col sm:flex-row gap-4 justify-center md:justify-start"
+                style={{ animationDelay: '0.58s' }}
+              >
+                <Link
+                  to="/register"
+                  className="px-6 py-3 bg-white text-blue-700 font-semibold rounded-lg hover:bg-blue-50 text-center transition-all duration-200 hover:shadow-xl hover:-translate-y-0.5"
+                >
+                  Start Practising
+                </Link>
+                <a
+                  href="#features"
+                  className="px-6 py-3 border border-white/30 text-white font-medium rounded-lg hover:bg-white/10 text-center transition-colors duration-200 backdrop-blur-sm"
+                >
+                  Learn More
+                </a>
+              </div>
+            </div>
+
+            {/* Illustration side */}
+            <div
+              className="lp-hero-slide-right flex-1 flex justify-center w-full"
               style={{ animationDelay: '0.3s' }}
             >
-              Practise. Improve. Get Hired.
-            </p>
-            <p
-              className="lp-hero-rise text-gray-600 text-base sm:text-lg mb-8 max-w-md mx-auto md:mx-0"
-              style={{ animationDelay: '0.44s' }}
-            >
-              AI-powered mock interviews, personalised feedback, and trainer guidance — all in one platform.
-            </p>
-            <div
-              className="lp-hero-rise flex flex-col sm:flex-row gap-4 justify-center md:justify-start"
-              style={{ animationDelay: '0.58s' }}
-            >
-              <Link
-                to="/register"
-                className="px-6 py-3 bg-blue-600 text-white font-medium rounded-md hover:bg-blue-700 text-center transition-all duration-200 hover:shadow-lg hover:-translate-y-0.5"
-              >
-                Start Practising
-              </Link>
-              <a
-                href="#features"
-                className="px-6 py-3 border border-gray-300 text-gray-700 font-medium rounded-md hover:border-blue-400 hover:text-blue-600 text-center transition-colors duration-200"
-              >
-                Learn More
-              </a>
-            </div>
-          </div>
-
-          {/* Illustration side */}
-          <div
-            className="lp-hero-slide-right flex-1 flex justify-center w-full"
-            style={{ animationDelay: '0.3s' }}
-          >
-            <div className="relative w-full max-w-sm h-56 sm:h-64">
-              <div className="absolute inset-0 bg-blue-700 rounded-tl-3xl rounded-br-3xl opacity-20" />
-              <div className="absolute top-4 left-4 right-4 bottom-4 bg-blue-600 rounded-tl-2xl rounded-br-2xl opacity-30" />
-              <div className="absolute top-8 left-8 right-8 bottom-8 bg-white rounded-xl shadow-lg flex items-center justify-center">
-                <span className="text-gray-400 text-sm">HERO IMAGE</span>
+              <div className="relative w-full max-w-sm h-56 sm:h-72">
+                <div className="absolute inset-0 bg-white/5 rounded-2xl border border-white/15 backdrop-blur-sm" />
+                <div className="absolute top-4 left-4 right-4 bottom-4 bg-white/10 rounded-xl border border-white/10 flex items-center justify-center">
+                  <div className="text-center">
+                    <div className="w-16 h-16 bg-white/20 rounded-2xl flex items-center justify-center mx-auto mb-3">
+                      <span className="text-2xl font-bold text-white">P</span>
+                    </div>
+                    <p className="text-white/70 text-sm font-medium">PlaceReady Platform</p>
+                    <p className="text-blue-200/60 text-xs mt-1">Interview · Evaluate · Grow</p>
+                  </div>
+                </div>
               </div>
             </div>
           </div>

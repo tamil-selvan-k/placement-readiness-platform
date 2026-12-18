@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { ExternalLink, CheckCircle, XCircle, ThumbsUp } from 'lucide-react'
 import { PageContainer } from '../../components/layout/PageContainer'
+import { PageHero } from '../../components/layout/PageHero'
 import { Button } from '../../components/ui/Button'
 import { Spinner } from '../../components/ui/Spinner'
 import { useRecommendations, useUpdateRecommendation } from '../../hooks/useReports'
@@ -153,15 +154,11 @@ export default function RecommendationsPage() {
 
   return (
     <PageContainer className="bg-blue-50 min-h-screen">
-      <div className="mb-8">
-        <p className="text-xs font-semibold tracking-widest uppercase text-blue-600 mb-1">
-          Student portal
-        </p>
-        <h1 className="text-3xl font-bold text-blue-900">Recommendations</h1>
-        <p className="text-sm text-gray-500 mt-1">
-          Personalised improvement plan based on your latest interview.
-        </p>
-      </div>
+      <PageHero
+        badge="Student Portal"
+        title="Recommendations"
+        subtitle="Personalised improvement plan based on your latest interview"
+      />
 
       {isLoading ? (
         <div className="flex justify-center py-16">

@@ -1,6 +1,7 @@
 import { useParams, useNavigate } from 'react-router-dom'
 import { Clock, ArrowRight, Layers, AlertTriangle } from 'lucide-react'
 import { PageContainer } from '../../components/layout/PageContainer'
+import { PageHero } from '../../components/layout/PageHero'
 import { Button } from '../../components/ui/Button'
 import { Spinner } from '../../components/ui/Spinner'
 import { ErrorState } from '../../components/ui/ErrorState'
@@ -73,12 +74,11 @@ export default function InterviewWaitingRoom() {
 
   return (
     <PageContainer className="bg-blue-50 min-h-screen">
-      <div className="mb-8">
-        <p className="text-xs font-semibold tracking-widest uppercase text-blue-600 mb-1">
-          Interview preparation
-        </p>
-        <h1 className="text-3xl font-bold text-blue-900">Ready to begin?</h1>
-      </div>
+      <PageHero
+        badge="Interview Preparation"
+        title="Ready to begin?"
+        subtitle="Review the details below, then start your AI-powered interview"
+      />
 
       {isExpiredOrCancelled && (
         <div

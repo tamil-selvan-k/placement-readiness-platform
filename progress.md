@@ -1,6 +1,6 @@
 # Progress
 
-> **Last updated:** 2026-12-18T10:30:00Z
+> **Last updated:** 2026-12-18T10:38:00Z
 > **Updated by:** claude
 > **Platform version:** 0.15.3 | **SRS:** 1.3 | **Schema:** 1.3.1 | **Phase:** 15
 
@@ -8,9 +8,9 @@
 
 ## Services
 
-### client — `0.15.3` — adversarial audit fixes
+### client — `0.15.3` — UI upgrade to match login page design
 **Tech:** React 19 + TypeScript + Vite + Tailwind v4 + React Router v6 + TanStack Query v5 + Zustand
-**Last change:** 2 bugs fixed — StudentProfile: rotate idempotency UUID when user submits a different key value (prevents false 409 after network-dropped success); useGroupMemberships: add KeyRedeemResponse type (was incorrectly typed as GroupMembership), extract server error detail from AxiosError for display. 0 TS/ESLint errors.
+**Last change:** Full UI upgrade across all pages — new shared `PageHero` component with animated gradient panel matching login page; `pr-` CSS animation system added (gradient-shift, fade-in-up, pulse-ring, float, shimmer); all student, trainer, and admin pages updated with PageHero, staggered entrance animations, hover-lift cards; LandingPage hero upgraded to full gradient panel; NotFoundPage upgraded with glassmorphism card on gradient background. 0 TS/ESLint errors, 53 tests passing.
 
 **Pending:**
 - Move transcription audio path through platform server (architecture compliance)
