@@ -221,3 +221,13 @@ class GroupMembershipDeactivateResponse(BaseModel):
     group_membership_id: uuid.UUID
     membership_status: str
     left_at: datetime
+
+
+class MyGroupMembershipResponse(BaseModel):
+    id: uuid.UUID
+    group_name: str
+    session_name: str
+    institution_name: str
+    access_starts_at: datetime | None
+    access_ends_at: datetime | None
+    status: str

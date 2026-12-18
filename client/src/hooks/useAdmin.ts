@@ -486,6 +486,7 @@ export function useCreditPolicy(): UseQueryResult<CreditPolicy, Error> {
   return useQuery({
     queryKey: ['credit-policy'],
     queryFn: () => api.get<CreditPolicy>('/credits/policy').then((r) => r.data),
+    retry: false,
   })
 }
 
@@ -511,9 +512,13 @@ export interface UsageStats {
   active_wallets: number
 }
 
-export function useCreditUsage(): UseQueryResult<UsageStats, Error> {
+export function useCreditUsage(institutionId?: string): UseQueryResult<UsageStats, Error> {
   return useQuery({
-    queryKey: ['credit-usage'],
-    queryFn: () => api.get<UsageStats>('/credits/usage').then((r) => r.data),
+    queryKey: ['credit-usage', institutionId],
+    queryFn: () =>
+      api
+        .get<UsageStats>('/credits/usage', { params: { institution_id: institutionId } })
+        .then((r) => r.data),
+    enabled: !!institutionId,
   })
 }

@@ -139,7 +139,7 @@ describe('AdminDashboard', () => {
       } as unknown as MR<typeof useInstitutions>
     )
     wrap(<AdminDashboard />)
-    expect(screen.getByText('Stanford University')).toBeInTheDocument()
+    expect(screen.getAllByText('Stanford University').length).toBeGreaterThan(0)
     expect(screen.getByText('ACTIVE')).toBeInTheDocument()
   })
 

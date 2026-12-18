@@ -22,6 +22,7 @@ from app.schemas.sessions import (
     GroupResponse,
     ImportJobResponse,
     ImportPreviewResponse,
+    MyGroupMembershipResponse,
     ScheduleCreate,
     ScheduleResponse,
     SessionCreate,
@@ -162,6 +163,63 @@ async def update(
     session = await get_session(db, session_id)
     await _get_trainer_institution(db, current_user, session.institution_id)
     return await patch_session(db, session_id, session.institution_id, data)
+
+
+# ----- My group memberships (student self-service) -----
+
+
+@router.get("/groups/me", response_model=list[MyGroupMembershipResponse])
+async def get_my_group_memberships(
+    current_user: Any = Depends(require_active_user),
+    db: AsyncSession = Depends(get_db),
+) -> Any:
+    """Return all group memberships for the authenticated student."""
+    import sqlalchemy as _sa
+
+    from app.models.identity import StudentProfile
+    from app.models.institution import Institution, StudentInstitutionMembership
+    from app.models.session import GroupMembership, SessionEnrollment, StudentGroup
+
+    sp_result = await db.execute(
+        select(StudentProfile).where(StudentProfile.user_id == current_user.id)
+    )
+    sp = sp_result.scalar_one_or_none()
+    if sp is None:
+        return []
+
+    rows = await db.execute(
+        select(
+            GroupMembership.id,
+            StudentGroup.name.label("group_name"),
+            TrainingSession.name.label("session_name"),
+            Institution.name.label("institution_name"),
+            StudentGroup.access_starts_at,
+            StudentGroup.access_ends_at,
+            GroupMembership.membership_status,
+        )
+        .join(StudentGroup, GroupMembership.student_group_id == StudentGroup.id)
+        .join(SessionEnrollment, GroupMembership.session_enrollment_id == SessionEnrollment.id)
+        .join(TrainingSession, StudentGroup.training_session_id == TrainingSession.id)
+        .join(
+            StudentInstitutionMembership,
+            SessionEnrollment.student_institution_membership_id == StudentInstitutionMembership.id,
+        )
+        .join(Institution, TrainingSession.institution_id == Institution.id)
+        .where(StudentInstitutionMembership.student_profile_id == sp.id)
+        .order_by(_sa.desc(GroupMembership.id))
+    )
+    return [
+        MyGroupMembershipResponse(
+            id=r.id,
+            group_name=r.group_name,
+            session_name=r.session_name,
+            institution_name=r.institution_name,
+            access_starts_at=r.access_starts_at,
+            access_ends_at=r.access_ends_at,
+            status=r.membership_status.value if hasattr(r.membership_status, "value") else str(r.membership_status),
+        )
+        for r in rows.all()
+    ]
 
 
 # ----- Student groups -----

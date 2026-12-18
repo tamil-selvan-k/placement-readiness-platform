@@ -24,8 +24,7 @@ export interface KeyRedeemResponse {
 export function useGroupMemberships(): UseQueryResult<GroupMembership[], Error> {
   return useQuery({
     queryKey: ['group-memberships'],
-    // TODO: wire to real API once GET /users/me/memberships is implemented
-    queryFn: () => api.get<GroupMembership[]>('/users/me/memberships').then((r) => r.data),
+    queryFn: () => api.get<GroupMembership[]>('/groups/me').then((r) => r.data),
   })
 }
 

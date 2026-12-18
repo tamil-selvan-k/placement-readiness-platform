@@ -8,7 +8,6 @@ import { Spinner } from '../../components/ui/Spinner'
 import {
   useWallet,
   useTransactions,
-  useCreditRequests,
   useRequestCredits,
 } from '../../hooks/useCredits'
 
@@ -22,14 +21,6 @@ function txIcon(type: string) {
 
 function txAmountClass(amount: number): string {
   return amount >= 0 ? 'text-green-700 font-semibold' : 'text-red-700 font-semibold'
-}
-
-function requestStatusChip(status: string): string {
-  switch (status) {
-    case 'APPROVED': return 'bg-green-100 text-green-700'
-    case 'REJECTED': return 'bg-red-100 text-red-700'
-    default: return 'bg-yellow-100 text-yellow-700'
-  }
 }
 
 function formatDate(iso: string): string {
@@ -53,7 +44,6 @@ export default function CreditsPage() {
 
   const { data: wallet, isLoading: walletLoading } = useWallet()
   const { data: txPage, isLoading: txLoading } = useTransactions(page, PAGE_SIZE)
-  const { data: requests = [], isLoading: requestsLoading } = useCreditRequests()
   const { mutate: requestCredits, isPending: submitting, error: submitError } = useRequestCredits()
 
   const handleRequest = (e: React.FormEvent) => {
@@ -226,41 +216,6 @@ export default function CreditsPage() {
         </form>
       </div>
 
-      {/* Requests list */}
-      <div className="bg-white rounded-2xl shadow-sm border border-blue-100 p-6">
-        <h2 className="text-base font-semibold text-blue-900 mb-4">My credit requests</h2>
-        {requestsLoading ? (
-          <div className="flex justify-center py-4">
-            <Spinner />
-          </div>
-        ) : requests.length === 0 ? (
-          <p className="text-sm text-gray-400">No credit requests yet.</p>
-        ) : (
-          <ul className="divide-y divide-blue-50">
-            {requests.map((req) => (
-              <li key={req.id} className="py-3">
-                <div className="flex items-start justify-between">
-                  <div>
-                    <div className="flex items-center gap-2 mb-1">
-                      <span className="font-semibold text-blue-900">+{req.amount} credits</span>
-                      <span
-                        className={`text-xs font-semibold px-3 py-0.5 rounded-full ${requestStatusChip(req.status)}`}
-                      >
-                        {req.status}
-                      </span>
-                    </div>
-                    <p className="text-sm text-gray-600">{req.reason}</p>
-                    {req.review_note && (
-                      <p className="text-xs text-gray-400 mt-1">Note: {req.review_note}</p>
-                    )}
-                  </div>
-                  <p className="text-xs text-gray-400">{formatDate(req.created_at)}</p>
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
     </PageContainer>
   )
 }

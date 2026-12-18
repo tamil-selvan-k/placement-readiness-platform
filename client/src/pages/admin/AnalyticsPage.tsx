@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { TrendingUp, CreditCard, Wallet, Building2 } from 'lucide-react'
 import { PageContainer } from '../../components/layout/PageContainer'
 import { Spinner } from '../../components/ui/Spinner'
@@ -26,8 +27,9 @@ function formatDate(iso: string): string {
 }
 
 export default function AnalyticsPage() {
-  const { data: usage, isLoading: usageLoading } = useCreditUsage()
+  const [selectedInstitutionId, setSelectedInstitutionId] = useState<string>('')
   const { data: institutions, isLoading: instLoading } = useInstitutions()
+  const { data: usage, isLoading: usageLoading } = useCreditUsage(selectedInstitutionId || undefined)
 
   const statCards = [
     {
@@ -71,6 +73,25 @@ export default function AnalyticsPage() {
           Super Admin
         </p>
         <h1 className="text-3xl font-bold text-slate-900">Analytics</h1>
+      </div>
+
+      {/* Institution selector for credit usage */}
+      <div className="flex items-center gap-3 mb-6">
+        <label htmlFor="analytics-inst-select" className="text-sm font-medium text-slate-600 shrink-0">
+          Institution
+        </label>
+        <select
+          id="analytics-inst-select"
+          value={selectedInstitutionId}
+          onChange={(e) => setSelectedInstitutionId(e.target.value)}
+          className="text-sm border border-slate-200 rounded-lg px-3 py-1.5 bg-white text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer"
+        >
+          <option value="">— select institution —</option>
+          {institutions?.map((inst) => (
+            <option key={inst.id} value={inst.id}>{inst.name}</option>
+          ))}
+        </select>
+        {instLoading && <Spinner size="sm" />}
       </div>
 
       {/* Credit usage stat cards */}

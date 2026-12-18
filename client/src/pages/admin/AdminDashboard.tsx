@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   Building2,
@@ -78,11 +79,12 @@ function UsageSparkline() {
 }
 
 export default function AdminDashboard() {
+  const [selectedInstitutionId, setSelectedInstitutionId] = useState<string>('')
   const { data: institutions, isLoading: instLoading } = useInstitutions()
   const { data: trainers, isLoading: trainersLoading } = useAllUsers('TRAINER')
   const { data: students, isLoading: studentsLoading } = useAllUsers('STUDENT')
   const { data: transfers, isLoading: transfersLoading } = useTransfers()
-  const { data: usage, isLoading: usageLoading } = useCreditUsage()
+  const { data: usage, isLoading: usageLoading } = useCreditUsage(selectedInstitutionId || undefined)
 
   const pendingTransfers = transfers?.filter((t) => t.transfer_status === 'PENDING') ?? []
 
@@ -93,6 +95,24 @@ export default function AdminDashboard() {
           Super Admin
         </p>
         <h1 className="text-3xl font-bold text-slate-900">Dashboard</h1>
+      </div>
+
+      {/* Institution selector for credit usage */}
+      <div className="flex items-center gap-3 mb-4">
+        <label htmlFor="admin-inst-select" className="text-sm font-medium text-slate-600 shrink-0">
+          Institution
+        </label>
+        <select
+          id="admin-inst-select"
+          value={selectedInstitutionId}
+          onChange={(e) => setSelectedInstitutionId(e.target.value)}
+          className="text-sm border border-slate-200 rounded-lg px-3 py-1.5 bg-white text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer"
+        >
+          <option value="">— select institution —</option>
+          {institutions?.map((inst) => (
+            <option key={inst.id} value={inst.id}>{inst.name}</option>
+          ))}
+        </select>
       </div>
 
       {/* Stats row */}
