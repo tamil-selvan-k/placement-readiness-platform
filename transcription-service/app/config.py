@@ -59,3 +59,11 @@ class TranscriptionConfig(BaseSettings):
 
     # P2-1: Model warm-up
     warmup_on_startup: bool = Field(default=False)
+
+    # Security: allowlist of permitted model IDs (empty = any model allowed, dev only)
+    # e.g. TRANSCRIPTION_ALLOWED_MODEL_IDS=["large-v3","medium"]
+    allowed_model_ids: list[str] = Field(default=[])
+
+    # Security: allow callers to supply initial_prompt (disabled by default)
+    # Enable only for trusted internal callers that need Whisper prompt injection.
+    allow_initial_prompt: bool = Field(default=False)

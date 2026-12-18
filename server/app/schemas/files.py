@@ -61,3 +61,10 @@ class AttachmentResponse(BaseModel):
     deleted_at: datetime | None
 
     model_config = {"from_attributes": True}
+
+
+class PaginatedAttachmentsResponse(BaseModel):
+    items: list[AttachmentResponse]
+    total: int
+    limit: int
+    offset: int

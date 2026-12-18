@@ -53,6 +53,7 @@ def mock_db() -> AsyncMock:
 def mock_redis() -> AsyncMock:
     r = AsyncMock()
     r.setex = AsyncMock(return_value=True)
+    r.eval = AsyncMock(return_value=1)
     r.get = AsyncMock(return_value=None)
     r.delete = AsyncMock(return_value=1)
     return r
@@ -417,14 +418,15 @@ class TestInterviewStateManager:
     ) -> None:
         import json
 
-        existing = {"current_section": "INTRODUCTION", "current_sequence": 1}
-        mock_redis.get.return_value = json.dumps(existing)
-        await state_manager.update_state(str(uuid.uuid4()), {"current_sequence": 2})
-        # setex should have been called with merged state
-        call_args = mock_redis.setex.call_args
-        stored = json.loads(call_args[0][2])
-        assert stored["current_sequence"] == 2
-        assert stored["current_section"] == "INTRODUCTION"
+        attempt_id = str(uuid.uuid4())
+        mutation = {"current_sequence": 2}
+        await state_manager.update_state(attempt_id, mutation)
+        # merge is done atomically server-side by the Lua script; verify eval was
+        # called with the correct key and mutation JSON
+        mock_redis.eval.assert_called_once()
+        call_args = mock_redis.eval.call_args[0]
+        assert f"interview:state:{attempt_id}" in call_args
+        assert json.loads(call_args[call_args.index(f"interview:state:{attempt_id}") + 1]) == mutation
 
     @pytest.mark.asyncio
     async def test_clear_deletes_key(

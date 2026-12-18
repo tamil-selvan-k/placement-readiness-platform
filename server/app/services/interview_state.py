@@ -9,6 +9,21 @@ logger = logging.getLogger(__name__)
 
 _STATE_TTL_SECONDS = 7200  # 2 hours
 
+# Atomic read-merge-write via Lua so concurrent updates never clobber each other.
+_UPDATE_STATE_LUA = """
+local raw = redis.call("GET", KEYS[1])
+local state = {}
+if raw ~= false then
+    state = cjson.decode(raw)
+end
+local mutation = cjson.decode(ARGV[1])
+for k, v in pairs(mutation) do
+    state[k] = v
+end
+redis.call("SETEX", KEYS[1], tonumber(ARGV[2]), cjson.encode(state))
+return 1
+"""
+
 
 def _key(attempt_id: uuid.UUID | str) -> str:
     return f"interview:state:{attempt_id}"
@@ -57,15 +72,13 @@ class InterviewStateManager:
         return json.loads(raw)  # type: ignore[no-any-return]
 
     async def update_state(self, attempt_id: uuid.UUID | str, mutation: dict[str, Any]) -> None:
-        """Merge *mutation* into the existing state dict."""
-        state = await self.get_state(attempt_id)
-        if state is None:
-            state = {}
-        state.update(mutation)
-        await self._redis.setex(
+        """Merge *mutation* into the existing state dict (atomic Lua script)."""
+        await self._redis.eval(
+            _UPDATE_STATE_LUA,
+            1,
             _key(attempt_id),
-            _STATE_TTL_SECONDS,
-            json.dumps(state),
+            json.dumps(mutation),
+            str(_STATE_TTL_SECONDS),
         )
 
     async def clear(self, attempt_id: uuid.UUID | str) -> None:

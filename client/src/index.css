@@ -55,3 +55,20 @@ body {
 #root {
   min-height: 100vh;
 }
+
+button,
+[role="button"],
+a[href],
+label[for],
+select,
+summary,
+[tabindex]:not([tabindex="-1"]) {
+  cursor: pointer;
+}
+
+button:disabled,
+input:disabled,
+select:disabled,
+textarea:disabled {
+  cursor: not-allowed;
+}

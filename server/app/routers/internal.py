@@ -16,14 +16,36 @@ import logging
 import uuid as _uuid_module
 
 import sqlalchemy as sa
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel
 
+from app.config import get_settings
 from app.database import async_session_factory
 from app.models.enums import FileScanStatus, FileUploadStatus
 from app.models.file import FileAsset
 
-router = APIRouter(prefix="/internal", tags=["internal"])
+
+async def _require_internal_secret(
+    x_internal_token: str | None = Header(default=None, alias="X-Internal-Token"),
+) -> None:
+    """Guard internal endpoints with a shared secret.
+
+    In dev mode (INTERNAL_API_SECRET is empty) all requests pass through —
+    the network layer (loopback-only binding) is the sole guard.
+    In production, callers must supply the correct X-Internal-Token header.
+    """
+    settings = get_settings()
+    if not settings.INTERNAL_API_SECRET:
+        return
+    if x_internal_token != settings.INTERNAL_API_SECRET:
+        raise HTTPException(status_code=401, detail="Invalid internal token")
+
+
+router = APIRouter(
+    prefix="/internal",
+    tags=["internal"],
+    dependencies=[Depends(_require_internal_secret)],
+)
 log = logging.getLogger(__name__)
 
 

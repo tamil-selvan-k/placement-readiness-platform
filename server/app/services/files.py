@@ -55,6 +55,12 @@ async def create_presign(
         raise ValidationError(f"MIME type '{mime_type}' is not allowed")
 
     settings = get_settings()
+
+    if size_bytes is not None and size_bytes > settings.AV_MAX_FILE_BYTES:
+        raise ValidationError(
+            f"Requested file size {size_bytes} exceeds the maximum allowed "
+            f"{settings.AV_MAX_FILE_BYTES} bytes"
+        )
     backend = get_storage_backend()
     expires_in = settings.S3_PRESIGN_EXPIRY_SECONDS
     expires_at = datetime.now(UTC) + timedelta(seconds=expires_in)
@@ -204,6 +210,8 @@ async def upload_file(
         raise ValidationError(f"File exceeds maximum size of {MAX_FILE_SIZE // (1024*1024)} MB")
 
     mime_type = file.content_type or "application/octet-stream"
+    if mime_type not in ALLOWED_MIME_TYPES:
+        raise ValidationError(f"MIME type '{mime_type}' is not allowed")
     checksum = hashlib.sha256(content).hexdigest()
 
     backend = get_storage_backend()

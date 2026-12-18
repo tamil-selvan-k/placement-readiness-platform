@@ -79,7 +79,11 @@ async def _authenticate_ws_token(
     raw_sub = payload.get("sub")
     if not raw_sub:
         raise UnauthorizedError("Invalid token payload")
-    user_id: str = str(raw_sub)
+    try:
+        user_uuid = uuid.UUID(str(raw_sub))
+    except (ValueError, AttributeError) as exc:
+        raise UnauthorizedError("Invalid token payload: sub is not a valid UUID") from exc
+    user_id: str = str(user_uuid)
 
     result = await db.execute(select(AppUser).where(AppUser.id == user_id))
     user = result.scalar_one_or_none()
@@ -785,15 +789,24 @@ async def interview_ws(
     await websocket.accept()
 
     # 3. Single-active-connection enforcement (§8.6)
-    # Read current lock + local registry BEFORE claiming the slot.
+    # Snapshot same-instance registry before claiming the slot.
     conn_id = str(uuid.uuid4())
-    existing_lock: bytes | str | None = await redis.get(_lock_key(attempt_id))
     existing = _active_ws.get(attempt_id)
 
+    # Atomically claim the Redis lock and retrieve the previous holder's conn_id
+    # in a single SET … EX … GET command (Redis ≥ 6.2).  This eliminates the
+    # GET + SETEX TOCTOU window where two instances could both see no lock and
+    # both proceed.
+    # decode_responses=True means the pool returns str, but mypy sees the broader
+    # overload signature (bool | str | bytes | None); narrow at runtime is safe.
+    _raw_old = await redis.set(
+        _lock_key(attempt_id), conn_id, ex=_WS_LOCK_TTL, get=True
+    )
+    existing_lock_conn_id: str | None = str(_raw_old) if _raw_old else None
+
     # Claim the slot FIRST so that _on_disconnect of the kicked connection sees the
-    # new conn_id and skips the pause/grace-period path (Fix 1 — atomic dict update).
+    # new conn_id and skips the pause/grace-period path.
     _active_ws[attempt_id] = (websocket, conn_id)
-    await redis.setex(_lock_key(attempt_id), _WS_LOCK_TTL, conn_id)
 
     if existing is not None:
         # Same-instance kick: directly close the old WebSocket.
@@ -805,13 +818,13 @@ async def interview_ws(
         )
         with contextlib.suppress(Exception):
             await old_ws.close(code=4000)
-    elif existing_lock is not None:
+    elif existing_lock_conn_id is not None:
         # Cross-instance duplicate: publish a kick signal so the other server
-        # instance closes its WebSocket (Fix 2 — Redis pub/sub kick).
+        # instance closes its WebSocket.
         logger.warning(
             "Cross-instance duplicate WebSocket for attempt %s (lock=%s); claiming lock.",
             attempt_id,
-            existing_lock.decode() if isinstance(existing_lock, bytes) else existing_lock,
+            existing_lock_conn_id,
         )
         with contextlib.suppress(Exception):
             await redis.publish(

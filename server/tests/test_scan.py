@@ -463,8 +463,24 @@ async def test_scan_worker_marks_failed_after_max_attempts() -> None:
 # ---------------------------------------------------------------------------
 
 
+@pytest.fixture()
+def _no_internal_secret(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Clear INTERNAL_API_SECRET so internal endpoint tests bypass the auth guard.
+
+    The .env may set a non-empty value; tests call the endpoint directly and
+    should not need to supply the token.
+    """
+    from unittest.mock import MagicMock
+
+    from app.routers import internal as _internal_mod
+
+    mock_settings = MagicMock()
+    mock_settings.INTERNAL_API_SECRET = ""
+    monkeypatch.setattr(_internal_mod, "get_settings", lambda: mock_settings)
+
+
 @pytest.mark.asyncio
-async def test_internal_endpoint_updates_scan_status() -> None:
+async def test_internal_endpoint_updates_scan_status(_no_internal_secret: None) -> None:
     """POST /internal/files/{asset_id}/scan-result updates scan_status to CLEAN."""
     from httpx import ASGITransport, AsyncClient
 
@@ -506,7 +522,7 @@ async def test_internal_endpoint_updates_scan_status() -> None:
 
 
 @pytest.mark.asyncio
-async def test_internal_endpoint_quarantine_sets_upload_failed() -> None:
+async def test_internal_endpoint_quarantine_sets_upload_failed(_no_internal_secret: None) -> None:
     """QUARANTINED scan sets upload_status to FAILED."""
     from httpx import ASGITransport, AsyncClient
 
@@ -553,7 +569,7 @@ async def test_internal_endpoint_quarantine_sets_upload_failed() -> None:
 
 
 @pytest.mark.asyncio
-async def test_internal_endpoint_idempotent_double_clean() -> None:
+async def test_internal_endpoint_idempotent_double_clean(_no_internal_secret: None) -> None:
     """Calling the endpoint twice with CLEAN returns 200 both times."""
     from httpx import ASGITransport, AsyncClient
 
@@ -693,7 +709,7 @@ async def test_duplicate_file_uploaded_event_idempotency_key() -> None:
 
 
 @pytest.mark.asyncio
-async def test_scan_result_endpoint_idempotent_same_status() -> None:
+async def test_scan_result_endpoint_idempotent_same_status(_no_internal_secret: None) -> None:
     """Sending the same terminal status twice returns 200 both times, commits once."""
     from httpx import ASGITransport, AsyncClient
 
@@ -755,7 +771,7 @@ async def test_scan_result_endpoint_idempotent_same_status() -> None:
 
 
 @pytest.mark.asyncio
-async def test_scan_result_endpoint_contradictory_status() -> None:
+async def test_scan_result_endpoint_contradictory_status(_no_internal_secret: None) -> None:
     """CLEAN already set, then QUARANTINED received → 409; scan_status unchanged."""
     from httpx import ASGITransport, AsyncClient
 
@@ -803,7 +819,7 @@ async def test_scan_result_endpoint_contradictory_status() -> None:
 
 
 @pytest.mark.asyncio
-async def test_scan_result_endpoint_failed_then_clean() -> None:
+async def test_scan_result_endpoint_failed_then_clean(_no_internal_secret: None) -> None:
     """FAILED already set, then CLEAN received → 200 and scan_status updated (recovery)."""
     from httpx import ASGITransport, AsyncClient
 

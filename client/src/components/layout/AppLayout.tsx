@@ -13,6 +13,7 @@ import {
   HelpCircle,
   BarChart3,
   ArrowLeftRight,
+  Paperclip,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { Sidebar } from './Sidebar'
@@ -33,6 +34,7 @@ const navItems: NavItem[] = [
   { label: 'Interviews', href: '/student/interviews', icon: BookOpen, roles: ['STUDENT'] },
   { label: 'Credits', href: '/student/credits', icon: CreditCard, roles: ['STUDENT'] },
   { label: 'Recommendations', href: '/student/recommendations', icon: HelpCircle, roles: ['STUDENT'] },
+  { label: 'Files', href: '/student/files', icon: Paperclip, roles: ['STUDENT'] },
 
   { label: 'Dashboard', href: '/trainer/', icon: LayoutDashboard, roles: ['TRAINER'] },
   { label: 'Sessions', href: '/trainer/sessions', icon: Calendar, roles: ['TRAINER'] },

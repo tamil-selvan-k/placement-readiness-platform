@@ -256,8 +256,6 @@ async def generate_interview_plan(
     *institution_id* is used to tenant-scope question bank lookups: only GLOBAL
     banks and banks owned by the given institution are considered.
     """
-    from sqlalchemy import or_
-
     duration_minutes = config_snapshot.get("default_duration_minutes", 30)
     total_seconds = duration_minutes * 60
     max_fu_q = config_snapshot.get("max_followups_per_question", 2)
@@ -276,38 +274,46 @@ async def generate_interview_plan(
     per_section_time = total_seconds // max(len(enabled_sections), 1)
 
     sections: list[dict[str, Any]] = []
+
+    # Batch-load question banks and items in two queries instead of N+1.
+    bank_items_by_section: dict[str, list[str]] = {s: [] for s in enabled_sections}
+    if job_role_id is not None:
+        from sqlalchemy import or_
+
+        scope_filter = or_(
+            QuestionBank.scope_type == QuestionBankScope.GLOBAL,
+            QuestionBank.institution_id == institution_id,
+        )
+        banks_result = await db.execute(
+            select(QuestionBank).where(
+                QuestionBank.job_role_id == uuid.UUID(job_role_id),
+                QuestionBank.bank_status == BankStatus.PUBLISHED,
+                scope_filter,
+            )
+        )
+        banks = list(banks_result.scalars().all())
+        if banks:
+            bank_ids = [b.id for b in banks]
+            items_result = await db.execute(
+                select(QuestionBankItem).where(
+                    QuestionBankItem.question_bank_id.in_(bank_ids),
+                    QuestionBankItem.is_mandatory.is_(True),
+                )
+            )
+            # Deduplicate mandatory IDs per section (overlapping banks may share items).
+            seen: dict[str, set[str]] = {s: set() for s in enabled_sections}
+            for item in items_result.scalars().all():
+                q_str = str(item.question_id)
+                for s in enabled_sections:
+                    if q_str not in seen[s]:
+                        seen[s].add(q_str)
+                        bank_items_by_section[s].append(q_str)
+
     for section_code in enabled_sections:
-        mandatory_ids: list[str] = []
-
-        if job_role_id is not None:
-            # Fetch mandatory question IDs from published banks matching this job_role,
-            # scoped to GLOBAL banks or banks owned by the current institution.
-            scope_filter = or_(
-                QuestionBank.scope_type == QuestionBankScope.GLOBAL,
-                QuestionBank.institution_id == institution_id,
-            )
-            banks_result = await db.execute(
-                select(QuestionBank).where(
-                    QuestionBank.job_role_id == uuid.UUID(job_role_id),
-                    QuestionBank.bank_status == BankStatus.PUBLISHED,
-                    scope_filter,
-                )
-            )
-            banks = list(banks_result.scalars().all())
-            for bank in banks:
-                items_result = await db.execute(
-                    select(QuestionBankItem).where(
-                        QuestionBankItem.question_bank_id == bank.id,
-                        QuestionBankItem.is_mandatory.is_(True),
-                    )
-                )
-                for item in items_result.scalars().all():
-                    mandatory_ids.append(str(item.question_id))
-
         sections.append(
             {
                 "section_code": section_code,
-                "mandatory_question_ids": mandatory_ids,
+                "mandatory_question_ids": bank_items_by_section[section_code],
                 "ai_generated_slots": 2,
                 "max_followups_per_question": max_fu_q,
                 "max_followups_per_section": max_fu_s,
@@ -371,13 +377,13 @@ async def _check_eligibility(
     if gm_result.scalar_one_or_none() is not None:
         return FundingSource.INSTITUTION
 
-    # Check self-service credits
+    # Check self-service credits — row lock prevents concurrent double-spend
     from app.models.credit import StudentCreditWallet
 
     wallet_result = await db.execute(
-        select(StudentCreditWallet).where(
-            StudentCreditWallet.student_profile_id == student_profile_id
-        )
+        select(StudentCreditWallet)
+        .where(StudentCreditWallet.student_profile_id == student_profile_id)
+        .with_for_update()
     )
     wallet = wallet_result.scalar_one_or_none()
     if wallet is not None and wallet.balance_credits >= 1:

@@ -16,6 +16,7 @@ import NewInterviewPage from '../pages/student/NewInterviewPage'
 import ReportPage from '../pages/student/ReportPage'
 import CreditsPage from '../pages/student/CreditsPage'
 import RecommendationsPage from '../pages/student/RecommendationsPage'
+import FilesPage from '../pages/student/FilesPage'
 
 import TrainerDashboard from '../pages/trainer/TrainerDashboard'
 import SessionsPage from '../pages/trainer/SessionsPage'
@@ -62,6 +63,7 @@ export const router = createBrowserRouter([
       { path: 'reports/:id', element: <ReportPage /> },
       { path: 'credits', element: <CreditsPage /> },
       { path: 'recommendations', element: <RecommendationsPage /> },
+      { path: 'files', element: <FilesPage /> },
     ],
   },
   {

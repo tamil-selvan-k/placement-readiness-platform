@@ -185,7 +185,9 @@ async def redeem_group_key(
                     raise NotFoundError("StudentGroup", str(existing_gm.student_group_id))
                 return _build_redeem_response(existing_gm, group_obj.training_session_id)
     key_result = await db.execute(
-        select(TemporaryGroupKey).where(TemporaryGroupKey.key_hash == key_hash)
+        select(TemporaryGroupKey)
+        .where(TemporaryGroupKey.key_hash == key_hash)
+        .with_for_update()
     )
     key = key_result.scalar_one_or_none()
     if key is None:

@@ -14,6 +14,7 @@ Returns 429 with ``Retry-After: 60`` when the limit is exceeded.
 """
 
 import base64
+import ipaddress
 import json
 import logging
 import time
@@ -97,11 +98,30 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
 
 
 def _client_ip(request: Request) -> str:
-    """Return the best-guess client IP address."""
+    """Return best-guess client IP, only trusting X-Forwarded-For from known proxy CIDRs.
+
+    When TRUSTED_PROXY_CIDRS is empty (default), the peer address is returned
+    directly — X-Forwarded-For is never trusted, preventing rate-limit bypass
+    via spoofed headers.  Set TRUSTED_PROXY_CIDRS to your load-balancer CIDRs
+    in production to enable header-based IP extraction.
+    """
+    settings = get_settings()
+    peer_ip = request.client.host if request.client else "unknown"
+
     forwarded = request.headers.get("X-Forwarded-For")
-    if forwarded:
-        return forwarded.split(",")[0].strip()
-    return request.client.host if request.client else "unknown"
+    if forwarded and settings.TRUSTED_PROXY_CIDRS:
+        try:
+            peer_addr = ipaddress.ip_address(peer_ip)
+            trusted = any(
+                peer_addr in ipaddress.ip_network(cidr, strict=False)
+                for cidr in settings.TRUSTED_PROXY_CIDRS
+            )
+            if trusted:
+                return forwarded.split(",")[0].strip()
+        except ValueError:
+            pass  # malformed peer IP or CIDR — fall through to peer_ip
+
+    return peer_ip
 
 
 def _get_redis() -> aioredis.Redis:

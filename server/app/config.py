@@ -76,6 +76,13 @@ class Settings(BaseSettings):
     # Rate limiting
     RATE_LIMIT_DEFAULT_RPM: int = 100   # requests/minute per IP
     RATE_LIMIT_WS_RPM: int = 10        # WebSocket connections/minute per user
+    # Trusted reverse-proxy CIDRs for X-Forwarded-For (empty = trust none)
+    # e.g. TRUSTED_PROXY_CIDRS=["10.0.0.0/8","172.16.0.0/12"]
+    TRUSTED_PROXY_CIDRS: list[str] = []
+
+    # Internal API secret for loopback endpoints (empty = dev mode, no auth)
+    # Set a strong random value in production via INTERNAL_API_SECRET env var.
+    INTERNAL_API_SECRET: str = ""
 
     # File storage — S3 is the only supported backend.
     # STORAGE_BACKEND is accepted for backwards-compat with existing .env files but

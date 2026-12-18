@@ -21,6 +21,24 @@ log = logging.getLogger("app.access")
 # Paths exempt from access logging (still get a request ID)
 _SKIP_LOG_PATHS: frozenset[str] = frozenset({"/", "/health"})
 
+# Query params that must never appear in logs (e.g. WebSocket auth fallback)
+_REDACT_PARAMS: frozenset[str] = frozenset({"token", "access_token"})
+
+
+def _redact_url(url: str) -> str:
+    """Strip sensitive query parameters from a URL string before logging."""
+    if "?" not in url:
+        return url
+    path, _, query = url.partition("?")
+    kept: list[str] = []
+    for part in query.split("&"):
+        key = part.split("=", 1)[0]
+        if key in _REDACT_PARAMS:
+            kept.append(f"{key}=REDACTED")
+        else:
+            kept.append(part)
+    return f"{path}?{'&'.join(kept)}"
+
 
 class RequestLoggingMiddleware(BaseHTTPMiddleware):
     """Log every inbound request and attach ``X-Request-Id`` to responses.
@@ -49,7 +67,7 @@ class RequestLoggingMiddleware(BaseHTTPMiddleware):
             log.info(
                 "%s %s %d %.1fms request_id=%s",
                 request.method,
-                request.url.path,
+                _redact_url(str(request.url)),
                 response.status_code,
                 duration_ms,
                 request_id,

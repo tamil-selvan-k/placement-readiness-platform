@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 import sqlalchemy as sa
-from fastapi import APIRouter, BackgroundTasks, Depends, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, Query, UploadFile
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -19,6 +19,7 @@ from app.schemas.files import (
     AttachmentResponse,
     ConfirmResponse,
     FileUploadResponse,
+    PaginatedAttachmentsResponse,
     PresignRequest,
     PresignResponse,
 )
@@ -136,19 +137,30 @@ async def confirm(
 # ---------------------------------------------------------------------------
 
 
-@router.get("", response_model=list[AttachmentResponse])
+@router.get("", response_model=PaginatedAttachmentsResponse)
 async def list_attachments(
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
     current_user: Any = Depends(require_active_user),
     db: AsyncSession = Depends(get_db),
 ) -> Any:
-    """List all non-deleted file assets uploaded by the current user."""
+    """List non-deleted file assets uploaded by the current user (paginated)."""
+    base_where = (
+        FileAsset.uploaded_by_user_id == current_user.id,
+        FileAsset.deleted_at.is_(None),
+    )
+
+    count_result = await db.execute(
+        sa.select(sa.func.count()).select_from(FileAsset).where(*base_where)
+    )
+    total: int = count_result.scalar_one()
+
     result = await db.execute(
         sa.select(FileAsset)
-        .where(
-            FileAsset.uploaded_by_user_id == current_user.id,
-            FileAsset.deleted_at.is_(None),
-        )
+        .where(*base_where)
         .order_by(FileAsset.created_at.desc())
+        .offset(offset)
+        .limit(limit)
     )
     assets = result.scalars().all()
     out = []
@@ -166,7 +178,7 @@ async def list_attachments(
                 deleted_at=a.deleted_at,
             )
         )
-    return out
+    return PaginatedAttachmentsResponse(items=out, total=total, limit=limit, offset=offset)
 
 
 @router.get("/{asset_id}", response_model=AttachmentResponse)

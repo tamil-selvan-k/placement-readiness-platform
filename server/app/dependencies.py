@@ -63,9 +63,14 @@ async def get_current_user(
     if not user_id:
         raise UnauthorizedError("Invalid token payload")
 
+    try:
+        user_uuid = uuid.UUID(str(user_id))
+    except (ValueError, AttributeError) as exc:
+        raise UnauthorizedError("Invalid token payload: sub is not a valid UUID") from exc
+
     from app.models.identity import AppUser
 
-    result = await db.execute(select(AppUser).where(AppUser.id == user_id))
+    result = await db.execute(select(AppUser).where(AppUser.id == user_uuid))
     user = result.scalar_one_or_none()
 
     if user is None:
@@ -138,9 +143,14 @@ async def get_optional_user(
     if not user_id:
         return None
 
+    try:
+        user_uuid = uuid.UUID(str(user_id))
+    except (ValueError, AttributeError):
+        return None
+
     from app.models.identity import AppUser
 
-    result = await db.execute(select(AppUser).where(AppUser.id == user_id))
+    result = await db.execute(select(AppUser).where(AppUser.id == user_uuid))
     return result.scalar_one_or_none()
 
 
