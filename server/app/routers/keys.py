@@ -95,13 +95,21 @@ async def create_key(
 
     if UserRoleCode.SUPER_ADMIN in roles:
         session_obj, group = await _resolve_institution_for_group(db, group_id)
-        # Use a placeholder trainer_profile_id for super admin
-        tp_result = await db.execute(select(TrainerProfile).limit(1))
+        institution_id = session_obj.institution_id
+        # Prefer the Super Admin's own trainer profile for correct audit attribution.
+        # Fall back to the first available trainer profile only if the Super Admin
+        # has not been assigned a trainer profile (a known DB-schema constraint:
+        # issued_by_trainer_id is NOT NULL on temporary_group_key).
+        tp_result = await db.execute(
+            select(TrainerProfile).where(TrainerProfile.user_id == current_user.id)
+        )
         tp = tp_result.scalar_one_or_none()
+        if tp is None:
+            tp_result = await db.execute(select(TrainerProfile).limit(1))
+            tp = tp_result.scalar_one_or_none()
         if tp is None:
             raise ForbiddenError("No trainer profile available")
         trainer_profile_id = tp.id
-        institution_id = session_obj.institution_id
     else:
         tp = await _get_trainer_profile(db, current_user)
         session_obj, group = await _resolve_institution_for_group(db, group_id)

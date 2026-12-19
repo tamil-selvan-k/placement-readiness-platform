@@ -1404,7 +1404,7 @@ Table evaluation_result {
   id uuid [pk, not null, default: `gen_random_uuid()`]
   interview_attempt_id uuid [not null, ref: > interview_attempt.id]
   evaluation_type evaluation_type [not null]
-  evaluation_rubric_id uuid [not null, ref: > evaluation_rubric.id]
+  evaluation_rubric_id uuid [ref: > evaluation_rubric.id]
   revision_number int [not null, default: 1]
   score numeric(5,2)
   evaluation_status evaluation_status [not null, default: 'QUEUED']

@@ -3,7 +3,7 @@
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 # ----- Training sessions -----
 
@@ -99,6 +99,10 @@ class KeyRedeemRequest(BaseModel):
     email: str | None = None
     password: str | None = None
     display_name: str | None = None
+    # Optional idempotency key — if provided, a duplicate redemption by the same
+    # client returns the original result instead of raising ConflictError.
+    # Must be ≤ 160 chars to match the DB column size (String(160)).
+    idempotency_key: str | None = Field(default=None, max_length=160)
 
 
 class KeyRedeemResponse(BaseModel):
@@ -217,3 +221,13 @@ class GroupMembershipDeactivateResponse(BaseModel):
     group_membership_id: uuid.UUID
     membership_status: str
     left_at: datetime
+
+
+class MyGroupMembershipResponse(BaseModel):
+    id: uuid.UUID
+    group_name: str
+    session_name: str
+    institution_name: str
+    access_starts_at: datetime | None
+    access_ends_at: datetime | None
+    status: str

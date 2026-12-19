@@ -30,7 +30,7 @@ def _validate_audio_buffer(audio_bytes: bytes) -> str | None:
     """Validate accumulated audio buffer. Returns error message or None if valid."""
     config = get_config()
     try:
-        fmt = AudioValidator.validate_format(audio_bytes)
+        fmt = AudioValidator.validate_format(audio_bytes, config.audio_accepted_formats)
         if fmt not in config.audio_accepted_formats:
             return f"Unsupported audio format: {fmt}"
     except ValueError as exc:
@@ -190,14 +190,40 @@ async def ws_transcribe(websocket: WebSocket) -> None:
                 elif text.startswith("{"):
                     try:
                         params = json.loads(text)
+
+                        new_initial_prompt = params.get(
+                            "initial_prompt", request.initial_prompt
+                        )
+                        if new_initial_prompt is not None and not config.allow_initial_prompt:
+                            await _send_json(
+                                websocket,
+                                {
+                                    "type": "error",
+                                    "detail": "initial_prompt is disabled on this service",
+                                },
+                            )
+                            continue
+
+                        resolved_model = params.get("model", request.model_id)
+                        if (
+                            config.allowed_model_ids
+                            and resolved_model not in config.allowed_model_ids
+                        ):
+                            await _send_json(
+                                websocket,
+                                {
+                                    "type": "error",
+                                    "detail": f"Model '{resolved_model}' is not allowed",
+                                },
+                            )
+                            continue
+
                         request = TranscriptionRequest(
-                            model_id=params.get("model", request.model_id),
+                            model_id=resolved_model,
                             language=params.get("language", request.language),
                             temperature=params.get("temperature", request.temperature),
                             vad_filter=params.get("vad_filter", request.vad_filter),
-                            initial_prompt=params.get(
-                                "initial_prompt", request.initial_prompt
-                            ),
+                            initial_prompt=new_initial_prompt,
                         )
                         await _send_json(
                             websocket,

@@ -147,6 +147,7 @@ class InterviewAttempt(Base):
     resume_file_asset_id: Mapped[str | None] = mapped_column(
         sa.Uuid, ForeignKey("file_asset.id"), nullable=True
     )
+    context_checkpoint: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
 
     __table_args__ = (
         UniqueConstraint("interview_assignment_id", "attempt_number", name="uq_attempt_assignment_number"),

@@ -1,0 +1,306 @@
+"""Phase 10 — ReportAgent: post-evaluation report and recommendation generation."""
+
+import hashlib
+import json
+import logging
+import uuid
+from datetime import UTC, datetime
+from typing import Any
+
+from pydantic import BaseModel
+from sqlalchemy import or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.config import get_settings
+from app.models.ai import LLMRun
+from app.models.enums import (
+    AsyncStatus,
+    EvaluationType,
+    LLMOperationType,
+    RecommendationStatus,
+    ReportSnapshotStatus,
+    ReportStatus,
+)
+from app.models.evaluation import EvaluationDimensionResult, EvaluationResult
+from app.models.interview import InterviewAttempt
+from app.models.recommendation import LearningResource, StudentRecommendation
+from app.models.report import InterviewReport
+from app.services.agent import AgentRunner, ToolDefinition
+from app.services.llm import _PROVIDER_DEFAULTS, LLMError, create_llm_adapter
+from app.services.prompts import get_or_create_template
+
+logger = logging.getLogger(__name__)
+
+
+# ---------------------------------------------------------------------------
+# Pydantic output schemas
+# ---------------------------------------------------------------------------
+
+class RecommendationItem(BaseModel):
+    competency_name: str
+    recommendation_text: str
+    rationale: str
+    priority: int = 3
+
+
+class ReportAgentOutput(BaseModel):
+    executive_summary: str
+    strengths: list[str]
+    areas_for_improvement: list[str]
+    knowledge_gaps: list[str]
+    recommendations: list[RecommendationItem] = []
+    speech_feedback_summary: str = ""
+
+
+# ---------------------------------------------------------------------------
+# Tool implementations
+# ---------------------------------------------------------------------------
+
+def _make_tools(db: AsyncSession, attempt_id: str) -> list[ToolDefinition]:
+
+    async def get_evaluation_summary() -> dict[str, Any]:
+        q = select(EvaluationResult).where(
+            EvaluationResult.interview_attempt_id == attempt_id
+        )
+        eval_results = (await db.execute(q)).scalars().all()
+        summary: dict[str, Any] = {}
+        for er in eval_results:
+            dim_q = select(EvaluationDimensionResult).where(
+                EvaluationDimensionResult.evaluation_result_id == er.id
+            )
+            dims = (await db.execute(dim_q)).scalars().all()
+            summary[str(er.evaluation_type)] = {
+                "overall_score": float(er.score) if er.score is not None else None,
+                "status": str(er.evaluation_status),
+                "dimensions": [
+                    {
+                        "code": d.dimension_code_snapshot,
+                        "score": float(d.score) if d.score is not None else None,
+                        "confidence": float(d.confidence) if d.confidence is not None else None,
+                        "rationale": d.rationale,
+                    }
+                    for d in dims
+                ],
+            }
+        return summary
+
+    async def search_learning_resources(
+        skill_gaps: list[str], limit: int = 5
+    ) -> list[dict[str, Any]]:
+        limit = min(max(1, int(limit)), 20)
+        q = select(LearningResource).where(LearningResource.is_active.is_(True))
+        if skill_gaps:
+            # Filter to resources whose title or description mentions at least one skill gap.
+            # Cap at 10 gaps to keep the OR clause bounded.
+            # Escape SQL LIKE wildcards in LLM-generated strings to avoid unintended
+            # pattern expansion (e.g. "50% faster" matching everything).
+            def _escape(s: str) -> str:
+                return s.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+            gap_filters = [
+                or_(
+                    LearningResource.title.ilike(f"%{_escape(gap)}%"),
+                    LearningResource.description.ilike(f"%{_escape(gap)}%"),
+                )
+                for gap in skill_gaps[:10]
+            ]
+            q = q.where(or_(*gap_filters))
+        q = q.limit(limit)
+        resources = (await db.execute(q)).scalars().all()
+        return [
+            {
+                "id": str(r.id),
+                "title": r.title,
+                "resource_type": str(r.resource_type),
+                "url": r.resource_url,
+                "description": r.description or "",
+                "difficulty": str(r.difficulty_level) if r.difficulty_level else None,
+                "estimated_minutes": r.estimated_minutes,
+            }
+            for r in resources
+        ]
+
+    return [
+        ToolDefinition(
+            name="get_evaluation_summary",
+            description="Get the full evaluation scores and dimension breakdown for this interview.",
+            parameters_schema={"type": "object", "properties": {}},
+            fn=get_evaluation_summary,
+        ),
+        ToolDefinition(
+            name="search_learning_resources",
+            description="Search for relevant learning resources given skill gaps.",
+            parameters_schema={
+                "type": "object",
+                "properties": {
+                    "skill_gaps": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "List of skill or competency names to find resources for",
+                    },
+                    "limit": {
+                        "type": "integer",
+                        "description": "Max resources to return (default 5)",
+                    },
+                },
+                "required": ["skill_gaps"],
+            },
+            fn=search_learning_resources,
+        ),
+    ]
+
+
+# ---------------------------------------------------------------------------
+# Main entry point
+# ---------------------------------------------------------------------------
+
+async def generate_report(db: AsyncSession, attempt_id: str) -> None:
+    """Run ReportAgent and persist InterviewReport + StudentRecommendation rows."""
+    settings = get_settings()
+    adapter = create_llm_adapter(settings)
+
+    attempt = await db.get(InterviewAttempt, attempt_id)
+    if attempt is None:
+        logger.error("generate_report: attempt %s not found", attempt_id)
+        return
+
+    report = InterviewReport(
+        id=str(uuid.uuid4()),
+        interview_attempt_id=attempt_id,
+        report_status=ReportStatus.GENERATING,
+        snapshot_status=ReportSnapshotStatus.DRAFT,
+        version_number=1,
+    )
+    db.add(report)
+    await db.flush()
+
+    system_prompt = (
+        "You are an expert career coach writing a post-interview feedback report. "
+        "Use the tools to gather evaluation scores, then write a clear, constructive report. "
+        "Be specific about strengths and improvement areas based on actual scores. "
+        "Find relevant learning resources for the weakest skill areas."
+    )
+    user_prompt = (
+        f"Generate a comprehensive report for interview attempt {attempt_id}.\n\n"
+        "Return JSON:\n"
+        "{\n"
+        '  "executive_summary": str,\n'
+        '  "strengths": [str],\n'
+        '  "areas_for_improvement": [str],\n'
+        '  "knowledge_gaps": [str],\n'
+        '  "recommendations": [{"competency_name": str, "recommendation_text": str, '
+        '"rationale": str, "priority": int}],\n'
+        '  "speech_feedback_summary": str\n'
+        "}"
+    )
+
+    template = await get_or_create_template(db, LLMOperationType.REPORT_GENERATION)
+    llm_run = LLMRun(
+        id=str(uuid.uuid4()),
+        prompt_template_id=template.id,
+        operation_type=LLMOperationType.REPORT_GENERATION,
+        interview_attempt_id=attempt_id,
+        agent_type="ReportAgent",
+        run_status=AsyncStatus.RUNNING,
+    )
+    db.add(llm_run)
+    await db.flush()
+
+    model = settings.LLM_MODEL or _PROVIDER_DEFAULTS[settings.LLM_PROVIDER.lower()].default_model
+    runner = AgentRunner(
+        db=db,
+        adapter=adapter,
+        tools=_make_tools(db, attempt_id),
+        llm_run_id=llm_run.id,
+        model=model,
+        max_tokens=settings.LLM_MAX_TOKENS,
+        temperature=settings.LLM_TEMPERATURE,
+    )
+
+    messages: list[dict[str, Any]] = [
+        {"role": "system", "content": system_prompt},
+        {"role": "user", "content": user_prompt},
+    ]
+
+    try:
+        output: ReportAgentOutput = await runner.run(messages, ReportAgentOutput)
+        llm_run.run_status = AsyncStatus.SUCCEEDED
+    except LLMError as exc:
+        llm_run.run_status = AsyncStatus.FAILED
+        llm_run.error_message = str(exc)
+        report.report_status = ReportStatus.FAILED
+        await db.commit()
+        logger.error("ReportAgent failed for attempt %s: %s", attempt_id, exc)
+        return
+
+    # Compute the mandatory weighted overall score — never delegated to the LLM.
+    # Formula: Overall = (Technical × 0.98) + (Communication × 0.02)
+    tech_eval = (
+        await db.execute(
+            select(EvaluationResult)
+            .where(
+                EvaluationResult.interview_attempt_id == attempt_id,
+                EvaluationResult.evaluation_type == EvaluationType.TECHNICAL,
+            )
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    comm_eval = (
+        await db.execute(
+            select(EvaluationResult)
+            .where(
+                EvaluationResult.interview_attempt_id == attempt_id,
+                EvaluationResult.evaluation_type == EvaluationType.COMMUNICATION,
+            )
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+
+    overall_weighted_score: float | None = None
+    if (
+        tech_eval is not None
+        and tech_eval.score is not None
+        and comm_eval is not None
+        and comm_eval.score is not None
+    ):
+        overall_weighted_score = float(tech_eval.score) * 0.98 + float(comm_eval.score) * 0.02
+
+    payload: dict[str, Any] = {
+        "executive_summary": output.executive_summary,
+        "strengths": output.strengths,
+        "areas_for_improvement": output.areas_for_improvement,
+        "knowledge_gaps": output.knowledge_gaps,
+        "speech_feedback_summary": output.speech_feedback_summary,
+        "overall_weighted_score": overall_weighted_score,
+    }
+    content_sha256 = hashlib.sha256(
+        json.dumps(payload, sort_keys=True).encode()
+    ).hexdigest()
+
+    report.report_payload = payload
+    report.report_status = ReportStatus.READY
+    report.snapshot_status = ReportSnapshotStatus.FINAL
+    report.generated_by_llm_run_id = llm_run.id
+    report.content_sha256 = content_sha256
+    report.generated_at = datetime.now(UTC)
+    report.finalized_at = datetime.now(UTC)
+
+    # Link recommendations to the TECHNICAL EvaluationResult so they can be
+    # scoped to this specific attempt when queried via the reports endpoint.
+    source_eval_id: str | None = str(tech_eval.id) if tech_eval is not None else None
+
+    sp_id = attempt.student_profile_id
+    for rec_item in output.recommendations:
+        rec = StudentRecommendation(
+            id=str(uuid.uuid4()),
+            student_profile_id=sp_id,
+            source_evaluation_result_id=source_eval_id,
+            recommendation_text=rec_item.recommendation_text,
+            rationale=rec_item.rationale,
+            priority=rec_item.priority,
+            recommendation_status=RecommendationStatus.ACTIVE,
+        )
+        db.add(rec)
+
+    await db.commit()
+    logger.info("ReportAgent completed for attempt %s, report %s", attempt_id, report.id)

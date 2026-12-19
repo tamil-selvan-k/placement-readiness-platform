@@ -489,62 +489,75 @@ Adapter pattern: single interface. Track: `coding_submission` + `coding_executio
 
 ## Phase 10 — Evaluation & Reporting Pipeline
 
-Post-interview evaluation (technical, communication, behavioural), evidence-backed scoring, recommendations, learning resources, interview reports, and export generation. Scope: `server/app/` (new: `services/evaluation.py`, `services/report.py`, `services/recommendation.py`, `routers/reports.py`)
+Post-interview evaluation (technical, communication, behavioural), evidence-backed scoring, recommendations, learning resources, interview reports, and export generation. Scope: `server/app/` (new: `services/agent.py`, `services/evaluation.py`, `services/report.py`, `schemas/evaluation.py`, `routers/reports.py`)
 
-### 10.1 Evaluation pipeline (async worker)
-Triggered after `attempt_status = COMPLETED`. Background task (or RQ worker).
-1. Load full attempt data: questions, responses, transcripts, coding results, events.
-2. For each evaluation type (TECHNICAL, COMMUNICATION, BEHAVIOURAL):
-   a. Load relevant rubric (`evaluation_rubric` with `dimensions` JSONB).
-   b. Build evaluation context.
-   c. Call LLM with evaluation prompt.
-   d. Parse structured evaluation output.
-   e. Create `evaluation_result` row.
-   f. Create `evaluation_dimension_result` rows (one per rubric dimension).
-   g. Create `evaluation_evidence` rows linking scores to source responses/transcripts/coding results.
-3. Calculate overall score: `(Technical × 0.98) + (Communication × 0.02)`.
-4. If insufficient evidence: mark `evaluation_status = INSUFFICIENT_EVIDENCE`.
+> **Architecture decision:** Phase 10 uses a simplified 2-agent design. Agentic behaviour is **only post-interview** — never during. See CLAUDE.md § Post-Interview Agentic Architecture.
+
+### 10.1 EvaluationAgent (agentic, post-COMPLETED)
+Triggered by `asyncio.create_task` when `attempt_status → COMPLETED`.
+
+**Agent:** `EvaluationAgent` (runs via `AgentRunner`)
+**Tools available:**
+- `get_responses(section_type?)` — fetch Q&A pairs, optionally filtered by section
+- `get_coding_results()` — coding submissions + execution results
+- `get_transcripts()` — speech metrics for all voice responses
+
+**Output model:** `EvalAgentOutput` — dimension scores for TECHNICAL, COMMUNICATION, BEHAVIOURAL.
+
+**After agent returns:**
+- Python writes `EvaluationResult` + `EvaluationDimensionResult` + `EvaluationEvidence` rows.
+- Overall score calculated in Python: `(Technical × 0.98) + (Communication × 0.02)` — non-negotiable, never delegated to LLM.
+- If `*_insufficient = true`: `evaluation_status = INSUFFICIENT_EVIDENCE`.
 
 ### 10.2 Scoring rules
-- Overall: `(Technical × 0.98) + (Communication × 0.02)` — non-negotiable.
-- Technical: combines fundamentals, practical knowledge, coding, projects, system design.
-- Component weights defined in rubric dimensions.
-- Behavioural: evaluated and reported independently; does not enter formula unless `behavioural_in_overall = true` in configuration.
+- Overall: `(Technical × 0.98) + (Communication × 0.02)` — hardcoded in Python, not configurable.
+- Behavioural: evaluated and reported independently; does not enter the formula.
+- Component weights defined in rubric dimensions JSONB.
 
-### 10.3 Student recommendations
-1. Identify weak dimensions (below threshold or low confidence).
-2. Map to competencies.
-3. Generate recommendation text via LLM.
-4. Find relevant `learning_resource` entries: filter by `learning_resource_competency` mapping, then rank by **pgvector similarity** between `learning_resource.embedding` and `student_profile.resume_embedding` / evaluation context. This is a primary vector search use case (SRS §18.3).
-5. Create `student_recommendation` + `recommendation_resource` rows.
+### 10.3 ReportAgent (agentic, after EvaluationAgent)
+**Agent:** `ReportAgent` (runs via `AgentRunner`)
+**Tools available:**
+- `get_evaluation_summary()` — all scores + dimension rationales
+- `search_learning_resources(skill_gaps, limit)` — active learning resources
 
-### 10.4 Interview report generation
-1. Build report payload (JSONB): student info, interview config, scores, dimension breakdowns, strengths/weaknesses/knowledge gaps, evidence references, recommendations, speech feedback.
-2. Generate narrative summary via LLM.
-3. Create `interview_report` row (PENDING → GENERATING → READY).
-4. Content integrity: `content_sha256` hash.
+**Output model:** `ReportAgentOutput` — executive summary, strengths, areas for improvement, knowledge gaps, recommendations, speech feedback summary.
 
-### 10.5 Report endpoints
-- `GET /reports/{attempt_id}` — student views own (or trainer views authorized student's).
-- `GET /reports/group/{group_id}` — trainer views group analytics.
-- `GET /reports/institution/{id}` — Super Admin views institution analytics.
+**After agent returns:**
+- Writes `InterviewReport` row (PENDING → GENERATING → READY).
+- Writes `StudentRecommendation` rows for each recommendation item.
+- `content_sha256` hash computed from report payload.
 
-### 10.6 Report exports
-- `POST /reports/export` — creates `report_export` row (QUEUED → GENERATING → COMPLETED). Background task generates file → stores as `file_asset`.
-- `GET /reports/export/{id}/download`
-- XLSX: multi-sheet per SRS §14.2.
-- **Group names must appear in all export sheets** where students are listed — group name, session name, and institution name as columns per SRS §3.4.
-- Institution-wide exports (Super Admin): streaming/chunked generation with cursor-based DB pagination and streaming XLSX write.
+### 10.4 AgentRunner (`services/agent.py`)
+Shared infrastructure for both agents:
+- Multi-turn tool loop (max 12 turns).
+- Logs every tool call in `agent_tool_call` table (tool name, input/output JSON, latency, status).
+- Stores full `messages_history` on `llm_run` after completion.
+- Uses `BaseLLMAdapter.complete_with_tools()` — supported by OpenAI-compatible providers (DeepSeek, Groq, OpenAI) and Gemini.
 
-### 10.7 Report share consent
-`POST /reports/{id}/consent`, `DELETE /reports/{id}/consent/{consent_id}`. Consent scopes: VIEW, VIEW_AND_EXPORT.
+### 10.5 DB additions
 
-### 10.8 Tests
-- Evaluation pipeline with mock LLM outputs.
-- Scoring formula correctness.
-- Insufficient-evidence handling.
-- Report generation and export file creation.
-- Consent enforcement.
+**Migration 0002** — agent tracking:
+- Added to `llm_run`: `parent_llm_run_id`, `agent_type varchar(80)`, `messages_history jsonb`
+- New table: `agent_tool_call` — `(id, llm_run_id, turn_number, tool_name, input_json, output_json, status, latency_ms, error_message, created_at)`
+
+**Migration 0003** — rubric nullable:
+- `evaluation_result.evaluation_rubric_id` made nullable (`NOT NULL` dropped)
+- Allows `INSUFFICIENT_EVIDENCE` rows when no rubric is configured
+
+### 10.6 Report endpoints
+- `GET /reports/{attempt_id}` — student views own; trainer views via consent.
+- `GET /reports/{attempt_id}/evaluations` — dimension scores.
+- `GET /reports/{attempt_id}/recommendations` — student recommendations.
+- `POST /reports/{report_id}/consent` — share report with trainer.
+- `DELETE /reports/{report_id}/consent/{consent_id}` — revoke consent.
+
+### 10.7 Tests
+- EvalAgentOutput / ReportAgentOutput schema validation.
+- AgentRunner tool execution (happy path, unknown tool, max turns exceeded).
+- `run_evaluation` with mocked AgentRunner.
+- `generate_report` with mocked AgentRunner.
+- Report endpoints: ownership enforcement (student can't access other's report).
+- Consent grant + revoke flow.
 
 ---
 

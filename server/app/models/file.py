@@ -9,7 +9,7 @@ from sqlalchemy.dialects.postgresql import TIMESTAMP
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base
-from app.models.enums import FileScanStatus
+from app.models.enums import FileScanStatus, FileUploadStatus
 
 
 class FileAsset(Base):
@@ -31,7 +31,7 @@ class FileAsset(Base):
     object_key: Mapped[str] = mapped_column(Text, nullable=False)
     original_filename: Mapped[str] = mapped_column(String(255), nullable=False)
     mime_type: Mapped[str] = mapped_column(String(160), nullable=False)
-    size_bytes: Mapped[int] = mapped_column(sa.BigInteger, nullable=False)
+    size_bytes: Mapped[int] = mapped_column(sa.BigInteger, nullable=False, default=0)
     checksum_sha256: Mapped[str | None] = mapped_column(sa.CHAR(64), nullable=True)
     scan_status: Mapped[FileScanStatus] = mapped_column(
         sa.Enum(
@@ -39,6 +39,22 @@ class FileAsset(Base):
         ),
         nullable=False,
         server_default=text("'PENDING'"),
+    )
+    upload_status: Mapped[FileUploadStatus] = mapped_column(
+        sa.Enum(
+            FileUploadStatus,
+            name="file_upload_status",
+            create_constraint=False,
+            native_enum=False,
+        ),
+        nullable=False,
+        server_default=text("'UPLOADED'"),
+    )
+    presign_expires_at: Mapped[datetime | None] = mapped_column(
+        TIMESTAMP(timezone=True), nullable=True
+    )
+    deleted_at: Mapped[datetime | None] = mapped_column(
+        TIMESTAMP(timezone=True), nullable=True
     )
     created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True), nullable=False, server_default=text("now()")

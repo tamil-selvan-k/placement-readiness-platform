@@ -161,13 +161,22 @@ def test_ws_multiple_transcriptions(
 
 
 def test_ws_end_unsupported_format(ws_client: TestClient) -> None:
-    """Sending unsupported audio format via WS returns error on END."""
-    with ws_client.websocket_connect("/ws/transcribe") as ws:
+    """Unknown magic bytes return error on END when 'raw' is not in accepted formats."""
+    # Patch ws.get_config so that 'raw' is NOT in accepted_formats; without
+    # this, unrecognised binary data would be treated as raw PCM (Bug 2 fix).
+    mock_config = MagicMock()
+    mock_config.audio_accepted_formats = ["wav", "webm", "ogg", "mp3", "flac"]
+    mock_config.ws_max_audio_bytes = 50 * 1024 * 1024
+    mock_config.ws_idle_timeout_seconds = 300.0
+    mock_config.model_id = "large-v3"
+    with patch("app.routers.ws.get_config", return_value=mock_config), ws_client.websocket_connect(
+        "/ws/transcribe"
+    ) as ws:
         ws.send_bytes(b"\x00\x00\x00\x00\x00\x00\x00\x00")
         ws.send_text("END")
         data = ws.receive_json()
-        assert data["type"] == "error"
-        assert "Unsupported" in data["detail"]
+    assert data["type"] == "error"
+    assert "Unsupported" in data["detail"]
 
 
 # --- P0-2: STREAM_END tests ---
@@ -213,10 +222,17 @@ def test_ws_stream_end_no_audio(ws_client: TestClient) -> None:
 
 
 def test_ws_stream_end_unsupported_format(ws_client: TestClient) -> None:
-    """STREAM_END with unsupported format returns error."""
-    with ws_client.websocket_connect("/ws/transcribe") as ws:
+    """STREAM_END with unknown magic bytes returns error when 'raw' not accepted."""
+    mock_config = MagicMock()
+    mock_config.audio_accepted_formats = ["wav", "webm", "ogg", "mp3", "flac"]
+    mock_config.ws_max_audio_bytes = 50 * 1024 * 1024
+    mock_config.ws_idle_timeout_seconds = 300.0
+    mock_config.model_id = "large-v3"
+    with patch("app.routers.ws.get_config", return_value=mock_config), ws_client.websocket_connect(
+        "/ws/transcribe"
+    ) as ws:
         ws.send_bytes(b"\x00\x00\x00\x00\x00\x00\x00\x00")
         ws.send_text("STREAM_END")
         data = ws.receive_json()
-        assert data["type"] == "error"
-        assert "Unsupported" in data["detail"]
+    assert data["type"] == "error"
+    assert "Unsupported" in data["detail"]

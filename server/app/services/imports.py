@@ -163,13 +163,13 @@ async def execute_import(
         await db.commit()
         raise NotFoundError("FileAsset", str(job.uploaded_file_asset_id))
 
-    import os
+    from app.services.storage import get_storage_backend
 
-    file_path = os.path.join("/tmp/uploads", f"{fa.object_key.replace('/', '_')}")
+    backend = get_storage_backend()
     try:
-        with open(file_path, "rb") as f:
-            content = f.read().decode("utf-8-sig")
-    except (OSError, UnicodeDecodeError) as err:
+        raw_bytes = await backend.download(fa.object_key)
+        content = raw_bytes.decode("utf-8-sig")
+    except (Exception, UnicodeDecodeError) as err:
         job.import_status = ImportStatus.FAILED
         await db.commit()
         raise ValidationError("Could not read uploaded CSV file") from err

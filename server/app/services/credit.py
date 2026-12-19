@@ -500,7 +500,10 @@ async def review_credit_request(
             f"Cannot review request with status {req.request_status}"
         )
 
-    new_status = CreditRequestStatus(action)
+    try:
+        new_status = CreditRequestStatus(action)
+    except ValueError as exc:
+        raise ValidationError(f"Invalid action: {action!r}") from exc
     req.request_status = new_status
     req.reviewed_by_trainer_id = trainer_profile_id
     req.reviewed_at = datetime.now(UTC)
@@ -577,6 +580,20 @@ async def allocate_credits(
     target_profiles: list[uuid.UUID] = []
 
     if student_profile_id is not None:
+        # VULN-02 fix: Verify the student has an active membership for
+        # the allocating institution before granting credits, preventing
+        # cross-tenant IDOR.
+        mem_check = await db.execute(
+            select(StudentInstitutionMembership).where(
+                StudentInstitutionMembership.student_profile_id == student_profile_id,
+                StudentInstitutionMembership.institution_id == institution_id,
+                StudentInstitutionMembership.membership_status == MembershipStatus.ACTIVE,
+            )
+        )
+        if mem_check.scalar_one_or_none() is None:
+            raise ValidationError(
+                "Student does not have an active membership at the specified institution"
+            )
         target_profiles = [student_profile_id]
     elif student_group_id is not None:
         from app.models.session import GroupMembership, SessionEnrollment

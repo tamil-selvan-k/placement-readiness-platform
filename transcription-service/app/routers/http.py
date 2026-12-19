@@ -83,7 +83,7 @@ async def transcribe(
     # P0-1: Validate audio format before transcription
     config = get_config()
     try:
-        fmt = AudioValidator.validate_format(content)
+        fmt = AudioValidator.validate_format(content, config.audio_accepted_formats)
         if fmt not in config.audio_accepted_formats:
             raise HTTPException(
                 status_code=400,
@@ -92,8 +92,21 @@ async def transcribe(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
+    resolved_model = model or config.model_id
+    if config.allowed_model_ids and resolved_model not in config.allowed_model_ids:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Model '{resolved_model}' is not in the allowed model list",
+        )
+
+    if initial_prompt is not None and not config.allow_initial_prompt:
+        raise HTTPException(
+            status_code=400,
+            detail="initial_prompt is disabled on this service",
+        )
+
     request = TranscriptionRequest(
-        model_id=model or config.model_id,
+        model_id=resolved_model,
         language=language,
         temperature=temperature,
         vad_filter=vad_filter,

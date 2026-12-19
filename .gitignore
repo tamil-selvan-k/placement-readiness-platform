@@ -9,6 +9,7 @@ __pycache__/
 node_modules/
 build/
 .env
+package-lock.json
 
 # IDE
 .vscode/
@@ -29,3 +30,6 @@ Thumbs.db
 
 # Trivy
 .trivycache/
+
+# Claude Code agent worktrees
+.claude/worktrees/

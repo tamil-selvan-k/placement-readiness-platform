@@ -22,6 +22,7 @@ from app.schemas.sessions import (
     GroupResponse,
     ImportJobResponse,
     ImportPreviewResponse,
+    MyGroupMembershipResponse,
     ScheduleCreate,
     ScheduleResponse,
     SessionCreate,
@@ -148,7 +149,46 @@ async def get_one(
     current_user: Any = Depends(require_active_user),
     db: AsyncSession = Depends(get_db),
 ) -> Any:
-    return await get_session(db, session_id)
+    """Retrieve a single training session.
+
+    - STUDENT: forbidden — session management is trainer/admin only.
+    - TRAINER (ADMIN): allowed only for sessions within their institution.
+    - SUPER_ADMIN: unrestricted access.
+    """
+    role_result = await db.execute(
+        select(UserRole).where(
+            UserRole.user_id == current_user.id,
+            UserRole.revoked_at.is_(None),
+        )
+    )
+    roles = {r.role_code for r in role_result.scalars().all()}
+
+    if UserRoleCode.STUDENT in roles and UserRoleCode.SUPER_ADMIN not in roles and UserRoleCode.ADMIN not in roles:
+        raise ForbiddenError("Session details are not accessible to students")
+
+    session = await get_session(db, session_id)
+
+    if UserRoleCode.SUPER_ADMIN not in roles:
+        # TRAINER/ADMIN: enforce institution scope
+        tp = await _resolve_trainer(db, current_user)
+        if tp is None:
+            # Should not happen since SUPER_ADMIN was already handled, but be safe
+            raise ForbiddenError("No trainer profile found")
+        from app.models.enums import MembershipStatus
+        from app.models.institution import TrainerScopeGrant
+
+        grant = await db.execute(
+            select(TrainerScopeGrant).where(
+                TrainerScopeGrant.trainer_profile_id == tp.id,
+                TrainerScopeGrant.institution_id == session.institution_id,
+                TrainerScopeGrant.grant_status == MembershipStatus.ACTIVE,
+                TrainerScopeGrant.revoked_at.is_(None),
+            )
+        )
+        if grant.scalar_one_or_none() is None:
+            raise ForbiddenError("No active scope grant for this institution")
+
+    return session
 
 
 @router.patch("/sessions/{session_id}", response_model=SessionResponse)
@@ -162,6 +202,70 @@ async def update(
     session = await get_session(db, session_id)
     await _get_trainer_institution(db, current_user, session.institution_id)
     return await patch_session(db, session_id, session.institution_id, data)
+
+
+# ----- My group memberships (student self-service) -----
+
+
+@router.get("/groups/me", response_model=list[MyGroupMembershipResponse])
+async def get_my_group_memberships(
+    current_user: Any = Depends(require_active_user),
+    db: AsyncSession = Depends(get_db),
+) -> Any:
+    """Return all group memberships for the authenticated student.
+
+    Intentionally cross-institution: a student may hold memberships in multiple
+    institutions simultaneously (e.g. transfer in progress). This is a
+    student-self-service view of *their own* records only — the join is scoped
+    to the student's own StudentProfile, so no cross-student data leaks.
+    For institution-scoped admin queries use the trainer/admin sessions endpoints.
+    """
+    import sqlalchemy as _sa
+
+    from app.models.identity import StudentProfile
+    from app.models.institution import Institution, StudentInstitutionMembership
+    from app.models.session import GroupMembership, SessionEnrollment, StudentGroup
+
+    sp_result = await db.execute(
+        select(StudentProfile).where(StudentProfile.user_id == current_user.id)
+    )
+    sp = sp_result.scalar_one_or_none()
+    if sp is None:
+        return []
+
+    rows = await db.execute(
+        select(
+            GroupMembership.id,
+            StudentGroup.name.label("group_name"),
+            TrainingSession.name.label("session_name"),
+            Institution.name.label("institution_name"),
+            StudentGroup.access_starts_at,
+            StudentGroup.access_ends_at,
+            GroupMembership.membership_status,
+        )
+        .join(StudentGroup, GroupMembership.student_group_id == StudentGroup.id)
+        .join(SessionEnrollment, GroupMembership.session_enrollment_id == SessionEnrollment.id)
+        .join(TrainingSession, StudentGroup.training_session_id == TrainingSession.id)
+        .join(
+            StudentInstitutionMembership,
+            SessionEnrollment.student_institution_membership_id == StudentInstitutionMembership.id,
+        )
+        .join(Institution, TrainingSession.institution_id == Institution.id)
+        .where(StudentInstitutionMembership.student_profile_id == sp.id)
+        .order_by(_sa.desc(GroupMembership.id))
+    )
+    return [
+        MyGroupMembershipResponse(
+            id=r.id,
+            group_name=r.group_name,
+            session_name=r.session_name,
+            institution_name=r.institution_name,
+            access_starts_at=r.access_starts_at,
+            access_ends_at=r.access_ends_at,
+            status=r.membership_status.value if hasattr(r.membership_status, "value") else str(r.membership_status),
+        )
+        for r in rows.all()
+    ]
 
 
 # ----- Student groups -----

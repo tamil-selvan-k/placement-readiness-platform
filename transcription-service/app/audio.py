@@ -64,8 +64,12 @@ class Audio:
         if int(file_sr) != sample_rate:
             ratio = sample_rate / file_sr
             target_length = int(len(audio_data) * ratio)
+            # Use len-1 as the upper bound so the last query point equals the
+            # last valid index; using len(audio_data) would generate an
+            # out-of-range query that np.interp clamps to the last sample,
+            # duplicating it rather than interpolating correctly.
             audio_data = np.interp(
-                np.linspace(0, len(audio_data), target_length),
+                np.linspace(0, len(audio_data) - 1, target_length),
                 np.arange(len(audio_data)),
                 audio_data,
             ).astype(np.float32)
@@ -105,10 +109,18 @@ class AudioValidator:
     ]
 
     @staticmethod
-    def validate_format(file_bytes: bytes) -> str:
+    def validate_format(
+        file_bytes: bytes,
+        accepted_formats: list[str] | None = None,
+    ) -> str:
         """Sniff the audio format from magic bytes.
 
         Returns the format name or raises ValueError for unsupported formats.
+
+        When *accepted_formats* includes ``"raw"``, any data that does not match
+        a known magic-byte signature is assumed to be raw PCM and ``"raw"`` is
+        returned instead of raising.  This makes raw PCM opt-in rather than
+        silently rejected.
         """
         if len(file_bytes) < 4:
             raise ValueError("Audio data too short to identify format")
@@ -121,6 +133,11 @@ class AudioValidator:
         # MP3 frame sync: 0xFF 0xFB/0xFA/0xF3/0xF2/0xE0-0xFF (sync word)
         if file_bytes[0] == 0xFF and (file_bytes[1] & 0xE0) == 0xE0:
             return "mp3"
+
+        # No magic bytes matched.  If the caller opts in to raw PCM, treat the
+        # payload as raw rather than rejecting it outright.
+        if accepted_formats is not None and "raw" in accepted_formats:
+            return "raw"
 
         raise ValueError(
             f"Unsupported audio format (magic bytes: {file_bytes[:4].hex()})"
