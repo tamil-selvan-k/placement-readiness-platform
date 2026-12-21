@@ -76,7 +76,7 @@ class Settings(BaseSettings):
     DB_POOL_RECYCLE: int = 3600  # seconds
 
     # Environment — "production" | "development" | "test"
-    ENVIRONMENT: str = "production"
+    ENVIRONMENT: str = "development"
 
     # Rate limiting
     RATE_LIMIT_DEFAULT_RPM: int = 100   # requests/minute per IP
