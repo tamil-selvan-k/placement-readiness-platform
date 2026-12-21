@@ -36,6 +36,7 @@ test.describe('Student Interview Flow', () => {
       page.getByRole('table')
         .or(page.getByText('No interviews yet'))
         .or(page.getByRole('button', { name: /start.*interview|new interview/i }))
+        .first()
     ).toBeVisible({ timeout: 10000 });
   });
 

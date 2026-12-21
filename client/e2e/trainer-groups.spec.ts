@@ -42,6 +42,7 @@ test.describe('Trainer Group Management', () => {
       page.getByRole('table')
         .or(page.getByText('No sessions'))
         .or(page.getByRole('button', { name: /new session/i }))
+        .first()
     ).toBeVisible({ timeout: 10000 });
   });
 
