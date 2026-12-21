@@ -101,6 +101,6 @@ test.describe('Student Interview Flow', () => {
     const confirmBtn = dialog.getByRole('button', { name: /confirm|start|begin|proceed/i }).first();
     const cancelBtn = dialog.getByRole('button', { name: /cancel|back|dismiss/i }).first();
 
-    await expect(confirmBtn.or(cancelBtn)).toBeVisible();
+    await expect(confirmBtn.or(cancelBtn).first()).toBeVisible();
   });
 });

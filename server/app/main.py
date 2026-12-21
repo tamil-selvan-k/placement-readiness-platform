@@ -45,6 +45,13 @@ async def lifespan(application: FastAPI) -> AsyncGenerator[None, None]:
     with suppress(asyncio.CancelledError):
         await scan_task
 
+    # Close any persistent LLM adapter HTTP clients
+    from app.services.llm import _adapter_registry
+    for adapter in _adapter_registry:
+        with suppress(Exception):
+            await adapter.close()
+    _adapter_registry.clear()
+
 
 def create_app() -> FastAPI:
     """Create and configure the FastAPI application."""

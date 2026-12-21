@@ -59,6 +59,7 @@ class Settings(BaseSettings):
     LLM_MODEL: str = ""
     LLM_MAX_TOKENS: int = 2048
     LLM_TEMPERATURE: float = 0.7
+    LLM_MAX_PROMPT_TOKENS: int = 6000
 
     # Transcription service
     TRANSCRIPTION_SERVICE_URL: str = "http://localhost:8001"

@@ -297,7 +297,7 @@ class TestDebitIdempotently:
 
     @pytest.mark.asyncio
     async def test_debit_optimistic_locking_conflict(self) -> None:
-        """Concurrent modification triggers ConflictError."""
+        """Concurrent modification triggers ConflictError after one retry."""
         from app.exceptions import ConflictError
         from app.services.credit import debit_idempotently
 
@@ -309,10 +309,12 @@ class TestDebitIdempotently:
 
         db.execute = AsyncMock(
             side_effect=[
-                _mock_execute_result(None),  # no existing txn
-                _mock_execute_result(attempt),  # attempt
-                _mock_execute_result(wallet),  # wallet
-                _mock_update_result(rowcount=0),  # optimistic lock FAIL
+                _mock_execute_result(None),    # no existing txn (idempotency)
+                _mock_execute_result(attempt), # fetch attempt
+                _mock_execute_result(wallet),  # fetch wallet (1st attempt)
+                _mock_update_result(rowcount=0),  # optimistic lock FAIL (1st)
+                _mock_execute_result(wallet),  # re-fetch wallet for retry
+                _mock_update_result(rowcount=0),  # optimistic lock FAIL (2nd)
             ]
         )
 

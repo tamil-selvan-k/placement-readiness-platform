@@ -5,18 +5,28 @@ Responsibilities:
 - Log method, path, status_code, and duration_ms at INFO level.
 - Set ``X-Request-ID`` on the response.
 - Skip logging (but still propagate ID) for ``/health`` and ``/`` paths.
+- Expose the current request ID via a module-level ``ContextVar`` for structured logging.
 """
 
 import logging
 import re
 import time
 import uuid
+from contextvars import ContextVar
 
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 from starlette.requests import Request
 from starlette.responses import Response
 
 log = logging.getLogger("app.access")
+
+# ContextVar storing the request ID for the current async task / coroutine chain.
+request_id_var: ContextVar[str] = ContextVar("request_id", default="")
+
+
+def get_request_id() -> str:
+    """Return the request ID for the current request, or an empty string outside a request context."""
+    return request_id_var.get()
 
 # Paths exempt from access logging (still get a request ID)
 _SKIP_LOG_PATHS: frozenset[str] = frozenset({"/", "/health"})
@@ -53,6 +63,8 @@ class RequestLoggingMiddleware(BaseHTTPMiddleware):
         raw_id = request.headers.get("X-Request-Id") or str(uuid.uuid4())
         request_id = re.sub(r"[\r\n\x00-\x1f\x7f]", "", raw_id)[:64] or str(uuid.uuid4())
         request.state.request_id = request_id
+        # Propagate request ID to the current async task context for structured logging
+        request_id_var.set(request_id)
 
         # 2. Time the downstream call
         start = time.monotonic()

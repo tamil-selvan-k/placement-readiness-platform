@@ -3,7 +3,7 @@
 import uuid
 from typing import Any
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -51,10 +51,12 @@ async def create(
 
 @router.get("/institutions", response_model=list[InstitutionResponse])
 async def list_all(
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
     current_user: Any = Depends(require_role("SUPER_ADMIN")),
     db: AsyncSession = Depends(get_db),
 ) -> Any:
-    return await list_institutions(db)
+    return await list_institutions(db, limit=limit, offset=offset)
 
 
 @router.get("/institutions/{institution_id}", response_model=InstitutionResponse)

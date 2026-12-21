@@ -184,28 +184,42 @@ async def debit_idempotently(
     if wallet.balance_credits < 1:
         raise ValidationError("Insufficient credit balance")
 
-    # Optimistic lock: attempt to update with version check
-    old_version = wallet.ledger_version
-    new_balance = wallet.balance_credits - 1
+    # Optimistic lock: attempt to update with version check; retry once on conflict
+    last_conflict: ConflictError | None = None
+    for attempt_num in range(2):
+        if attempt_num > 0:
+            # Refresh wallet state before retrying after a conflict
+            wallet = await _get_wallet(db, wallet_id)
+            if wallet.balance_credits < 1:
+                raise ValidationError("Insufficient credit balance")
 
-    stmt = (
-        update(StudentCreditWallet)
-        .where(
-            StudentCreditWallet.id == wallet_id,
-            StudentCreditWallet.ledger_version == old_version,
+        old_version = wallet.ledger_version
+        new_balance = wallet.balance_credits - 1
+
+        stmt = (
+            update(StudentCreditWallet)
+            .where(
+                StudentCreditWallet.id == wallet_id,
+                StudentCreditWallet.ledger_version == old_version,
+            )
+            .values(
+                balance_credits=new_balance,
+                ledger_version=old_version + 1,
+                updated_at=datetime.now(UTC),
+            )
+            .execution_options(synchronize_session="fetch")
         )
-        .values(
-            balance_credits=new_balance,
-            ledger_version=old_version + 1,
-            updated_at=datetime.now(UTC),
-        )
-        .execution_options(synchronize_session="fetch")
-    )
-    result = await db.execute(stmt)
-    if result.rowcount == 0:  # type: ignore[attr-defined]
-        raise ConflictError(
-            "Optimistic locking conflict: wallet was modified concurrently"
-        )
+        result = await db.execute(stmt)
+        if result.rowcount == 0:  # type: ignore[attr-defined]
+            last_conflict = ConflictError(
+                "Optimistic locking conflict: wallet was modified concurrently"
+            )
+            continue
+        last_conflict = None
+        break
+
+    if last_conflict is not None:
+        raise last_conflict
 
     txn = CreditTransaction(
         wallet_id=wallet_id,
@@ -447,6 +461,8 @@ async def list_credit_requests(
     institution_id: uuid.UUID,
     *,
     status: CreditRequestStatus | None = None,
+    limit: int = 50,
+    offset: int = 0,
 ) -> list[CreditRequest]:
     """Trainer views pending credit requests (scoped to their institution)."""
     stmt = (
@@ -460,7 +476,7 @@ async def list_credit_requests(
     )
     if status is not None:
         stmt = stmt.where(CreditRequest.request_status == status)
-    stmt = stmt.order_by(CreditRequest.submitted_at.desc())
+    stmt = stmt.order_by(CreditRequest.submitted_at.desc()).offset(offset).limit(limit)
     result = await db.execute(stmt)
     return list(result.scalars().all())
 

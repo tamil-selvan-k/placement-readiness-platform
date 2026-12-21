@@ -41,6 +41,11 @@ _MAX_RETRIES: int = 3
 _BASE_DELAY_SECONDS: float = 1.0
 
 
+def estimate_token_count(text: str) -> int:
+    """Estimate token count using the 4-chars-per-token heuristic."""
+    return max(1, len(text) // 4)
+
+
 class LLMError(Exception):
     """Raised when an LLM call fails after all retries."""
 
@@ -111,6 +116,9 @@ _PROVIDER_DEFAULTS: dict[str, _ProviderDefaults] = {
 class BaseLLMAdapter:
     """Interface every provider adapter must satisfy."""
 
+    async def close(self) -> None:
+        """Close any underlying resources. Subclasses should override."""
+
     @property
     def provider(self) -> LLMProvider:  # pragma: no cover
         raise NotImplementedError
@@ -161,6 +169,14 @@ class OpenAICompatibleAdapter(BaseLLMAdapter):
         self._defaults = defaults
         self._api_key = api_key
         self._base_url = base_url.rstrip("/")
+        self._client = httpx.AsyncClient(
+            timeout=120.0,
+            limits=httpx.Limits(max_connections=20, max_keepalive_connections=10),
+        )
+
+    async def close(self) -> None:
+        """Close the underlying HTTP client."""
+        await self._client.aclose()
 
     @property
     def provider(self) -> LLMProvider:
@@ -195,14 +211,13 @@ class OpenAICompatibleAdapter(BaseLLMAdapter):
             "Authorization": f"Bearer {self._api_key}",
             "Content-Type": "application/json",
         }
-        async with httpx.AsyncClient(timeout=60.0) as client:
-            response = await client.post(
-                f"{self._base_url}/chat/completions",
-                json=payload,
-                headers=headers,
-            )
-            response.raise_for_status()
-            data: dict[str, Any] = response.json()
+        response = await self._client.post(
+            f"{self._base_url}/chat/completions",
+            json=payload,
+            headers=headers,
+        )
+        response.raise_for_status()
+        data: dict[str, Any] = response.json()
 
         content: str = data["choices"][0]["message"]["content"]
         usage: dict[str, Any] = data.get("usage", {})
@@ -227,14 +242,13 @@ class OpenAICompatibleAdapter(BaseLLMAdapter):
             "Authorization": f"Bearer {self._api_key}",
             "Content-Type": "application/json",
         }
-        async with httpx.AsyncClient(timeout=120.0) as client:
-            response = await client.post(
-                f"{self._base_url}/chat/completions",
-                json=payload,
-                headers=headers,
-            )
-            response.raise_for_status()
-            data: dict[str, Any] = response.json()
+        response = await self._client.post(
+            f"{self._base_url}/chat/completions",
+            json=payload,
+            headers=headers,
+        )
+        response.raise_for_status()
+        data: dict[str, Any] = response.json()
 
         choice = data["choices"][0]
         message = choice["message"]
@@ -267,6 +281,14 @@ class GeminiAdapter(BaseLLMAdapter):
         self._defaults = defaults
         self._api_key = api_key
         self._base_url = base_url.rstrip("/")
+        self._client = httpx.AsyncClient(
+            timeout=120.0,
+            limits=httpx.Limits(max_connections=20, max_keepalive_connections=10),
+        )
+
+    async def close(self) -> None:
+        """Close the underlying HTTP client."""
+        await self._client.aclose()
 
     @property
     def provider(self) -> LLMProvider:
@@ -298,15 +320,14 @@ class GeminiAdapter(BaseLLMAdapter):
                 "responseMimeType": "application/json",
             },
         }
-        async with httpx.AsyncClient(timeout=60.0) as client:
-            response = await client.post(
-                url,
-                json=payload,
-                params={"key": self._api_key},
-                headers={"Content-Type": "application/json"},
-            )
-            response.raise_for_status()
-            data: dict[str, Any] = response.json()
+        response = await self._client.post(
+            url,
+            json=payload,
+            params={"key": self._api_key},
+            headers={"Content-Type": "application/json"},
+        )
+        response.raise_for_status()
+        data: dict[str, Any] = response.json()
 
         content: str = data["candidates"][0]["content"]["parts"][0]["text"]
         meta = data.get("usageMetadata", {})
@@ -353,15 +374,14 @@ class GeminiAdapter(BaseLLMAdapter):
             payload["system_instruction"] = {"parts": [{"text": system_text}]}
 
         url = f"{self._base_url}/models/{model}:generateContent"
-        async with httpx.AsyncClient(timeout=120.0) as client:
-            response = await client.post(
-                url,
-                json=payload,
-                params={"key": self._api_key},
-                headers={"Content-Type": "application/json"},
-            )
-            response.raise_for_status()
-            data = response.json()
+        response = await self._client.post(
+            url,
+            json=payload,
+            params={"key": self._api_key},
+            headers={"Content-Type": "application/json"},
+        )
+        response.raise_for_status()
+        data = response.json()
 
         candidate = data["candidates"][0]
         meta = data.get("usageMetadata", {})
@@ -391,6 +411,10 @@ class GeminiAdapter(BaseLLMAdapter):
 # Factory
 # ---------------------------------------------------------------------------
 
+# Registry of adapters created so the lifespan can close them on shutdown.
+_adapter_registry: list[BaseLLMAdapter] = []
+
+
 def create_llm_adapter(settings: Settings) -> BaseLLMAdapter:
     """Return the correct adapter for *settings.LLM_PROVIDER*.
 
@@ -407,10 +431,13 @@ def create_llm_adapter(settings: Settings) -> BaseLLMAdapter:
     base_url = settings.LLM_API_BASE_URL or defaults.base_url
 
     if provider_key == "gemini":
-        return GeminiAdapter(defaults, settings.LLM_API_KEY, base_url)
+        adapter: BaseLLMAdapter = GeminiAdapter(defaults, settings.LLM_API_KEY, base_url)
+    else:
+        # DeepSeek, OpenAI, Groq — all OpenAI-compatible
+        adapter = OpenAICompatibleAdapter(defaults, settings.LLM_API_KEY, base_url)
 
-    # DeepSeek, OpenAI, Groq — all OpenAI-compatible
-    return OpenAICompatibleAdapter(defaults, settings.LLM_API_KEY, base_url)
+    _adapter_registry.append(adapter)
+    return adapter
 
 
 # ---------------------------------------------------------------------------
@@ -514,6 +541,11 @@ class LLMService:
                 call_attempt.total_cost = total_cost
                 call_attempt.latency_ms = latency_ms
 
+                logger.info(
+                    "LLM call completed in %dms model=%s",
+                    latency_ms, self._model,
+                )
+
                 llm_run.run_status = AsyncStatus.SUCCEEDED
                 await db.commit()
                 return parsed
@@ -527,11 +559,28 @@ class LLMService:
                 call_attempt.latency_ms = latency_ms
                 await db.flush()
 
-                if exc.response.status_code >= 500 and attempt_num < _MAX_RETRIES:
+                status = exc.response.status_code
+                if status == 429 and attempt_num < _MAX_RETRIES:
+                    # Rate-limited: prefer Retry-After header, fall back to exponential backoff
+                    retry_after = exc.response.headers.get("Retry-After")
+                    if retry_after is not None:
+                        try:
+                            delay = float(retry_after)
+                        except (ValueError, TypeError):
+                            delay = _BASE_DELAY_SECONDS * (2.0 ** (attempt_num - 1))
+                    else:
+                        delay = _BASE_DELAY_SECONDS * (2.0 ** (attempt_num - 1))
+                    logger.warning(
+                        "LLM rate-limited (429) on attempt %d/%d, retrying in %.1fs",
+                        attempt_num, _MAX_RETRIES, delay,
+                    )
+                    await asyncio.sleep(delay)
+                    continue
+                if status >= 500 and attempt_num < _MAX_RETRIES:
                     delay = _BASE_DELAY_SECONDS * (2.0 ** (attempt_num - 1))
                     logger.warning(
                         "LLM HTTP %d on attempt %d/%d, retrying in %.1fs",
-                        exc.response.status_code, attempt_num, _MAX_RETRIES, delay,
+                        status, attempt_num, _MAX_RETRIES, delay,
                     )
                     await asyncio.sleep(delay)
                     continue

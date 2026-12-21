@@ -1044,8 +1044,11 @@ async def _generate_follow_up_text(
         sections_map = {s["section_code"]: s for s in plan.get("sections", [])}
         section_plan = sections_map.get(question.section_code, {})
         remaining_followups = section_plan.get("max_followups_per_question", 5)
-    except Exception:  # noqa: BLE001
-        pass
+    except Exception as exc:  # noqa: BLE001
+        logger.warning(
+            "Failed to compute remaining follow-up budget for attempt_id=%s question=%s: %s",
+            attempt_id, question.id, exc,
+        )
 
     # Assemble rich context (fetches recent Q&A + covered topics from DB)
     attempt_id_str = str(attempt_id)
@@ -1064,21 +1067,50 @@ async def _generate_follow_up_text(
     settings = get_settings()
     llm = LLMService(settings)
 
+    # Sanitize user-derived content before passing to LLM prompts
+    safe_resume_summary = _sanitize_prompt_field(context["resume_summary"])
+    safe_rolling_summary = _sanitize_prompt_field(context["rolling_summary"])
+    safe_covered_topics = _sanitize_prompt_field(context["covered_topics"])
+
+    # Build the variables dict before token-budget truncation
+    from app.services.llm import estimate_token_count
+
+    variables: dict[str, str] = {
+        "job_role_name": context["job_role_name"],
+        "job_role_description": context["job_role_description"],
+        "resume_summary": safe_resume_summary,
+        "rolling_summary": safe_rolling_summary,
+        "covered_topics": safe_covered_topics,
+        "current_question": context["current_question"],
+        "current_response": context["current_response"],
+        "recent_qa": context["recent_qa"],
+        "remaining_followups": str(context["remaining_followups"]),
+    }
+
+    # Truncate lowest-priority context if estimated prompt tokens exceed budget
+    max_prompt_tokens = settings.LLM_MAX_PROMPT_TOKENS
+    total_text = " ".join(variables.values())
+    estimated = estimate_token_count(total_text)
+    if estimated > max_prompt_tokens:
+        # Priority order for truncation: recent_qa first, then rolling_summary, then covered_topics
+        for field in ("recent_qa", "rolling_summary", "covered_topics"):
+            if estimated <= max_prompt_tokens:
+                break
+            old_val = variables[field]
+            if old_val:
+                freed = estimate_token_count(old_val)
+                variables[field] = ""
+                estimated -= freed
+                logger.info(
+                    "Truncated '%s' to stay within prompt token budget (estimated=%d, limit=%d)",
+                    field, estimated + freed, max_prompt_tokens,
+                )
+
     try:
         decision: FollowUpDecision = await llm.call(
             db,
             LLMOperationType.FOLLOW_UP,
-            {
-                "job_role_name": context["job_role_name"],
-                "job_role_description": context["job_role_description"],
-                "resume_summary": context["resume_summary"],
-                "rolling_summary": context["rolling_summary"],
-                "covered_topics": context["covered_topics"],
-                "current_question": context["current_question"],
-                "current_response": context["current_response"],
-                "recent_qa": context["recent_qa"],
-                "remaining_followups": str(context["remaining_followups"]),
-            },
+            variables,
             FollowUpDecision,
             interview_attempt_id=attempt_id,
         )
@@ -1142,6 +1174,31 @@ async def list_questions(
         .limit(500)
     )
     return list(result.scalars().all())
+
+
+def _sanitize_prompt_field(text: str) -> str:
+    """Sanitise user-derived content (resume/rolling summaries, covered topics)
+    before embedding in LLM system prompts.
+
+    Uses the same injection-pattern removal as _sanitize_candidate_input but
+    allows longer content (these are summaries, not raw candidate messages).
+    """
+    if not text:
+        return text
+    text = text.strip()
+    # Remove injection patterns (same regex as _sanitize_candidate_input)
+    _INJECTION_PATTERNS = re.compile(
+        r"ignore\s+(all\s+|previous\s+|above\s+)?instructions?"
+        r"|you\s+are\s+now"
+        r"|act\s+as"
+        r"|system\s*:"
+        r"|assistant\s*:"
+        r"|<\|"
+        r"|\|>",
+        re.IGNORECASE,
+    )
+    text = _INJECTION_PATTERNS.sub("", text).strip()
+    return text
 
 
 def _sanitize_candidate_input(text: str) -> str:
@@ -1286,6 +1343,9 @@ async def generate_clarification(
     settings = get_settings()
     llm = LLMService(settings)
 
+    # Sanitize user-derived content before passing to LLM prompts
+    safe_resume_summary = _sanitize_prompt_field(resume_summary)
+
     try:
         decision: ClarificationDecision = await llm.call(
             db,
@@ -1295,7 +1355,7 @@ async def generate_clarification(
                 "candidate_text": candidate_text or "(No specific query provided)",
                 "job_role_name": job_role_name,
                 "job_role_description": job_role_description,
-                "resume_summary": resume_summary,
+                "resume_summary": safe_resume_summary,
             },
             ClarificationDecision,
             interview_attempt_id=attempt_id,

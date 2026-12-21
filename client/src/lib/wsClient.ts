@@ -1,4 +1,5 @@
 import { useWsStore } from '../stores/wsStore'
+import api from './api'
 
 type MessageHandler = (data: unknown) => void
 
@@ -78,7 +79,19 @@ export class InterviewWsClient {
       this.ws.close(1000)
       this.ws = null
     }
-    setTimeout(() => this.connect(this.attemptId), delay)
+    setTimeout(async () => {
+      // Refresh the auth cookie before reconnecting so an expired token is
+      // renewed by the axios 401 interceptor before the WS upgrade request.
+      try {
+        await api.get('/users/me')
+      } catch {
+        // If the refresh itself fails (network is gone or auth is revoked),
+        // skip this reconnect attempt — the interceptor already handles token
+        // renewal; if it can't, there's no point opening a new socket.
+        return
+      }
+      this.connect(this.attemptId)
+    }, delay)
   }
 
   private handleMessage(event: MessageEvent): void {

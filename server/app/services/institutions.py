@@ -55,9 +55,16 @@ async def create_institution(
     return institution
 
 
-async def list_institutions(db: AsyncSession) -> list[Institution]:
+async def list_institutions(
+    db: AsyncSession,
+    limit: int = 50,
+    offset: int = 0,
+) -> list[Institution]:
     result = await db.execute(
-        select(Institution).order_by(Institution.created_at.desc()).limit(500)
+        select(Institution)
+        .order_by(Institution.created_at.desc())
+        .offset(offset)
+        .limit(limit)
     )
     return list(result.scalars().all())
 

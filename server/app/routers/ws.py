@@ -537,7 +537,7 @@ async def _handle_response_submit(
 ) -> None:
     """Handle RESPONSE_SUBMIT: record response, check follow-up budget, advance."""
     question_id_str: str = msg.get("question_id", "")
-    response_text: str = msg.get("response_text", "")
+    response_text: str = (msg.get("response_text") or "")[:50_000]
     response_type: str = msg.get("response_type", "text")
 
     try:
@@ -677,7 +677,7 @@ async def _handle_code_submit(
 ) -> None:
     """Handle CODE_SUBMIT: record code as response, then advance."""
     question_id_str: str = msg.get("question_id", "")
-    code: str = msg.get("code", "")
+    code: str = (msg.get("code") or "")[:100_000]
     language: str = msg.get("language", "python")
 
     try:
@@ -735,7 +735,9 @@ async def _handle_clarification_request(
         )
     except Exception as exc:
         logger.exception("Clarification generation failed for attempt %s", attempt_id)
-        await _send_error(ws, "CLARIFICATION_FAILED", str(exc))
+        from app.config import get_settings as _get_settings
+        _clar_detail = str(exc) if _get_settings().ENVIRONMENT in ("development", "test") else "Failed to generate clarification"
+        await _send_error(ws, "CLARIFICATION_FAILED", _clar_detail)
         return
 
     await _send_json(
@@ -884,9 +886,11 @@ async def _listen_for_kick(
                     return
     except asyncio.CancelledError:
         pass
-    except Exception:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001
         # Redis unavailable — cross-instance kick disabled; same-instance dict still works
-        pass
+        logger.warning(
+            "Cross-instance kick listener failed for attempt %s: %s", attempt_id, exc,
+        )
     finally:
         with contextlib.suppress(Exception):
             await pubsub.unsubscribe(channel)

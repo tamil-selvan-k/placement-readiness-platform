@@ -166,7 +166,7 @@ async def test_llm_service_creates_tracking_rows() -> None:
 
     with patch("app.services.llm.httpx.AsyncClient") as mock_client_class:
         mock_client = AsyncMock()
-        mock_client_class.return_value.__aenter__.return_value = mock_client
+        mock_client_class.return_value = mock_client
         mock_client.post.return_value = _llm_http_response(
             '{"skills": ["Python", "FastAPI"], "projects": [], "experience": [], '
             '"education": [], "technologies": [], "claims": []}'
@@ -212,7 +212,7 @@ async def test_llm_service_retries_on_500() -> None:
 
     with patch("app.services.llm.httpx.AsyncClient") as mock_client_class:
         mock_client = AsyncMock()
-        mock_client_class.return_value.__aenter__.return_value = mock_client
+        mock_client_class.return_value = mock_client
         mock_client.post.side_effect = mock_post
 
         with patch("asyncio.sleep", new_callable=AsyncMock):
@@ -248,7 +248,7 @@ async def test_llm_service_raises_after_all_retries_fail() -> None:
 
     with patch("app.services.llm.httpx.AsyncClient") as mock_client_class:
         mock_client = AsyncMock()
-        mock_client_class.return_value.__aenter__.return_value = mock_client
+        mock_client_class.return_value = mock_client
         mock_client.post.side_effect = always_fail
 
         with patch("asyncio.sleep", new_callable=AsyncMock):

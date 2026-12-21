@@ -147,6 +147,8 @@ async def submit_credit_request(
 async def list_requests(
     institution_id: uuid.UUID | None = Query(default=None),
     status: str | None = Query(default=None),
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
     current_user: Any = Depends(require_active_user),
     db: AsyncSession = Depends(get_db),
 ) -> Any:
@@ -155,7 +157,9 @@ async def list_requests(
         db, current_user, institution_id
     )
     req_status = CreditRequestStatus(status) if status else None
-    return await list_credit_requests(db, resolved_inst_id, status=req_status)
+    return await list_credit_requests(
+        db, resolved_inst_id, status=req_status, limit=limit, offset=offset
+    )
 
 
 @router.patch("/requests/{request_id}", response_model=CreditRequestResponse)

@@ -102,7 +102,7 @@ def register_exception_handlers(app: FastAPI) -> None:
         )
 
         settings = get_settings()
-        if settings.SECURE_COOKIES:
+        if settings.ENVIRONMENT not in ("development", "test"):
             message = "An unexpected error occurred."
         else:
             message = f"{type(exc).__name__}: {exc}"

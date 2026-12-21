@@ -3,7 +3,7 @@
 import uuid
 from typing import Any
 
-from fastapi import APIRouter, Depends, UploadFile
+from fastapi import APIRouter, Depends, Query, UploadFile
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -127,6 +127,8 @@ async def create(
 
 @router.get("/sessions", response_model=list[SessionResponse])
 async def list_all(
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
     current_user: Any = Depends(require_active_user),
     db: AsyncSession = Depends(get_db),
 ) -> Any:
@@ -137,10 +139,13 @@ async def list_all(
         from app.models.session import TrainingSession
 
         result = await db.execute(
-            select(TrainingSession).order_by(TrainingSession.created_at.desc())
+            select(TrainingSession)
+            .order_by(TrainingSession.created_at.desc())
+            .offset(offset)
+            .limit(limit)
         )
         return list(result.scalars().all())
-    return await list_sessions_for_trainer(db, tp.id)
+    return await list_sessions_for_trainer(db, tp.id, limit=limit, offset=offset)
 
 
 @router.get("/sessions/{session_id}", response_model=SessionResponse)

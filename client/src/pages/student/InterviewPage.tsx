@@ -808,7 +808,7 @@ export default function InterviewPage() {
                     size="md"
                     className="rounded-full"
                     onClick={handleSubmitResponse}
-                    disabled={isCoding ? !codeResponse.trim() : !response.trim()}
+                    disabled={isWaitingForLLM || (isCoding ? !codeResponse.trim() : !response.trim())}
                   >
                     <Send className="w-4 h-4" aria-hidden="true" />
                     Submit {isCoding ? 'code' : 'response'}
