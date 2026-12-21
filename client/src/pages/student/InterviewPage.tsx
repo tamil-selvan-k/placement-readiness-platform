@@ -428,7 +428,7 @@ export default function InterviewPage() {
           </div>
           <h1 className="text-2xl font-bold text-gray-900 mb-2">{title}</h1>
           <p className="text-gray-500 mb-8">{body}</p>
-          <Button size="lg" className="rounded-full w-full" onClick={() => navigate('/student/dashboard')}>
+          <Button size="lg" className="rounded-full w-full" onClick={() => navigate('/student')}>
             Back to Dashboard
           </Button>
         </div>
