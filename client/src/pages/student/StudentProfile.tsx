@@ -4,7 +4,6 @@ import { PageHero } from '../../components/layout/PageHero'
 import { Button } from '../../components/ui/Button'
 import { Input } from '../../components/ui/Input'
 import { Select } from '../../components/ui/Select'
-import { Spinner } from '../../components/ui/Spinner'
 import { useProfile, useUpdateProfile, useUploadResume } from '../../hooks/useProfile'
 import { useJobTarget, useCreateJobTarget, useUploadJobDescription } from '../../hooks/useJobTarget'
 import { useJobRoles } from '../../hooks/useJobRoles'
@@ -37,7 +36,7 @@ function formatDate(iso: string): string {
 type AccordionKey = 'skills' | 'technologies' | 'projects' | 'experience' | null
 
 export default function StudentProfile() {
-  const { data: profile, isLoading: profileLoading } = useProfile()
+  const { data: profile } = useProfile()
   const { mutate: updateProfile, isPending: savingProfile } = useUpdateProfile()
   const { mutate: uploadResume, isPending: uploadingResume } = useUploadResume()
   const { data: jobTarget, isLoading: targetLoading } = useJobTarget()
@@ -134,15 +133,6 @@ export default function StudentProfile() {
   const toggleSection = (section: AccordionKey) =>
     setOpenSection((prev) => (prev === section ? null : section))
 
-  if (profileLoading) {
-    return (
-      <PageContainer className="bg-blue-50 dark:bg-gray-900 min-h-screen">
-        <div className="flex justify-center py-16">
-          <Spinner />
-        </div>
-      </PageContainer>
-    )
-  }
 
   return (
     <PageContainer className="bg-blue-50 dark:bg-gray-900 min-h-screen">
@@ -277,11 +267,7 @@ export default function StudentProfile() {
       {/* Group memberships */}
       <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-blue-100 dark:border-gray-700 p-6 mb-6">
         <h2 className="text-base font-semibold text-blue-900 dark:text-blue-200 mb-4">Group memberships</h2>
-        {membershipsLoading ? (
-          <div className="flex justify-center py-4">
-            <Spinner />
-          </div>
-        ) : memberships.length === 0 ? (
+        {!membershipsLoading && (memberships.length === 0 ? (
           <p className="text-sm text-gray-400 mb-4">No group memberships yet.</p>
         ) : (
           <ul className="divide-y divide-blue-50 dark:divide-gray-700 mb-5">
@@ -306,7 +292,7 @@ export default function StudentProfile() {
               </li>
             ))}
           </ul>
-        )}
+        ))}
         <form onSubmit={handleRedeemKey} className="flex flex-col sm:flex-row sm:items-end gap-3">
           <div className="flex-1">
             <Input
@@ -332,11 +318,7 @@ export default function StudentProfile() {
       {/* Job target */}
       <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-blue-100 dark:border-gray-700 p-6">
         <h2 className="text-base font-semibold text-blue-900 dark:text-blue-200 mb-4">Job target</h2>
-        {targetLoading ? (
-          <div className="flex justify-center py-4">
-            <Spinner />
-          </div>
-        ) : (
+        {!targetLoading && (
           <>
             {jobTarget && (
               <div className="mb-4 px-4 py-3 bg-blue-50 dark:bg-blue-900/20 rounded-xl border border-blue-100 dark:border-blue-800">
@@ -390,5 +372,6 @@ export default function StudentProfile() {
         )}
       </div>
     </PageContainer>
+
   )
 }

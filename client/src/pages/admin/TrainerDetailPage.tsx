@@ -3,7 +3,6 @@ import { useParams, Link } from 'react-router-dom'
 import { ArrowLeft, Shield, UserCog } from 'lucide-react'
 import { PageContainer } from '../../components/layout/PageContainer'
 import { PageHero } from '../../components/layout/PageHero'
-import { Spinner } from '../../components/ui/Spinner'
 import { Modal } from '../../components/ui/Modal'
 import { Input } from '../../components/ui/Input'
 import { Button } from '../../components/ui/Button'
@@ -51,7 +50,7 @@ function formatDate(iso: string): string {
 
 export default function TrainerDetailPage() {
   const { id = '' } = useParams<{ id: string }>()
-  const { data: user, isLoading } = useAdminUser(id)
+  const { data: user } = useAdminUser(id)
   const { data: scopes } = useTrainerScopes(id)
   const grantScope = useGrantScope(id)
   const revokeScope = useRevokeScope(id)
@@ -114,15 +113,6 @@ export default function TrainerDetailPage() {
     )
   }
 
-  if (isLoading) {
-    return (
-      <PageContainer>
-        <div className="flex justify-center py-16">
-          <Spinner />
-        </div>
-      </PageContainer>
-    )
-  }
 
   if (!user) {
     return (

@@ -5,7 +5,6 @@ import { PageHero } from '../../components/layout/PageHero'
 import { Button } from '../../components/ui/Button'
 import { Input } from '../../components/ui/Input'
 import { TextArea } from '../../components/ui/TextArea'
-import { Spinner } from '../../components/ui/Spinner'
 import {
   useWallet,
   useTransactions,
@@ -85,9 +84,7 @@ export default function CreditsPage() {
           <p className="text-xs font-semibold tracking-widest uppercase text-blue-200 mb-1">
             Available balance
           </p>
-          {walletLoading ? (
-            <Spinner size="lg" color="text-white" />
-          ) : (
+          {!walletLoading && (
             <div className="flex items-end gap-2">
               <span className="text-5xl font-bold text-white" data-testid="credits-balance">
                 {wallet?.balance ?? 0}
@@ -101,11 +98,7 @@ export default function CreditsPage() {
       {/* Transaction history */}
       <div className="bg-white rounded-2xl shadow-sm border border-blue-100 p-6 mb-6">
         <h2 className="text-base font-semibold text-blue-900 dark:text-blue-200 mb-4">Transaction history</h2>
-        {txLoading ? (
-          <div className="flex justify-center py-6">
-            <Spinner />
-          </div>
-        ) : !txPage || txPage.items.length === 0 ? (
+        {!txLoading && (!txPage || txPage.items.length === 0 ? (
           <p className="text-sm text-gray-400">No transactions yet.</p>
         ) : (
           <>
@@ -172,7 +165,7 @@ export default function CreditsPage() {
               </div>
             )}
           </>
-        )}
+        ))}
       </div>
 
       {/* Request credits */}

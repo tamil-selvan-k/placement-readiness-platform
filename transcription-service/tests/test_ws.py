@@ -221,6 +221,42 @@ def test_ws_stream_end_no_audio(ws_client: TestClient) -> None:
         assert "no audio" in data["detail"]
 
 
+def test_ws_end_transcription_error(ws_client: TestClient, ws_service: MagicMock) -> None:
+    """Generic exception during END transcription returns error JSON, not a silent disconnect."""
+    ws_service.transcribe_audio_async = AsyncMock(
+        side_effect=RuntimeError("model crashed")
+    )
+    wav_data = _make_wav_bytes()
+    with ws_client.websocket_connect("/ws/transcribe") as ws:
+        ws.send_bytes(wav_data)
+        ws.send_text("END")
+        data = ws.receive_json()
+        assert data["type"] == "error"
+        assert "Transcription failed" in data["detail"]
+
+        # Connection should still be open for the next request
+        ws.send_text("PING")
+        pong = ws.receive_json()
+        assert pong["type"] == "pong"
+
+
+def test_ws_stream_end_transcription_error(ws_client: TestClient, ws_service: MagicMock) -> None:
+    """Generic exception during STREAM_END returns error JSON, not a silent disconnect."""
+    ws_service.transcribe_stream.side_effect = RuntimeError("model crashed")
+    wav_data = _make_wav_bytes()
+    with ws_client.websocket_connect("/ws/transcribe") as ws:
+        ws.send_bytes(wav_data)
+        ws.send_text("STREAM_END")
+        data = ws.receive_json()
+        assert data["type"] == "error"
+        assert "Transcription failed" in data["detail"]
+
+        # Connection should still be open
+        ws.send_text("PING")
+        pong = ws.receive_json()
+        assert pong["type"] == "pong"
+
+
 def test_ws_stream_end_unsupported_format(ws_client: TestClient) -> None:
     """STREAM_END with unknown magic bytes returns error when 'raw' not accepted."""
     mock_config = MagicMock()

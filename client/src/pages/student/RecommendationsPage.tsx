@@ -3,7 +3,6 @@ import { ExternalLink, CheckCircle, XCircle, ThumbsUp } from 'lucide-react'
 import { PageContainer } from '../../components/layout/PageContainer'
 import { PageHero } from '../../components/layout/PageHero'
 import { Button } from '../../components/ui/Button'
-import { Spinner } from '../../components/ui/Spinner'
 import { useRecommendations, useUpdateRecommendation } from '../../hooks/useReports'
 import type { ReportRecommendation } from '../../hooks/useReports'
 import { useAttempts } from '../../hooks/useInterviews'
@@ -160,11 +159,7 @@ export default function RecommendationsPage() {
         subtitle="Personalised improvement plan based on your latest interview"
       />
 
-      {isLoading ? (
-        <div className="flex justify-center py-16">
-          <Spinner />
-        </div>
-      ) : sorted.length === 0 ? (
+      {!isLoading && (sorted.length === 0 ? (
         <div className="bg-white rounded-2xl shadow-sm border border-blue-100 p-12 text-center">
           <p className="text-gray-400">
             No recommendations yet. Complete an interview to get personalised feedback.
@@ -176,7 +171,7 @@ export default function RecommendationsPage() {
             <RecommendationCard key={rec.id} rec={rec} reportId={report?.id ?? ''} />
           ))}
         </div>
-      )}
+      ))}
     </PageContainer>
   )
 }

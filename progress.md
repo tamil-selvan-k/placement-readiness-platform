@@ -1,16 +1,16 @@
 # Progress
 
-> **Last updated:** 2026-12-21T12:45:00Z
+> **Last updated:** 2026-12-21T18:30:00Z
 > **Updated by:** claude
-> **Platform version:** 0.15.5 | **SRS:** 1.3 | **Schema:** 1.3.1 | **Phase:** 15
+> **Platform version:** 0.15.6 | **SRS:** 1.3 | **Schema:** 1.3.1 | **Phase:** 15
 
 ---
 
 ## Services
 
-### client — `0.15.5` — 4-phase review: UI/a11y fixes + token exposure remediation
+### client — `0.15.6` — centralized waveform loader
 **Tech:** React 19 + TypeScript + Vite + Tailwind v4 + React Router v6 + TanStack Query v5 + Zustand
-**Last change:** Phase 2 (UI review): hooks-rules violation in InterviewWaitingRoom, modal unique aria-labelledby + dark mode, table stable keys + dark mode, dark mode across Card/Badge/EmptyState/ErrorState/BreadcrumbNav/TextArea/Input/RequireAuth, landing page no-op links. Phase 4 (security remediation): removed Bearer interceptor and accessToken from Zustand store — cookie-only auth. All 59 tests passing, 0 TS/ESLint errors.
+**Last change:** Centralized waveform loader: WaveformLoader component (7-bar animated, brand blue, centered, transparent), Zustand loaderStore with reference-counted show/hide and useSyncLoader (350ms debounce). Spinner component rewritten to render waveform bars. Loader wired to auth check only (RequireAuth) — no overlay over rendered pages. OXC parse errors fixed in AdminDashboard + ConfigurationsPage. ESLint invalid disable comment removed from loaderStore. 0 TS/ESLint errors.
 
 **Pending:**
 - Move transcription audio path through platform server (architecture compliance)
@@ -22,9 +22,9 @@
 **Pending:**
 - GPU deployment config for transcription-service
 
-### transcription-service — `0.3.0` — hardened
+### transcription-service — `0.3.1` — lint fixes
 **Tech:** Python FastAPI + faster-whisper (CTranslate2)
-**Last change:** 6 code-review fixes: WS auth bypass (pure ASGI middleware replaces BaseHTTPMiddleware), raw PCM support (validate_format accepts accepted_formats param), resample off-by-one (linspace upper bound len-1), lifecycle race in unload_all (atomic drain), middleware order LIFO fix in main.py, BatchedInferencePipeline caching per model instance; 11 new security/correctness tests. 90 tests passing.
+**Last change:** Ruff fixes: sort inline imports in audio.py, remove unused local vars in test_transcriber.py. 95 tests passing.
 
 **Pending:**
 - GPU deployment config

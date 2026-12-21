@@ -278,35 +278,35 @@ INTERVIEW_CONFIGS = [
         "role_key": "swe-backend",
         "duration_minutes": 45,
         "difficulty": DifficultyLevel.MEDIUM,
-        "max_followups": 2,
+        "max_followups": 5,
     },
     {
         "name": "Software Engineer — Frontend Interview",
         "role_key": "swe-frontend",
         "duration_minutes": 45,
         "difficulty": DifficultyLevel.MEDIUM,
-        "max_followups": 2,
+        "max_followups": 5,
     },
     {
         "name": "Data Scientist Interview",
         "role_key": "data-scientist",
         "duration_minutes": 60,
         "difficulty": DifficultyLevel.HARD,
-        "max_followups": 3,
+        "max_followups": 5,
     },
     {
         "name": "Product Manager Interview",
         "role_key": "product-manager",
         "duration_minutes": 45,
         "difficulty": DifficultyLevel.MEDIUM,
-        "max_followups": 2,
+        "max_followups": 5,
     },
     {
         "name": "DevOps Engineer Interview",
         "role_key": "devops-engineer",
         "duration_minutes": 40,
         "difficulty": DifficultyLevel.MEDIUM,
-        "max_followups": 2,
+        "max_followups": 5,
     },
 ]
 
@@ -508,7 +508,7 @@ async def upsert_global_config(
             InterviewConfiguration.configuration_status == ConfigurationStatus.ACTIVE,
         )
     )
-    if result.scalar_one_or_none():
+    if result.scalars().first():
         print("  global_config: already existed")
         return
     db.add(InterviewConfiguration(
@@ -520,8 +520,8 @@ async def upsert_global_config(
         created_by_user_id=trainer.id,
         default_duration_minutes=45,
         difficulty_level="MEDIUM",
-        max_followups_per_question=2,
-        max_followups_per_section=4,
+        max_followups_per_question=5,
+        max_followups_per_section=10,
         evaluation_rubric_id=rubric.id,
         technical_weight=0.98,
         communication_weight=0.02,

@@ -2,7 +2,6 @@ import { useState } from 'react'
 import { TrendingUp, CreditCard, Wallet, Building2 } from 'lucide-react'
 import { PageContainer } from '../../components/layout/PageContainer'
 import { PageHero } from '../../components/layout/PageHero'
-import { Spinner } from '../../components/ui/Spinner'
 import { EmptyState } from '../../components/ui/EmptyState'
 import { useCreditUsage, useInstitutions } from '../../hooks/useAdmin'
 import { CustomSelect } from '../../components/ui/CustomSelect'
@@ -85,7 +84,6 @@ export default function AnalyticsPage() {
           ]}
           className="min-w-[220px]"
         />
-        {instLoading && <Spinner size="sm" />}
       </div>
 
       {/* Credit usage stat cards */}
@@ -100,9 +98,7 @@ export default function AnalyticsPage() {
                 {card.label}
               </p>
             </div>
-            {usageLoading ? (
-              <Spinner size="sm" />
-            ) : (
+            {!usageLoading && (
               <p className={`text-3xl font-bold ${card.textColor}`}>{card.value}</p>
             )}
           </div>
@@ -177,11 +173,7 @@ export default function AnalyticsPage() {
       {/* Institution table */}
       <div className="bg-white rounded-2xl shadow-sm border border-slate-100 p-6">
         <h2 className="text-base font-semibold text-slate-900 dark:text-gray-100 mb-4">Institutions Overview</h2>
-        {instLoading ? (
-          <div className="flex justify-center py-8">
-            <Spinner />
-          </div>
-        ) : !institutions?.length ? (
+        {!instLoading && (!institutions?.length ? (
           <EmptyState
             icon={Building2}
             title="No institutions"
@@ -225,7 +217,7 @@ export default function AnalyticsPage() {
               </tbody>
             </table>
           </div>
-        )}
+        ))}
       </div>
     </PageContainer>
   )

@@ -2,7 +2,6 @@ import { useState } from 'react'
 import { ArrowRightLeft } from 'lucide-react'
 import { PageContainer } from '../../components/layout/PageContainer'
 import { PageHero } from '../../components/layout/PageHero'
-import { Spinner } from '../../components/ui/Spinner'
 import { EmptyState } from '../../components/ui/EmptyState'
 import { Modal } from '../../components/ui/Modal'
 import { Button } from '../../components/ui/Button'
@@ -197,11 +196,7 @@ export default function TransfersPage() {
       </div>
 
       <div className="bg-white rounded-2xl shadow-sm border border-slate-100">
-        {isLoading ? (
-          <div className="flex justify-center py-16">
-            <Spinner />
-          </div>
-        ) : !filtered.length ? (
+        {!isLoading && (!filtered.length ? (
           <EmptyState
             icon={ArrowRightLeft}
             title="No transfers"
@@ -241,7 +236,7 @@ export default function TransfersPage() {
               </tbody>
             </table>
           </div>
-        )}
+        ))}
       </div>
     </PageContainer>
   )

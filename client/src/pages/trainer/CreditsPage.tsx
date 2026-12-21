@@ -6,7 +6,6 @@ import { Button } from '../../components/ui/Button'
 import { Modal } from '../../components/ui/Modal'
 import { Input } from '../../components/ui/Input'
 import { Select } from '../../components/ui/Select'
-import { Spinner } from '../../components/ui/Spinner'
 import { EmptyState } from '../../components/ui/EmptyState'
 import { useCreditRequests } from '../../hooks/useCredits'
 import {
@@ -105,9 +104,7 @@ export default function TrainerCreditsPage() {
       {/* Pending requests */}
       <div className="mb-6">
         <h2 className="text-base font-semibold text-slate-900 dark:text-gray-100 mb-3">Pending requests</h2>
-        {isLoading ? (
-          <div className="flex justify-center py-8"><Spinner /></div>
-        ) : pending.length === 0 ? (
+        {!isLoading && (pending.length === 0 ? (
           <EmptyState icon={CreditCard} title="No pending requests" description="All caught up — no credit requests to review." />
         ) : (
           <div className="space-y-3">
@@ -115,7 +112,7 @@ export default function TrainerCreditsPage() {
               <RequestRow key={req.id} req={req} />
             ))}
           </div>
-        )}
+        ))}
       </div>
 
       {/* Reviewed */}

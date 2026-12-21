@@ -71,7 +71,7 @@ function CircleGauge({ score }: { score?: number }) {
 
 export default function ReportPage() {
   const { id = '' } = useParams<{ id: string }>()
-  const { data: report, isLoading: reportLoading } = useReport(id)
+  const { data: report } = useReport(id)
   const { data: evaluations = [], isLoading: evalLoading } = useEvaluations(id)
   const { data: recommendations = [] } = useRecommendations(id)
   const { mutate: grantConsent, isPending: granting } = useGrantConsent()
@@ -102,15 +102,6 @@ export default function ReportPage() {
     if (hasConsent) setConsentEnabled(true)
   }, [hasConsent])
 
-  if (reportLoading) {
-    return (
-      <PageContainer className="bg-blue-50 min-h-screen">
-        <div className="flex justify-center py-16">
-          <Spinner />
-        </div>
-      </PageContainer>
-    )
-  }
 
   if (!report) {
     return (

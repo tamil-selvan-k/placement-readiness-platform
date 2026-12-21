@@ -5,7 +5,6 @@ import {
   Play, Upload, BarChart2, Lightbulb, Zap,
 } from 'lucide-react'
 import { PageContainer } from '../../components/layout/PageContainer'
-import { Spinner } from '../../components/ui/Spinner'
 import { useProfile } from '../../hooks/useProfile'
 import { useWallet } from '../../hooks/useCredits'
 import { useAttempts } from '../../hooks/useInterviews'
@@ -195,9 +194,7 @@ export default function StudentDashboard() {
           {/* Profile completion */}
           <div className="pr-fade-in-up bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-slate-100 dark:border-gray-700 p-5 flex flex-col hover:-translate-y-1 hover:shadow-md transition-all duration-200" style={{ animationDelay: '0.1s' }}>
             <p className="text-xs font-semibold tracking-widest uppercase text-slate-400 dark:text-gray-500 mb-4">Profile completion</p>
-            {profileLoading ? (
-              <Spinner size="sm" />
-            ) : (
+            {!profileLoading && (
               <div className="flex items-center gap-4 flex-1">
                 <div
                   className="relative flex-shrink-0"
@@ -232,9 +229,7 @@ export default function StudentDashboard() {
           {/* Credits */}
           <div className="pr-fade-in-up bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-slate-100 dark:border-gray-700 p-5 flex flex-col hover:-translate-y-1 hover:shadow-md transition-all duration-200" style={{ animationDelay: '0.18s' }}>
             <p className="text-xs font-semibold tracking-widest uppercase text-slate-400 dark:text-gray-500 mb-3">Credits</p>
-            {walletLoading ? (
-              <Spinner size="sm" />
-            ) : (
+            {!walletLoading && (
               <span className="text-5xl font-bold text-slate-900 dark:text-white leading-none" data-testid="credits-balance">
                 {creditsBalance}
               </span>
@@ -289,9 +284,7 @@ export default function StudentDashboard() {
         {/* ══ Upcoming interviews (cards) ══ */}
         <div className="pr-fade-in-up bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-blue-100 dark:border-gray-700 p-6 mb-6" style={{ animationDelay: '0.38s' }}>
           <h2 className="text-base font-semibold text-blue-900 dark:text-blue-100 mb-4">Upcoming interviews</h2>
-          {attemptsLoading ? (
-            <div className="flex justify-center py-4"><Spinner /></div>
-          ) : upcomingInterviews.length === 0 ? (
+          {!attemptsLoading && (upcomingInterviews.length === 0 ? (
             <div className="flex flex-col items-center py-10 gap-4">
               <div className="w-14 h-14 rounded-2xl bg-blue-50 flex items-center justify-center">
                 <Clock className="w-6 h-6 text-blue-400" />
@@ -335,15 +328,13 @@ export default function StudentDashboard() {
                 </div>
               ))}
             </div>
-          )}
+          ))}
         </div>
 
         {/* ══ Interview history ══ */}
         <div className="pr-fade-in-up bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-blue-100 dark:border-gray-700 p-6 mb-6" style={{ animationDelay: '0.44s' }}>
           <h2 className="text-base font-semibold text-blue-900 dark:text-blue-100 mb-4">Interview history</h2>
-          {attemptsLoading ? (
-            <div className="flex justify-center py-4"><Spinner /></div>
-          ) : historyInterviews.length === 0 ? (
+          {!attemptsLoading && (historyInterviews.length === 0 ? (
             <p className="text-gray-400 text-sm">No completed interviews yet.</p>
           ) : (
             <div className="overflow-x-auto">
@@ -396,7 +387,7 @@ export default function StudentDashboard() {
                 </tbody>
               </table>
             </div>
-          )}
+          ))}
         </div>
 
         {/* ══ Latest report preview ══ */}

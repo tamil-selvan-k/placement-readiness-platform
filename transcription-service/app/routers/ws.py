@@ -119,6 +119,13 @@ async def ws_transcribe(websocket: WebSocket) -> None:
                             {"type": "error", "detail": "Service busy, try again later"},
                         )
                         continue
+                    except Exception as exc:
+                        logger.exception("Transcription failed on END")
+                        await _send_json(
+                            websocket,
+                            {"type": "error", "detail": f"Transcription failed: {exc}"},
+                        )
+                        continue
 
                     await _send_json(
                         websocket,
@@ -158,6 +165,13 @@ async def ws_transcribe(websocket: WebSocket) -> None:
                         await _send_json(
                             websocket,
                             {"type": "error", "detail": "Service busy, try again later"},
+                        )
+                        continue
+                    except Exception as exc:
+                        logger.exception("Transcription failed on STREAM_END")
+                        await _send_json(
+                            websocket,
+                            {"type": "error", "detail": f"Transcription failed: {exc}"},
                         )
                         continue
 

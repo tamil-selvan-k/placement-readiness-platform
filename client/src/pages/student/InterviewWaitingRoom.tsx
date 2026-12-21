@@ -4,7 +4,6 @@ import { Clock, ArrowRight, Layers, AlertTriangle } from 'lucide-react'
 import { PageContainer } from '../../components/layout/PageContainer'
 import { PageHero } from '../../components/layout/PageHero'
 import { Button } from '../../components/ui/Button'
-import { Spinner } from '../../components/ui/Spinner'
 import { ErrorState } from '../../components/ui/ErrorState'
 import { useAttemptDetail } from '../../hooks/useInterviews'
 
@@ -30,7 +29,7 @@ const PREPARATION_TIPS = [
 export default function InterviewWaitingRoom() {
   const { id = '' } = useParams<{ id: string }>()
   const navigate = useNavigate()
-  const { data: attempt, isLoading, isError, refetch } = useAttemptDetail(id)
+  const { data: attempt, isError, refetch } = useAttemptDetail(id)
 
   const attempt_status = attempt?.attempt_status
 
@@ -45,15 +44,6 @@ export default function InterviewWaitingRoom() {
     }
   }, [attempt_status, id, navigate])
 
-  if (isLoading) {
-    return (
-      <PageContainer className="bg-blue-50 min-h-screen">
-        <div className="flex justify-center py-16">
-          <Spinner />
-        </div>
-      </PageContainer>
-    )
-  }
 
   if (isError || !attempt) {
     return (

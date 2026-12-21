@@ -5,7 +5,6 @@ import { PageContainer } from '../../components/layout/PageContainer'
 import { PageHero } from '../../components/layout/PageHero'
 import { Button } from '../../components/ui/Button'
 import { Badge } from '../../components/ui/Badge'
-import { Spinner } from '../../components/ui/Spinner'
 import { EmptyState } from '../../components/ui/EmptyState'
 import { ErrorState } from '../../components/ui/ErrorState'
 import { useInterviewList, type AttemptDetail, type AttemptStatus } from '../../hooks/useInterviews'
@@ -225,13 +224,6 @@ export default function StudentInterviews() {
               )
             },
           )}
-        </div>
-      )}
-
-      {/* Loading */}
-      {isLoading && (
-        <div className="flex justify-center py-16">
-          <Spinner />
         </div>
       )}
 

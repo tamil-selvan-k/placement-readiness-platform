@@ -6,7 +6,6 @@ import { PageHero } from '../../components/layout/PageHero'
 import { Button } from '../../components/ui/Button'
 import { Modal } from '../../components/ui/Modal'
 import { Input } from '../../components/ui/Input'
-import { Spinner } from '../../components/ui/Spinner'
 import { EmptyState } from '../../components/ui/EmptyState'
 import { CustomSelect } from '../../components/ui/CustomSelect'
 import {
@@ -40,7 +39,7 @@ export default function SessionDetailPage() {
   const { id } = useParams<{ id: string }>()
   const sessionId = id ?? ''
 
-  const { data: session, isLoading } = useSession(sessionId)
+  const { data: session } = useSession(sessionId)
   const { data: groups, isLoading: groupsLoading } = useGroups(sessionId)
   const { data: enrollments, isLoading: enrollmentsLoading } = useEnrollments(sessionId)
   const { data: schedules, isLoading: schedulesLoading } = useSchedules(sessionId)
@@ -152,7 +151,6 @@ export default function SessionDetailPage() {
     }
   }
 
-  if (isLoading) return <PageContainer><div className="flex justify-center py-12"><Spinner /></div></PageContainer>
   if (!session) return <PageContainer><p className="text-red-600">Session not found.</p></PageContainer>
 
   const tabs: { key: Tab; label: string }[] = [
@@ -213,9 +211,7 @@ export default function SessionDetailPage() {
               New group
             </Button>
           </div>
-          {groupsLoading ? (
-            <div className="flex justify-center py-8"><Spinner /></div>
-          ) : !groups?.length ? (
+          {!groupsLoading && (!groups?.length ? (
             <EmptyState
               icon={Users}
               title="No groups"
@@ -253,16 +249,14 @@ export default function SessionDetailPage() {
                 </tbody>
               </table>
             </div>
-          )}
+          ))}
         </div>
       )}
 
       {/* Enrollments tab */}
       {tab === 'enrollments' && (
         <div>
-          {enrollmentsLoading ? (
-            <div className="flex justify-center py-8"><Spinner /></div>
-          ) : !enrollments?.length ? (
+          {!enrollmentsLoading && (!enrollments?.length ? (
             <EmptyState icon={Users} title="No enrollments" description="Students who join a group in this session will appear here." />
           ) : (
             <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-slate-100 dark:border-gray-700 overflow-hidden">
@@ -291,7 +285,7 @@ export default function SessionDetailPage() {
                 </tbody>
               </table>
             </div>
-          )}
+          ))}
         </div>
       )}
 
@@ -304,9 +298,7 @@ export default function SessionDetailPage() {
               New schedule
             </Button>
           </div>
-          {schedulesLoading ? (
-            <div className="flex justify-center py-8"><Spinner /></div>
-          ) : !schedules?.length ? (
+          {!schedulesLoading && (!schedules?.length ? (
             <EmptyState
               icon={Calendar}
               title="No schedules"
@@ -334,7 +326,7 @@ export default function SessionDetailPage() {
                 </tbody>
               </table>
             </div>
-          )}
+          ))}
         </div>
       )}
 

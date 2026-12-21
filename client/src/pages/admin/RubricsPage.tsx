@@ -2,7 +2,6 @@ import { useState } from 'react'
 import { ClipboardList, Plus, Trash2 } from 'lucide-react'
 import { PageContainer } from '../../components/layout/PageContainer'
 import { PageHero } from '../../components/layout/PageHero'
-import { Spinner } from '../../components/ui/Spinner'
 import { EmptyState } from '../../components/ui/EmptyState'
 import { Modal } from '../../components/ui/Modal'
 import { Input } from '../../components/ui/Input'
@@ -126,11 +125,7 @@ export default function RubricsPage() {
       </PageHero>
 
       <div className="bg-white rounded-2xl shadow-sm border border-slate-100">
-        {isLoading ? (
-          <div className="flex justify-center py-16">
-            <Spinner />
-          </div>
-        ) : !rubrics?.length ? (
+        {!isLoading && (!rubrics?.length ? (
           <EmptyState
             icon={ClipboardList}
             title="No rubrics yet"
@@ -193,7 +188,7 @@ export default function RubricsPage() {
               </tbody>
             </table>
           </div>
-        )}
+        ))}
       </div>
 
       <Modal

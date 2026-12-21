@@ -3,7 +3,6 @@ import { Search, Users } from 'lucide-react'
 import { PageContainer } from '../../components/layout/PageContainer'
 import { PageHero } from '../../components/layout/PageHero'
 import { Input } from '../../components/ui/Input'
-import { Spinner } from '../../components/ui/Spinner'
 import { EmptyState } from '../../components/ui/EmptyState'
 import { Modal } from '../../components/ui/Modal'
 import { useStudentsInScope } from '../../hooks/useTrainer'
@@ -43,9 +42,7 @@ export default function StudentsPage() {
         />
       </div>
 
-      {isLoading ? (
-        <div className="flex justify-center py-12"><Spinner /></div>
-      ) : filtered.length === 0 ? (
+      {!isLoading && (filtered.length === 0 ? (
         <EmptyState
           icon={Users}
           title="No students"
@@ -85,7 +82,7 @@ export default function StudentsPage() {
             </tbody>
           </table>
         </div>
-      )}
+      ))}
 
       <Modal
         isOpen={!!selectedId}

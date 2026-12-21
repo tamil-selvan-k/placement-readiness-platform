@@ -3,7 +3,6 @@ import { Link } from 'react-router-dom'
 import { Search, ChevronRight } from 'lucide-react'
 import { PageContainer } from '../../components/layout/PageContainer'
 import { PageHero } from '../../components/layout/PageHero'
-import { Spinner } from '../../components/ui/Spinner'
 import { EmptyState } from '../../components/ui/EmptyState'
 import { UserCheck } from 'lucide-react'
 import { useAllUsers, useUpdateUserStatus } from '../../hooks/useAdmin'
@@ -127,11 +126,7 @@ export default function TrainersPage() {
       </div>
 
       <div className="bg-white rounded-2xl shadow-sm border border-slate-100">
-        {isLoading ? (
-          <div className="flex justify-center py-16">
-            <Spinner />
-          </div>
-        ) : !filtered.length ? (
+        {!isLoading && (!filtered.length ? (
           <EmptyState
             icon={UserCheck}
             title="No users found"
@@ -164,7 +159,7 @@ export default function TrainersPage() {
               </tbody>
             </table>
           </div>
-        )}
+        ))}
       </div>
     </PageContainer>
   )

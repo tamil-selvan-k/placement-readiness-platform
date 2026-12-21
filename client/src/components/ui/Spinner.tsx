@@ -3,35 +3,39 @@ interface SpinnerProps {
   color?: string
 }
 
+const BAR_DELAYS = [0, 0.1, 0.2, 0.3, 0.15, 0.25, 0.05]
+
 const sizeMap = {
-  sm: 'w-4 h-4',
-  md: 'w-6 h-6',
-  lg: 'w-8 h-8',
+  sm: { barW: 2, barH: 10, gap: 2, containerH: 14 },
+  md: { barW: 3, barH: 14, gap: 2, containerH: 20 },
+  lg: { barW: 4, barH: 20, gap: 3, containerH: 28 },
 }
 
-export function Spinner({ size = 'md', color = 'text-blue-600' }: SpinnerProps) {
+export function Spinner({ size = 'md', color = '#2563eb' }: SpinnerProps) {
+  const { barW, barH, gap, containerH } = sizeMap[size]
+  const barColor = color === 'text-blue-600' || color === 'text-current' ? '#2563eb' : color
+
   return (
-    <svg
-      className={`animate-spin ${sizeMap[size]} ${color}`}
-      xmlns="http://www.w3.org/2000/svg"
-      fill="none"
-      viewBox="0 0 24 24"
-      aria-label="Loading"
+    <div
       role="status"
+      aria-label="Loading"
+      className="inline-flex items-end"
+      style={{ height: containerH, gap }}
     >
-      <circle
-        className="opacity-25"
-        cx="12"
-        cy="12"
-        r="10"
-        stroke="currentColor"
-        strokeWidth="4"
-      />
-      <path
-        className="opacity-75"
-        fill="currentColor"
-        d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"
-      />
-    </svg>
+      {BAR_DELAYS.map((delay, i) => (
+        <div
+          key={i}
+          style={{
+            width: barW,
+            height: barH,
+            backgroundColor: barColor,
+            borderRadius: 2,
+            animation: 'waveBar 0.8s ease-in-out infinite',
+            animationDelay: `${delay}s`,
+            transformOrigin: 'center',
+          }}
+        />
+      ))}
+    </div>
   )
 }

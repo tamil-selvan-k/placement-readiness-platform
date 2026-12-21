@@ -4,7 +4,6 @@ import {
   Plus, UserPlus, Calendar,
 } from 'lucide-react'
 import { PageContainer } from '../../components/layout/PageContainer'
-import { Spinner } from '../../components/ui/Spinner'
 import { useSessions } from '../../hooks/useTrainer'
 import { useCreditRequests } from '../../hooks/useCredits'
 import { useAssignments } from '../../hooks/useTrainer'
@@ -109,14 +108,14 @@ export default function TrainerDashboard() {
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
           <div className="pr-fade-in-up bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-slate-100 dark:border-gray-700 p-5 hover:-translate-y-1 hover:shadow-md transition-all duration-200" style={{ animationDelay: '0.1s' }}>
             <p className="text-xs font-semibold tracking-widest uppercase text-slate-400 mb-3">Active sessions</p>
-            {sessionsLoading ? <Spinner size="sm" /> : (
+            {!sessionsLoading && (
               <p className="text-3xl font-bold text-slate-900 dark:text-white">{activeSessions.length}</p>
             )}
           </div>
 
           <div className="pr-fade-in-up bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-slate-100 dark:border-gray-700 p-5 hover:-translate-y-1 hover:shadow-md transition-all duration-200" style={{ animationDelay: '0.18s' }}>
             <p className="text-xs font-semibold tracking-widest uppercase text-slate-400 mb-3">Total students</p>
-            {sessionsLoading ? <Spinner size="sm" /> : (
+            {!sessionsLoading && (
               <p className="text-3xl font-bold text-slate-900 dark:text-white">{totalStudents}</p>
             )}
             <Link to="/trainer/students" className="text-xs text-blue-600 mt-2 block">View students →</Link>
@@ -148,9 +147,7 @@ export default function TrainerDashboard() {
               View all →
             </Link>
           </div>
-          {sessionsLoading ? (
-            <div className="flex justify-center py-6"><Spinner /></div>
-          ) : (sessions?.length ?? 0) === 0 ? (
+          {!sessionsLoading && ((sessions?.length ?? 0) === 0 ? (
             <div className="flex flex-col items-center py-10 gap-3">
               <div className="w-12 h-12 rounded-2xl bg-blue-50 dark:bg-blue-900/30 flex items-center justify-center">
                 <BookOpen className="w-5 h-5 text-blue-400" />
@@ -188,7 +185,7 @@ export default function TrainerDashboard() {
                 </div>
               ))}
             </div>
-          )}
+          ))}
         </div>
       </PageContainer>
   )

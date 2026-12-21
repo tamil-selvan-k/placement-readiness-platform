@@ -8,7 +8,6 @@ import {
   Globe,
 } from 'lucide-react'
 import { PageContainer } from '../../components/layout/PageContainer'
-import { Spinner } from '../../components/ui/Spinner'
 import { useInstitutions, useAllUsers, useTransfers, useCreditUsage } from '../../hooks/useAdmin'
 
 function statusChip(status: string): string {
@@ -127,34 +126,27 @@ export default function AdminDashboard() {
               ...(institutions?.map((inst) => ({ value: inst.id, label: inst.name })) ?? []),
             ]}
           />
-          {instLoading && <Spinner size="sm" />}
         </div>
 
         {/* ══ Stats row ══ */}
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4 mb-6">
           <div className="pr-fade-in-up bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-slate-100 dark:border-gray-700 p-5 hover:-translate-y-0.5 hover:shadow-md transition-all duration-200" style={{ animationDelay: '0.1s' }}>
             <p className="text-xs font-semibold tracking-widest uppercase text-slate-400 mb-3">Institutions</p>
-            {instLoading ? (
-              <Spinner size="sm" />
-            ) : (
+            {!instLoading && (
               <p className="text-3xl font-bold text-slate-900 dark:text-white">{institutions?.length ?? 0}</p>
             )}
           </div>
 
           <div className="pr-fade-in-up bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-slate-100 dark:border-gray-700 p-5 hover:-translate-y-0.5 hover:shadow-md transition-all duration-200" style={{ animationDelay: '0.18s' }}>
             <p className="text-xs font-semibold tracking-widest uppercase text-slate-400 mb-3">Trainers</p>
-            {trainersLoading ? (
-              <Spinner size="sm" />
-            ) : (
+            {!trainersLoading && (
               <p className="text-3xl font-bold text-slate-900 dark:text-white">{trainers?.length ?? 0}</p>
             )}
           </div>
 
           <div className="pr-fade-in-up bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-slate-100 dark:border-gray-700 p-5 hover:-translate-y-0.5 hover:shadow-md transition-all duration-200" style={{ animationDelay: '0.26s' }}>
             <p className="text-xs font-semibold tracking-widest uppercase text-slate-400 mb-3">Students</p>
-            {studentsLoading ? (
-              <Spinner size="sm" />
-            ) : (
+            {!studentsLoading && (
               <p className="text-3xl font-bold text-slate-900 dark:text-white">{students?.length ?? 0}</p>
             )}
           </div>
@@ -168,9 +160,7 @@ export default function AdminDashboard() {
             style={{ animationDelay: '0.34s' }}
           >
             <p className="text-xs font-semibold tracking-widest uppercase text-slate-400 mb-3">Pending Transfers</p>
-            {transfersLoading ? (
-              <Spinner size="sm" />
-            ) : (
+            {!transfersLoading && (
               <p className="text-3xl font-bold text-slate-900 dark:text-white">{pendingTransfers.length}</p>
             )}
             {pendingTransfers.length > 0 && (
@@ -190,9 +180,7 @@ export default function AdminDashboard() {
               </p>
               <CreditCard className="w-4 h-4 text-blue-200" />
             </div>
-            {usageLoading ? (
-              <Spinner size="sm" />
-            ) : (
+            {!usageLoading && (
               <p className="text-4xl font-bold mt-2" data-testid="credits-debited">
                 {selectedInstitutionId ? (usage?.total_credits_debited ?? 0) : '—'}
               </p>
@@ -248,31 +236,31 @@ export default function AdminDashboard() {
               View all →
             </Link>
           </div>
-          {instLoading ? (
-            <div className="flex justify-center py-4"><Spinner /></div>
-          ) : !institutions?.length ? (
-            <p className="text-gray-400 text-sm">No institutions yet.</p>
-          ) : (
-            <ul className="divide-y divide-slate-100 dark:divide-gray-700">
-              {institutions.slice(0, 5).map((inst) => (
-                <li key={inst.id} className="py-3 flex items-center justify-between hover:bg-gray-100 dark:hover:bg-gray-700/50 -mx-2 px-2 rounded-lg transition-colors">
-                  <div>
-                    <p className="font-medium text-slate-900 dark:text-gray-100">{inst.name}</p>
-                    <p className="text-xs text-slate-400 dark:text-gray-400">
-                      {inst.slug} · {inst.institution_type ?? 'No type'} · {formatDate(inst.created_at)}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <span className={`text-xs font-semibold px-3 py-1 rounded-full ${statusChip(inst.institution_status)}`}>
-                      {inst.institution_status}
-                    </span>
-                    <Link to={`/admin/institutions/${inst.id}`}>
-                      <ChevronRight className="w-4 h-4 text-slate-400" />
-                    </Link>
-                  </div>
-                </li>
-              ))}
-            </ul>
+          {!instLoading && (
+            !institutions?.length ? (
+              <p className="text-gray-400 text-sm">No institutions yet.</p>
+            ) : (
+              <ul className="divide-y divide-slate-100 dark:divide-gray-700">
+                {institutions.slice(0, 5).map((inst) => (
+                  <li key={inst.id} className="py-3 flex items-center justify-between hover:bg-gray-100 dark:hover:bg-gray-700/50 -mx-2 px-2 rounded-lg transition-colors">
+                    <div>
+                      <p className="font-medium text-slate-900 dark:text-gray-100">{inst.name}</p>
+                      <p className="text-xs text-slate-400 dark:text-gray-400">
+                        {inst.slug} · {inst.institution_type ?? 'No type'} · {formatDate(inst.created_at)}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <span className={`text-xs font-semibold px-3 py-1 rounded-full ${statusChip(inst.institution_status)}`}>
+                        {inst.institution_status}
+                      </span>
+                      <Link to={`/admin/institutions/${inst.id}`}>
+                        <ChevronRight className="w-4 h-4 text-slate-400" />
+                      </Link>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )
           )}
         </div>
       </PageContainer>

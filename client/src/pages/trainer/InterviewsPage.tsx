@@ -5,7 +5,6 @@ import { PageHero } from '../../components/layout/PageHero'
 import { Button } from '../../components/ui/Button'
 import { Modal } from '../../components/ui/Modal'
 import { Select } from '../../components/ui/Select'
-import { Spinner } from '../../components/ui/Spinner'
 import { EmptyState } from '../../components/ui/EmptyState'
 import { useAssignments, useCreateAssignment, useStudentsInScope, useGroups, useSessions } from '../../hooks/useTrainer'
 import { useJobRoles } from '../../hooks/useJobRoles'
@@ -110,9 +109,7 @@ export default function InterviewsPage() {
         ))}
       </div>
 
-      {isLoading ? (
-        <div className="flex justify-center py-12"><Spinner /></div>
-      ) : filtered.length === 0 ? (
+      {!isLoading && (filtered.length === 0 ? (
         <EmptyState
           icon={FileText}
           title="No assignments"
@@ -155,7 +152,7 @@ export default function InterviewsPage() {
             </tbody>
           </table>
         </div>
-      )}
+      ))}
 
       {/* Assign modal */}
       <Modal isOpen={modalOpen} onClose={() => { setModalOpen(false); resetModal() }} title="Assign interview" size="lg">

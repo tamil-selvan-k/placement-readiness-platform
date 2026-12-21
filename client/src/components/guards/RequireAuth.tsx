@@ -1,6 +1,7 @@
 import { Navigate, useLocation } from 'react-router-dom'
 import type { ReactNode } from 'react'
 import { useAuthStore } from '../../stores/authStore'
+import { useSyncLoader } from '../../stores/loaderStore'
 
 interface RequireAuthProps {
   children: ReactNode
@@ -11,12 +12,10 @@ export function RequireAuth({ children }: RequireAuthProps) {
   const isLoading = useAuthStore((s) => s.isLoading)
   const location = useLocation()
 
+  useSyncLoader(isLoading)
+
   if (isLoading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center dark:bg-gray-950">
-        <div className="w-8 h-8 border-4 border-blue-600 border-t-transparent rounded-full animate-spin" />
-      </div>
-    )
+    return <div className="min-h-screen dark:bg-gray-950" />
   }
 
   if (!isAuthenticated) {

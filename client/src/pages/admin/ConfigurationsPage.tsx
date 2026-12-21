@@ -2,7 +2,6 @@ import { useState } from 'react'
 import { Settings, CreditCard } from 'lucide-react'
 import { PageContainer } from '../../components/layout/PageContainer'
 import { PageHero } from '../../components/layout/PageHero'
-import { Spinner } from '../../components/ui/Spinner'
 import { Modal } from '../../components/ui/Modal'
 import { Input } from '../../components/ui/Input'
 import { Button } from '../../components/ui/Button'
@@ -165,11 +164,8 @@ export default function ConfigurationsPage() {
           {/* Resolved config card */}
           <div className="bg-white rounded-2xl shadow-sm border border-slate-100 p-6">
             <h2 className="text-base font-semibold text-slate-900 dark:text-gray-100 mb-4">Resolved Global Configuration</h2>
-            {configLoading ? (
-              <div className="flex justify-center py-8">
-                <Spinner />
-              </div>
-            ) : configError ? (
+            {!configLoading && (
+              configError ? (
               <EmptyState
                 icon={Settings}
                 title="No global configuration"
@@ -227,7 +223,8 @@ export default function ConfigurationsPage() {
                   </dd>
                 </div>
               </dl>
-            ) : null}
+            ) : null
+            )}
           </div>
         </div>
       )}
@@ -244,11 +241,7 @@ export default function ConfigurationsPage() {
 
           <div className="bg-white rounded-2xl shadow-sm border border-slate-100 p-6">
             <h2 className="text-base font-semibold text-slate-900 dark:text-gray-100 mb-4">Current Credit Policy</h2>
-            {policyLoading ? (
-              <div className="flex justify-center py-8">
-                <Spinner />
-              </div>
-            ) : !policy ? (
+            {!policyLoading && (!policy ? (
               <EmptyState
                 icon={CreditCard}
                 title="No credit policy"
@@ -280,7 +273,7 @@ export default function ConfigurationsPage() {
                   </div>
                 )}
               </dl>
-            )}
+            ))}
           </div>
         </div>
       )}

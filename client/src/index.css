@@ -2,6 +2,13 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* ── Global waveform loader animation ── */
+@keyframes waveBar {
+  0%   { transform: scaleY(0.3); }
+  50%  { transform: scaleY(1); }
+  100% { transform: scaleY(0.3); }
+}
+
 /* ── PlaceReady shared page animations (pr- prefix) ── */
 @keyframes pr-gradient-shift {
   0%   { background-position: 0% 50%; }

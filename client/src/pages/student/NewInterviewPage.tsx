@@ -5,7 +5,6 @@ import { PageContainer } from '../../components/layout/PageContainer'
 import { PageHero } from '../../components/layout/PageHero'
 import { Button } from '../../components/ui/Button'
 import { Select } from '../../components/ui/Select'
-import { Spinner } from '../../components/ui/Spinner'
 import { useJobRoles } from '../../hooks/useJobRoles'
 import { useWallet } from '../../hooks/useCredits'
 import { useCreateInterview } from '../../hooks/useInterviews'
@@ -102,11 +101,7 @@ export default function NewInterviewPage() {
               Choose the role you want to be interviewed for. This determines the interview
               content and evaluation criteria.
             </p>
-            {rolesLoading ? (
-              <div className="flex justify-center py-6">
-                <Spinner />
-              </div>
-            ) : (
+            {!rolesLoading && (
               <div className="space-y-4">
                 <Select
                   label="Job role"

@@ -162,6 +162,8 @@ export default function InterviewPage() {
   const [showClarification, setShowClarification] = useState(false)
   const [terminalClose, setTerminalClose] = useState<{ code: number; reason: string } | null>(null)
   const [isComplete, setIsComplete] = useState(false)
+  const [isTranscribing, setIsTranscribing] = useState(false)
+  const [isWaitingForLLM, setIsWaitingForLLM] = useState(false)
   const [reconnectedMsg, setReconnectedMsg] = useState(false)
   const [showEndConfirm, setShowEndConfirm] = useState(false)
 
@@ -170,6 +172,9 @@ export default function InterviewPage() {
   const transcriptionWsRef = useRef<WebSocket | null>(null)
   const threadEndRef = useRef<HTMLDivElement>(null)
   const reconnectedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const silenceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const audioContextRef = useRef<AudioContext | null>(null)
+  const silenceRafRef = useRef<number | null>(null)
   // Track the last delivered question_id to detect re-deliveries (reconnect)
   // and avoid wiping the user's draft response.
   const lastDeliveredQIdRef = useRef<string | null>(null)
@@ -201,6 +206,9 @@ export default function InterviewPage() {
       }
       transcriptionWsRef.current?.close()
       mediaStreamRef.current?.getTracks().forEach((t) => t.stop())
+      if (silenceRafRef.current !== null) cancelAnimationFrame(silenceRafRef.current)
+      if (silenceTimerRef.current !== null) clearTimeout(silenceTimerRef.current)
+      audioContextRef.current?.close()
       // Clear any pending reconnect notification timer
       if (reconnectedTimerRef.current !== null) {
         clearTimeout(reconnectedTimerRef.current)
@@ -213,6 +221,7 @@ export default function InterviewPage() {
       const q = data as QuestionDeliverData
       const isRedelivery = lastDeliveredQIdRef.current === q.question_id
       lastDeliveredQIdRef.current = q.question_id
+      setIsWaitingForLLM(false)
       setCurrentQuestion(q)
       setActiveQuestionId(q.question_id)
       if (!isRedelivery) {
@@ -235,6 +244,7 @@ export default function InterviewPage() {
     })
     const offFollowUp = interviewWsClient.on('FOLLOW_UP', (data) => {
       const d = data as FollowUpData
+      setIsWaitingForLLM(false)
       setFollowUps((prev) => [...prev, d])
       // Track the follow-up's question_id so the response is recorded against
       // the correct question, not the parent.
@@ -242,6 +252,7 @@ export default function InterviewPage() {
       speak(d.text)
     })
     const offComplete = interviewWsClient.on('INTERVIEW_COMPLETE', () => {
+      setIsWaitingForLLM(false)
       setIsComplete(true)
     })
     const offTimer = interviewWsClient.on('TIMER_UPDATE', (data) => {
@@ -251,6 +262,7 @@ export default function InterviewPage() {
     })
     const offError = interviewWsClient.on('ERROR', (data) => {
       const d = data as { message: string }
+      setIsWaitingForLLM(false)
       setErrorMsg(d.message)
     })
     const offReconnected = interviewWsClient.on('RECONNECTED', () => {
@@ -304,6 +316,13 @@ export default function InterviewPage() {
     threadEndRef.current?.scrollIntoView({ behavior: 'smooth' })
   }, [thread, followUps])
 
+  // Any time the active question changes (new delivery or follow-up), clear the
+  // LLM-waiting flag. This is a safety net in case the event handler fires
+  // before the state setter from the event loop resolves (e.g. after hot-reload).
+  useEffect(() => {
+    setIsWaitingForLLM(false)
+  }, [activeQuestionId])
+
   const handleSubmitResponse = useCallback(() => {
     if (!currentQuestion || !activeQuestionId) return
     const answer = isCoding ? codeResponse : response
@@ -325,6 +344,7 @@ export default function InterviewPage() {
     setThread((prev) => [...prev, { question: currentQuestion.text, answer }])
     setResponse('')
     setCodeResponse('')
+    setIsWaitingForLLM(true)
   }, [currentQuestion, activeQuestionId, isCoding, response, codeResponse])
 
   // Cmd/Ctrl+Enter to submit
@@ -339,19 +359,43 @@ export default function InterviewPage() {
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [handleSubmitResponse])
 
+  const stopRecording = useCallback(() => {
+    // Cancel silence-detection loop
+    if (silenceRafRef.current !== null) {
+      cancelAnimationFrame(silenceRafRef.current)
+      silenceRafRef.current = null
+    }
+    if (silenceTimerRef.current !== null) {
+      clearTimeout(silenceTimerRef.current)
+      silenceTimerRef.current = null
+    }
+    audioContextRef.current?.close()
+    audioContextRef.current = null
+
+    const mr = mediaRecorderRef.current
+    if (mr && mr.state !== 'inactive') {
+      // onstop fires after all ondataavailable callbacks complete.
+      // Send ~400ms of silence before END so VAD's trailing-silence detector
+      // closes the last speech segment (without it, the final words are dropped).
+      mr.onstop = () => {
+        const tws = transcriptionWsRef.current
+        if (tws && tws.readyState === WebSocket.OPEN) {
+          // 400ms silence at 48kHz mono 16-bit = 38400 bytes of zeros
+          tws.send(new Uint8Array(38400).buffer)
+          setTimeout(() => tws.send('END'), 50)
+        }
+        mediaStreamRef.current?.getTracks().forEach((t) => t.stop())
+        mediaStreamRef.current = null
+      }
+      mr.stop()
+      setIsTranscribing(true)
+    }
+    setIsRecording(false)
+  }, [])
+
   const handleToggleRecording = async () => {
     if (isRecording) {
-      const mr = mediaRecorderRef.current
-      if (mr) {
-        // onstop fires after all ondataavailable callbacks complete — safe to send END then
-        mr.onstop = () => {
-          transcriptionWsRef.current?.send('END')
-          mediaStreamRef.current?.getTracks().forEach((t) => t.stop())
-          mediaStreamRef.current = null
-        }
-        mr.stop()
-      }
-      setIsRecording(false)
+      stopRecording()
       return
     }
     if (!navigator.mediaDevices) return
@@ -377,6 +421,7 @@ export default function InterviewPage() {
       }
 
       tws.onmessage = (evt) => {
+        setIsTranscribing(false)
         try {
           const msg = JSON.parse(evt.data as string) as { type: string; text?: string; detail?: string }
           if (msg.type === 'transcription' && msg.text) {
@@ -389,7 +434,10 @@ export default function InterviewPage() {
           // ignore malformed frames
         }
       }
-      tws.onerror = () => setErrorMsg('Voice transcription unavailable.')
+      tws.onerror = () => {
+        setIsTranscribing(false)
+        setErrorMsg('Voice transcription unavailable.')
+      }
 
       mr.ondataavailable = (evt) => {
         if (evt.data.size > 0) {
@@ -402,6 +450,38 @@ export default function InterviewPage() {
       }
       mr.start(250)
       setIsRecording(true)
+
+      // Silence detection: auto-stop after 2s of silence (RMS below threshold)
+      const ctx = new AudioContext()
+      audioContextRef.current = ctx
+      const analyser = ctx.createAnalyser()
+      analyser.fftSize = 1024
+      ctx.createMediaStreamSource(stream).connect(analyser)
+      const buf = new Float32Array(analyser.fftSize)
+      const SILENCE_THRESHOLD = 0.01  // RMS below this = silent
+      const SILENCE_DURATION_MS = 3000
+
+      let silenceStart: number | null = null
+      // Don't trigger auto-stop in the first second (avoid instant-stop on click)
+      const startedAt = Date.now()
+
+      const checkSilence = () => {
+        analyser.getFloatTimeDomainData(buf)
+        const rms = Math.sqrt(buf.reduce((sum, v) => sum + v * v, 0) / buf.length)
+        const now = Date.now()
+
+        if (rms < SILENCE_THRESHOLD) {
+          if (silenceStart === null) silenceStart = now
+          if (now - startedAt > 1000 && now - silenceStart >= SILENCE_DURATION_MS) {
+            stopRecording()
+            return
+          }
+        } else {
+          silenceStart = null
+        }
+        silenceRafRef.current = requestAnimationFrame(checkSilence)
+      }
+      silenceRafRef.current = requestAnimationFrame(checkSilence)
     } catch {
       setErrorMsg('Microphone access denied. Please allow microphone permissions.')
     }
@@ -678,6 +758,14 @@ export default function InterviewPage() {
                     placeholder="Type your answer here…"
                     aria-label="Text response"
                   />
+                </div>
+              )}
+
+              {/* Transcribing / LLM thinking indicators */}
+              {(isTranscribing || isWaitingForLLM) && (
+                <div className="flex items-center gap-2 px-4 py-2 bg-blue-50 border border-blue-100 rounded-xl text-sm text-blue-700" aria-live="polite">
+                  <Loader className="w-4 h-4 animate-spin flex-shrink-0" aria-hidden="true" />
+                  {isTranscribing ? 'Transcribing your answer…' : 'Thinking…'}
                 </div>
               )}
 

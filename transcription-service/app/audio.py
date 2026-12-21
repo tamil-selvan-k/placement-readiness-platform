@@ -49,14 +49,35 @@ class Audio:
 
     @classmethod
     def from_file(cls, file_bytes: bytes, sample_rate: int = SAMPLE_RATE) -> Audio:
+        if not file_bytes:
+            return cls(data=np.array([], dtype=np.float32), sample_rate=sample_rate)
+
         buf = io.BytesIO(file_bytes)
         try:
             data, file_sr = sf.read(buf, dtype="float32")
         except RuntimeError:
+            import os
+            import tempfile
+
             from faster_whisper.audio import decode_audio
 
-            buf.seek(0)
-            data = decode_audio(buf, sampling_rate=sample_rate)
+            # av cannot open BytesIO reliably on all platforms — write to a
+            # named temp file so FFmpeg gets a seekable file descriptor.
+            # Always use .webm: the browser sends audio/webm regardless of magic
+            # bytes (mid-stream chunks don't start with the EBML 0x1a header).
+            suffix = ".webm"
+            with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
+                tmp.write(file_bytes)
+                tmp_path = tmp.name
+            try:
+                data = decode_audio(tmp_path, sampling_rate=sample_rate)
+            except Exception as exc:
+                raise ValueError(
+                    f"Failed to decode audio ({len(file_bytes)} bytes, "
+                    f"magic={file_bytes[:4].hex()}): {exc}"
+                ) from exc
+            finally:
+                os.unlink(tmp_path)
             return cls(cast("NDArray[np.float32]", data), sample_rate=sample_rate)
         if data.ndim > 1:
             data = data.mean(axis=1)
@@ -99,13 +120,17 @@ class Audio:
 class AudioValidator:
     """Validates incoming audio frames by sniffing magic bytes and checking alignment."""
 
-    # Magic byte signatures for supported formats
+    # Magic byte signatures for supported formats.
+    # WebM/MKV EBML header can appear as 1a 45 df a3 (full EBML DocType element)
+    # or 45 df a3 ... (when the leading 0x1a sync byte is absent in mid-stream
+    # chunks accumulated by the browser's MediaRecorder).
     _SIGNATURES: list[tuple[bytes, int, str]] = [
         (b"RIFF", 0, "wav"),
         (b"OggS", 0, "ogg"),
         (b"fLaC", 0, "flac"),
         (b"ID3", 0, "mp3"),
         (b"\x1a\x45\xdf\xa3", 0, "webm"),
+        (b"\x45\xdf\xa3", 0, "webm"),
     ]
 
     @staticmethod

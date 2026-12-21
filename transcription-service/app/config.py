@@ -23,7 +23,7 @@ class TranscriptionConfig(BaseSettings):
         env_nested_delimiter="__",
     )
 
-    model_id: str = Field(default="large-v3")
+    model_id: str = Field(default="base")
     device: Device = Field(default="auto")
     compute_type: Quantization = Field(default="default")
     cpu_threads: int = Field(default=0)

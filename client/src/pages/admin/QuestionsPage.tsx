@@ -2,7 +2,6 @@ import { useState } from 'react'
 import { BookOpen, HelpCircle } from 'lucide-react'
 import { PageContainer } from '../../components/layout/PageContainer'
 import { PageHero } from '../../components/layout/PageHero'
-import { Spinner } from '../../components/ui/Spinner'
 import { EmptyState } from '../../components/ui/EmptyState'
 import { Modal } from '../../components/ui/Modal'
 import { Input } from '../../components/ui/Input'
@@ -198,11 +197,7 @@ export default function QuestionsPage() {
             </Button>
           </div>
           <div className="bg-white rounded-2xl shadow-sm border border-slate-100">
-            {banksLoading ? (
-              <div className="flex justify-center py-16">
-                <Spinner />
-              </div>
-            ) : !banks?.length ? (
+            {!banksLoading && (!banks?.length ? (
               <EmptyState
                 icon={BookOpen}
                 title="No question banks yet"
@@ -268,7 +263,7 @@ export default function QuestionsPage() {
                   </tbody>
                 </table>
               </div>
-            )}
+            ))}
           </div>
         </div>
       )}
@@ -283,11 +278,7 @@ export default function QuestionsPage() {
             </Button>
           </div>
           <div className="bg-white rounded-2xl shadow-sm border border-slate-100">
-            {questionsLoading ? (
-              <div className="flex justify-center py-16">
-                <Spinner />
-              </div>
-            ) : !questions?.length ? (
+            {!questionsLoading && (!questions?.length ? (
               <EmptyState
                 icon={HelpCircle}
                 title="No questions yet"
@@ -330,7 +321,7 @@ export default function QuestionsPage() {
                   </tbody>
                 </table>
               </div>
-            )}
+            ))}
           </div>
         </div>
       )}

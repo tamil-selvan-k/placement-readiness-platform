@@ -4,7 +4,6 @@ import { FileText } from 'lucide-react'
 import { PageContainer } from '../../components/layout/PageContainer'
 import { PageHero } from '../../components/layout/PageHero'
 import { Select } from '../../components/ui/Select'
-import { Spinner } from '../../components/ui/Spinner'
 import { EmptyState } from '../../components/ui/EmptyState'
 import { useAssignments, useSessions, useGroups } from '../../hooks/useTrainer'
 
@@ -122,9 +121,7 @@ export default function ReportsPage() {
       {/* Individual reports */}
       <div>
         <h2 className="text-base font-semibold text-slate-900 dark:text-gray-100 mb-4">Individual reports</h2>
-        {isLoading ? (
-          <div className="flex justify-center py-8"><Spinner /></div>
-        ) : filtered.length === 0 ? (
+        {!isLoading && (filtered.length === 0 ? (
           <EmptyState
             icon={FileText}
             title="No reports"
@@ -164,7 +161,7 @@ export default function ReportsPage() {
               </tbody>
             </table>
           </div>
-        )}
+        ))}
       </div>
     </PageContainer>
   )

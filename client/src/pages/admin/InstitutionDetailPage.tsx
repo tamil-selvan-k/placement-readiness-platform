@@ -4,7 +4,6 @@ import { ArrowLeft, Building2, Pencil, Check, X } from 'lucide-react'
 import { Input } from '../../components/ui/Input'
 import { PageContainer } from '../../components/layout/PageContainer'
 import { PageHero } from '../../components/layout/PageHero'
-import { Spinner } from '../../components/ui/Spinner'
 import { Modal } from '../../components/ui/Modal'
 import { Button } from '../../components/ui/Button'
 import { EmptyState } from '../../components/ui/EmptyState'
@@ -54,7 +53,7 @@ function formatDate(iso: string): string {
 
 export default function InstitutionDetailPage() {
   const { id = '' } = useParams<{ id: string }>()
-  const { data: institution, isLoading } = useInstitution(id)
+  const { data: institution } = useInstitution(id)
   const updateInstitution = useUpdateInstitution(id)
   const { data: trainers } = useAllUsers('TRAINER')
   const { data: transfers } = useTransfers()
@@ -128,15 +127,6 @@ export default function InstitutionDetailPage() {
     )
   }
 
-  if (isLoading) {
-    return (
-      <PageContainer>
-        <div className="flex justify-center py-16">
-          <Spinner />
-        </div>
-      </PageContainer>
-    )
-  }
 
   if (!institution) {
     return (

@@ -346,6 +346,9 @@ async def test_generate_follow_up_llm_success_sets_question_text() -> None:
 
     db = _make_db()
 
+    mock_attempt = MagicMock()
+    mock_attempt.candidate_context_snapshot = {}
+
     with patch("app.services.interviews.LLMService") as mock_llm_class:
         mock_llm = AsyncMock()
         mock_llm_class.return_value = mock_llm
@@ -355,9 +358,10 @@ async def test_generate_follow_up_llm_success_sets_question_text() -> None:
             reasoning="Answer was conceptual only.",
         )
 
-        text = await _generate_follow_up_text(
+        text, _ = await _generate_follow_up_text(
             db=db,
             attempt_id=uuid.uuid4(),
+            attempt=mock_attempt,
             question=mock_question,
             response_summary="A mutex is a lock.",
         )
@@ -376,6 +380,9 @@ async def test_generate_follow_up_llm_no_follow_up_returns_none() -> None:
 
     db = _make_db()
 
+    mock_attempt = MagicMock()
+    mock_attempt.candidate_context_snapshot = {}
+
     with patch("app.services.interviews.LLMService") as mock_llm_class:
         mock_llm = AsyncMock()
         mock_llm_class.return_value = mock_llm
@@ -385,9 +392,10 @@ async def test_generate_follow_up_llm_no_follow_up_returns_none() -> None:
             reasoning="Comprehensive answer.",
         )
 
-        text = await _generate_follow_up_text(
+        text, _ = await _generate_follow_up_text(
             db=db,
             attempt_id=uuid.uuid4(),
+            attempt=mock_attempt,
             question=mock_question,
             response_summary="A mutex prevents concurrent access to shared resources.",
         )
@@ -406,14 +414,18 @@ async def test_generate_follow_up_llm_failure_returns_none() -> None:
 
     db = _make_db()
 
+    mock_attempt = MagicMock()
+    mock_attempt.candidate_context_snapshot = {}
+
     with patch("app.services.interviews.LLMService") as mock_llm_class:
         mock_llm = AsyncMock()
         mock_llm_class.return_value = mock_llm
         mock_llm.call.side_effect = LLMError("LLM unreachable")
 
-        text = await _generate_follow_up_text(
+        text, _ = await _generate_follow_up_text(
             db=db,
             attempt_id=uuid.uuid4(),
+            attempt=mock_attempt,
             question=mock_question,
             response_summary="some answer",
         )

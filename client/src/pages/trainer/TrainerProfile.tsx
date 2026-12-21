@@ -4,7 +4,6 @@ import { ArrowLeft } from 'lucide-react'
 import { PageContainer } from '../../components/layout/PageContainer'
 import { Button } from '../../components/ui/Button'
 import { Input } from '../../components/ui/Input'
-import { Spinner } from '../../components/ui/Spinner'
 import { useProfile, useUpdateProfile } from '../../hooks/useProfile'
 
 function formatDate(iso: string): string {
@@ -23,7 +22,7 @@ function statusChip(status?: string): string {
 
 export default function TrainerProfile() {
   const navigate = useNavigate()
-  const { data: profile, isLoading } = useProfile()
+  const { data: profile } = useProfile()
   const { mutate: updateProfile, isPending: saving } = useUpdateProfile()
 
   const [displayName, setDisplayName] = useState('')
@@ -46,14 +45,6 @@ export default function TrainerProfile() {
           setTimeout(() => setSaved(false), 2500)
         },
       }
-    )
-  }
-
-  if (isLoading) {
-    return (
-      <PageContainer>
-        <div className="flex justify-center py-16"><Spinner /></div>
-      </PageContainer>
     )
   }
 

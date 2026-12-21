@@ -6,7 +6,6 @@ import { PageHero } from '../../components/layout/PageHero'
 import { Button } from '../../components/ui/Button'
 import { Modal } from '../../components/ui/Modal'
 import { Input } from '../../components/ui/Input'
-import { Spinner } from '../../components/ui/Spinner'
 import { EmptyState } from '../../components/ui/EmptyState'
 import { CustomSelect } from '../../components/ui/CustomSelect'
 import {
@@ -30,7 +29,7 @@ export default function GroupDetailPage() {
   const { id } = useParams<{ id: string }>()
   const groupId = id ?? ''
 
-  const { data: group, isLoading } = useGroup(groupId)
+  const { data: group } = useGroup(groupId)
   const { data: members, isLoading: membersLoading } = useGroupMembers(groupId)
   const { data: keys, isLoading: keysLoading } = useGroupKeys(groupId)
 
@@ -107,7 +106,6 @@ export default function GroupDetailPage() {
     REVOKED: 'bg-orange-100 text-orange-700',
   }
 
-  if (isLoading) return <PageContainer><div className="flex justify-center py-12"><Spinner /></div></PageContainer>
   if (!group) return <PageContainer><p className="text-red-600">Group not found.</p></PageContainer>
 
   return (
@@ -145,9 +143,7 @@ export default function GroupDetailPage() {
       {/* Members */}
       {tab === 'members' && (
         <div>
-          {membersLoading ? (
-            <div className="flex justify-center py-8"><Spinner /></div>
-          ) : !members?.length ? (
+          {!membersLoading && (!members?.length ? (
             <EmptyState
               icon={Users}
               title="No members"
@@ -190,7 +186,7 @@ export default function GroupDetailPage() {
                 </tbody>
               </table>
             </div>
-          )}
+          ))}
         </div>
       )}
 
@@ -203,9 +199,7 @@ export default function GroupDetailPage() {
               Generate key
             </Button>
           </div>
-          {keysLoading ? (
-            <div className="flex justify-center py-8"><Spinner /></div>
-          ) : !keys?.length ? (
+          {!keysLoading && (!keys?.length ? (
             <EmptyState
               icon={Key}
               title="No keys"
@@ -241,7 +235,7 @@ export default function GroupDetailPage() {
                 </tbody>
               </table>
             </div>
-          )}
+          ))}
         </div>
       )}
 

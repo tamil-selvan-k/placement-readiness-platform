@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { RouterProvider } from 'react-router-dom'
-import { ToastProvider } from './components/ui'
+import { ToastProvider, WaveformLoader } from './components/ui'
 import { AuthInitializer } from './components/AuthInitializer'
 import { router } from './router'
 
@@ -19,6 +19,7 @@ export default function App() {
       <ToastProvider>
         <AuthInitializer>
           <RouterProvider router={router} />
+          <WaveformLoader />
         </AuthInitializer>
       </ToastProvider>
     </QueryClientProvider>

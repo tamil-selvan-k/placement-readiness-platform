@@ -91,7 +91,7 @@ class TranscriptionService:
         request: TranscriptionRequest,
     ) -> TranscriptionResult:
         with self._count_lock:
-            if self._active_count >= self._max_concurrent + self._queue_size:
+            if self._active_count + self._queued_count >= self._max_concurrent + self._queue_size:
                 raise InferenceCapacityError("Inference queue is full")
             self._queued_count += 1
 
@@ -172,7 +172,7 @@ class TranscriptionService:
         The last event has is_final=True.
         """
         with self._count_lock:
-            if self._active_count >= self._max_concurrent + self._queue_size:
+            if self._active_count + self._queued_count >= self._max_concurrent + self._queue_size:
                 raise InferenceCapacityError("Inference queue is full")
             self._queued_count += 1
 

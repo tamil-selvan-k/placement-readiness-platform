@@ -6,7 +6,6 @@ import { PageHero } from '../../components/layout/PageHero'
 import { Button } from '../../components/ui/Button'
 import { Modal } from '../../components/ui/Modal'
 import { Input } from '../../components/ui/Input'
-import { Spinner } from '../../components/ui/Spinner'
 import { EmptyState } from '../../components/ui/EmptyState'
 import { useSessions, useCreateSession } from '../../hooks/useTrainer'
 
@@ -88,9 +87,7 @@ export default function SessionsPage() {
         ))}
       </div>
 
-      {isLoading ? (
-        <div className="flex justify-center py-12"><Spinner /></div>
-      ) : filtered.length === 0 ? (
+      {!isLoading && (filtered.length === 0 ? (
         <EmptyState
           icon={BookOpen}
           title="No sessions"
@@ -134,7 +131,7 @@ export default function SessionsPage() {
             </tbody>
           </table>
         </div>
-      )}
+      ))}
 
       <Modal isOpen={modalOpen} onClose={() => setModalOpen(false)} title="New session">
         <div className="space-y-4">

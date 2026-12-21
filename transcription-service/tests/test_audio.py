@@ -23,6 +23,12 @@ class TestAudio:
         assert audio.is_empty
         assert audio.duration == 0.0
 
+    def test_from_file_empty_bytes(self) -> None:
+        """from_file with empty bytes returns empty Audio instead of crashing."""
+        audio = Audio.from_file(b"")
+        assert audio.is_empty
+        assert audio.duration == 0.0
+
     def test_from_file_wav(self) -> None:
         sample_rate = 16000
         n_samples = 800
