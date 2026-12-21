@@ -6,6 +6,33 @@ import { PageHero } from '../../components/layout/PageHero'
 import { Button } from '../../components/ui/Button'
 import { ErrorState } from '../../components/ui/ErrorState'
 import { useAttemptDetail } from '../../hooks/useInterviews'
+import { Skeleton, SkeletonHero, SkeletonText } from '../../components/ui/Skeleton'
+
+function WaitingRoomSkeleton() {
+  return (
+    <PageContainer className="bg-blue-50 min-h-screen">
+      <SkeletonHero />
+      <div className="max-w-2xl mx-auto space-y-6">
+        <div className="animate-pulse bg-white dark:bg-gray-800 rounded-2xl border border-blue-100 dark:border-gray-700 p-6">
+          <Skeleton className="h-5 w-36 mb-4" />
+          <div className="space-y-3">
+            {[1, 2, 3].map((i) => (
+              <div key={i} className="flex items-center gap-3">
+                <Skeleton className="w-8 h-8 rounded-full flex-shrink-0" />
+                <Skeleton className="h-4 flex-1" />
+              </div>
+            ))}
+          </div>
+        </div>
+        <div className="animate-pulse bg-white dark:bg-gray-800 rounded-2xl border border-blue-100 dark:border-gray-700 p-6">
+          <Skeleton className="h-5 w-28 mb-4" />
+          <SkeletonText lines={3} />
+        </div>
+        <Skeleton className="h-10 w-36 rounded-lg" />
+      </div>
+    </PageContainer>
+  )
+}
 
 function formatDate(iso: string): string {
   return new Intl.DateTimeFormat('en-GB', {
@@ -29,7 +56,7 @@ const PREPARATION_TIPS = [
 export default function InterviewWaitingRoom() {
   const { id = '' } = useParams<{ id: string }>()
   const navigate = useNavigate()
-  const { data: attempt, isError, refetch } = useAttemptDetail(id)
+  const { data: attempt, isLoading, isError, refetch } = useAttemptDetail(id)
 
   const attempt_status = attempt?.attempt_status
 
@@ -44,6 +71,8 @@ export default function InterviewWaitingRoom() {
     }
   }, [attempt_status, id, navigate])
 
+
+  if (isLoading) return <WaitingRoomSkeleton />
 
   if (isError || !attempt) {
     return (

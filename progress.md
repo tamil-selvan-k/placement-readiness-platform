@@ -1,6 +1,6 @@
 # Progress
 
-> **Last updated:** 2026-12-21T22:00:00Z
+> **Last updated:** 2026-12-21T23:00:00Z
 > **Updated by:** claude
 > **Platform version:** 0.15.7 | **SRS:** 1.3 | **Schema:** 1.3.1 | **Phase:** 15
 
@@ -8,9 +8,9 @@
 
 ## Services
 
-### client — `0.15.7` — toast notifications + resume card + interview resume step
+### client — `0.15.7` — skeleton loading screens across all pages
 **Tech:** React 19 + TypeScript + Vite + Tailwind v4 + React Router v6 + TanStack Query v5 + Zustand
-**Last change:** Toast notification system (sonner): Toast.tsx rewritten to wrap sonner Toaster (bottom-right, richColors, theme:system); toasts added across 10 hook files (useFiles, useProfile, useAuth, useInterviews, useAdmin, useTrainer, useCredits, useGroupMemberships, useJobTarget). Resume file card on StudentProfile shows latest clean resume filename/date/download link via useStudentProfile+useFile hooks. NewInterviewPage: optional resume upload step before interview start (skippable). 0 TS/ESLint errors.
+**Last change:** Skeleton loading screens: added Skeleton.tsx component library (Skeleton, SkeletonText, SkeletonCard, SkeletonTable, SkeletonAvatar, SkeletonBadge, SkeletonButton, SkeletonHero, SkeletonStatRow); applied to all 29 data-fetching pages (student: 8, trainer: 9, admin: 12). Each page has a local skeleton function + `if (isLoading) return <XyzSkeleton />` guard using React Query isLoading. 0 TS/ESLint errors.
 
 **Pending:**
 - Move transcription audio path through platform server (architecture compliance)
@@ -98,3 +98,4 @@ Mon Dec 14 13:56:35 UTC 2026
 | 2026-12-21 | fix: get_current_user JTI revocation check now catches Redis ConnectionError and fails open — matches existing get_optional_user behaviour; prevents 500 on GET /users/me when Redis is unavailable. 347 tests passing. |
 | 2026-12-21 | fix(files): get_download_url returns None for PENDING/FAILED instead of raising — prevents 422 on file list when any file has pending/failed scan. upload_file now publishes outbox event so AV scanner picks up legacy-path uploads. confirm_upload + upload_file both set student_profile.resume_file_asset_id on resume files. scan_worker: scan_processed_at set after max retries to properly close outbox row. StudentProfileResponse gains resume_file_asset_id. 347 tests passing, ruff+mypy clean. |
 | 2026-12-21 | feat(client): toast notification system — sonner installed, Toast.tsx rewritten as sonner wrapper; success/error toasts across useFiles, useProfile, useAuth, useInterviews, useAdmin, useTrainer, useCredits, useGroupMemberships, useJobTarget. Resume file card on StudentProfile (latest clean resume + download link). NewInterviewPage: optional resume upload step (skippable). 0 TS/ESLint errors. |
+| 2026-12-21 | feat(client): skeleton loading screens — Skeleton.tsx component library + inline skeleton functions on all 29 data-fetching pages (student×8, trainer×9, admin×12). Uses React Query isLoading, respects blue/dark theme. 0 TS/ESLint errors. |

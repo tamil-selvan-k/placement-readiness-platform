@@ -13,8 +13,30 @@ import {
   useCreditPolicy,
   useCreateCreditPolicy,
 } from '../../hooks/useAdmin'
+import { Skeleton, SkeletonHero } from '../../components/ui/Skeleton'
 
 type Tab = 'interview' | 'credit'
+
+function ConfigurationsSkeleton() {
+  return (
+    <PageContainer className="bg-slate-50 min-h-screen">
+      <SkeletonHero />
+      <div className="animate-pulse flex gap-1 mb-6 border-b border-slate-200">
+        <Skeleton className="h-9 w-32 rounded-t-md" />
+        <Skeleton className="h-9 w-32 rounded-t-md" />
+      </div>
+      <div className="bg-white dark:bg-gray-800 rounded-2xl p-6 space-y-4">
+        <Skeleton className="h-5 w-48 mb-4" />
+        {[1, 2, 3, 4].map((i) => (
+          <div key={i} className="flex items-center justify-between">
+            <Skeleton className="h-4 w-40" />
+            <Skeleton className="h-6 w-12 rounded-full" />
+          </div>
+        ))}
+      </div>
+    </PageContainer>
+  )
+}
 
 export default function ConfigurationsPage() {
   const [activeTab, setActiveTab] = useState<Tab>('interview')
@@ -115,6 +137,8 @@ export default function ConfigurationsPage() {
     { key: 'interview', label: 'Interview Config' },
     { key: 'credit', label: 'Credit Policy' },
   ]
+
+  if (configLoading || policyLoading) return <ConfigurationsSkeleton />
 
   return (
     <PageContainer className="bg-slate-50 min-h-screen">

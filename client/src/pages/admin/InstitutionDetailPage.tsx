@@ -14,8 +14,28 @@ import {
   useAllUsers,
   useTransfers,
 } from '../../hooks/useAdmin'
+import { Skeleton, SkeletonHero, SkeletonTable } from '../../components/ui/Skeleton'
 
 type Tab = 'info' | 'trainers' | 'transfers'
+
+function InstitutionDetailSkeleton() {
+  return (
+    <PageContainer className="bg-slate-50 min-h-screen">
+      <div className="animate-pulse flex items-center gap-1 text-sm mb-4">
+        <Skeleton className="h-4 w-32" />
+      </div>
+      <SkeletonHero />
+      <div className="animate-pulse flex gap-1 mb-6 border-b border-slate-200">
+        <Skeleton className="h-9 w-16 rounded-t-md" />
+        <Skeleton className="h-9 w-24 rounded-t-md" />
+        <Skeleton className="h-9 w-24 rounded-t-md" />
+      </div>
+      <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-slate-100 overflow-hidden">
+        <SkeletonTable rows={4} cols={3} />
+      </div>
+    </PageContainer>
+  )
+}
 
 function statusChip(status: string): string {
   switch (status) {
@@ -53,7 +73,7 @@ function formatDate(iso: string): string {
 
 export default function InstitutionDetailPage() {
   const { id = '' } = useParams<{ id: string }>()
-  const { data: institution } = useInstitution(id)
+  const { data: institution, isLoading: institutionLoading } = useInstitution(id)
   const updateInstitution = useUpdateInstitution(id)
   const { data: trainers } = useAllUsers('TRAINER')
   const { data: transfers } = useTransfers()
@@ -127,6 +147,8 @@ export default function InstitutionDetailPage() {
     )
   }
 
+
+  if (institutionLoading) return <InstitutionDetailSkeleton />
 
   if (!institution) {
     return (

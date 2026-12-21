@@ -11,6 +11,33 @@ import { useCreateInterview } from '../../hooks/useInterviews'
 import { useStudentProfile, useUploadResume } from '../../hooks/useProfile'
 import { useQueryClient } from '@tanstack/react-query'
 import api from '../../lib/api'
+import { Skeleton, SkeletonHero } from '../../components/ui/Skeleton'
+
+function NewInterviewSkeleton() {
+  return (
+    <PageContainer className="bg-blue-50 min-h-screen">
+      <SkeletonHero />
+      <div className="max-w-lg mx-auto animate-pulse">
+        {/* Step indicator */}
+        <div className="flex items-center justify-center gap-2 mb-6">
+          {[1, 2].map((i) => (
+            <div key={i} className="flex items-center gap-2">
+              <Skeleton className="w-7 h-7 rounded-full" />
+              <Skeleton className="h-3 w-16" />
+              {i < 2 && <Skeleton className="h-0.5 w-8" />}
+            </div>
+          ))}
+        </div>
+        {/* Card */}
+        <div className="bg-white dark:bg-gray-800 rounded-2xl border border-blue-100 dark:border-gray-700 p-8">
+          <Skeleton className="h-6 w-40 mb-6" />
+          <Skeleton className="h-10 w-full rounded-lg mb-6" />
+          <Skeleton className="h-10 w-full rounded-lg" />
+        </div>
+      </div>
+    </PageContainer>
+  )
+}
 
 const CREDIT_COST = 1
 
@@ -96,6 +123,8 @@ export default function NewInterviewPage() {
       : ['Select role', 'Resume', 'Confirm']
 
   const displayStep = step > confirmStep ? confirmStep : step
+
+  if (rolesLoading) return <NewInterviewSkeleton />
 
   return (
     <PageContainer className="bg-blue-50 min-h-screen">

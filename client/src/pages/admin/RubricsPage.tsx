@@ -13,6 +13,18 @@ import {
   useArchiveRubric,
 } from '../../hooks/useAdmin'
 import type { RubricDimensionInput } from '../../hooks/useAdmin'
+import { SkeletonHero, SkeletonTable } from '../../components/ui/Skeleton'
+
+function RubricsPageSkeleton() {
+  return (
+    <PageContainer className="bg-slate-50 min-h-screen">
+      <SkeletonHero />
+      <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-slate-100 overflow-hidden">
+        <SkeletonTable rows={4} cols={4} />
+      </div>
+    </PageContainer>
+  )
+}
 
 function statusChip(status: string): string {
   switch (status) {
@@ -110,6 +122,8 @@ export default function RubricsPage() {
       }
     )
   }
+
+  if (isLoading) return <RubricsPageSkeleton />
 
   return (
     <PageContainer className="bg-slate-50 min-h-screen">

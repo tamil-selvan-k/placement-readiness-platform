@@ -5,6 +5,25 @@ import { PageContainer } from '../../components/layout/PageContainer'
 import { Button } from '../../components/ui/Button'
 import { Input } from '../../components/ui/Input'
 import { useProfile, useUpdateProfile } from '../../hooks/useProfile'
+import { Skeleton } from '../../components/ui/Skeleton'
+
+function AdminProfileSkeleton() {
+  return (
+    <PageContainer>
+      <div className="animate-pulse">
+        <Skeleton className="h-8 w-32 mb-5" />
+        <div className="bg-white dark:bg-gray-800 rounded-2xl p-6 space-y-4">
+          <Skeleton className="h-5 w-48 mb-2" />
+          <Skeleton className="h-9 w-full rounded-lg" />
+          <Skeleton className="h-9 w-full rounded-lg" />
+          <div className="flex gap-3 mt-4">
+            <Skeleton className="h-9 w-28 rounded-lg" />
+          </div>
+        </div>
+      </div>
+    </PageContainer>
+  )
+}
 
 function formatDate(iso: string): string {
   return new Date(iso).toLocaleDateString(undefined, {
@@ -22,7 +41,7 @@ function statusChip(status?: string): string {
 
 export default function AdminProfile() {
   const navigate = useNavigate()
-  const { data: profile } = useProfile()
+  const { data: profile, isLoading: profileLoading } = useProfile()
   const { mutate: updateProfile, isPending: saving } = useUpdateProfile()
 
   const [displayName, setDisplayName] = useState('')
@@ -47,6 +66,8 @@ export default function AdminProfile() {
       }
     )
   }
+
+  if (profileLoading) return <AdminProfileSkeleton />
 
   return (
     <PageContainer>

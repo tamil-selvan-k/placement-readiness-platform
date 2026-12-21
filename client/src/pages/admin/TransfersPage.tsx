@@ -7,6 +7,23 @@ import { Modal } from '../../components/ui/Modal'
 import { Button } from '../../components/ui/Button'
 import { useTransfers, useReviewTransfer } from '../../hooks/useAdmin'
 import type { Transfer } from '../../hooks/useAdmin'
+import { Skeleton, SkeletonHero, SkeletonTable } from '../../components/ui/Skeleton'
+
+function TransfersPageSkeleton() {
+  return (
+    <PageContainer className="bg-slate-50 min-h-screen">
+      <SkeletonHero />
+      <div className="animate-pulse flex gap-2 mb-4">
+        {[1, 2, 3, 4].map((i) => (
+          <Skeleton key={i} className="h-7 w-20 rounded-full" />
+        ))}
+      </div>
+      <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-slate-100 overflow-hidden">
+        <SkeletonTable rows={5} cols={5} />
+      </div>
+    </PageContainer>
+  )
+}
 
 type FilterStatus = 'ALL' | 'PENDING' | 'APPROVED' | 'REJECTED'
 
@@ -167,6 +184,8 @@ export default function TransfersPage() {
   ) ?? []
 
   const pendingCount = transfers?.filter((t) => t.transfer_status === 'PENDING').length ?? 0
+
+  if (isLoading) return <TransfersPageSkeleton />
 
   return (
     <PageContainer className="bg-slate-50 min-h-screen">

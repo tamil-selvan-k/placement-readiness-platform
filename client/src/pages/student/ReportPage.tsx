@@ -11,6 +11,45 @@ import {
   useGrantConsent,
   useRevokeConsent,
 } from '../../hooks/useReports'
+import { Skeleton, SkeletonHero } from '../../components/ui/Skeleton'
+
+function ReportPageSkeleton() {
+  return (
+    <PageContainer className="bg-blue-50 min-h-screen">
+      <SkeletonHero />
+      {/* Score gauge + overall */}
+      <div className="animate-pulse bg-white dark:bg-gray-800 rounded-2xl border border-blue-100 dark:border-gray-700 p-8 mb-6 flex flex-col items-center gap-4">
+        <Skeleton className="w-36 h-36 rounded-full" />
+        <Skeleton className="h-5 w-32" />
+        <Skeleton className="h-3 w-48" />
+      </div>
+      {/* Score bars */}
+      <div className="animate-pulse bg-white dark:bg-gray-800 rounded-2xl border border-blue-100 dark:border-gray-700 p-6 mb-6 space-y-4">
+        <Skeleton className="h-5 w-32 mb-2" />
+        {[1, 2, 3].map((i) => (
+          <div key={i}>
+            <div className="flex justify-between mb-1">
+              <Skeleton className="h-4 w-28" />
+              <Skeleton className="h-4 w-12" />
+            </div>
+            <Skeleton className="h-2.5 w-full rounded-full" />
+          </div>
+        ))}
+      </div>
+      {/* Dimension accordions */}
+      <div className="space-y-3">
+        {[1, 2, 3].map((i) => (
+          <div key={i} className="animate-pulse bg-white dark:bg-gray-800 rounded-2xl border border-blue-100 dark:border-gray-700 p-5">
+            <div className="flex items-center justify-between">
+              <Skeleton className="h-5 w-40" />
+              <Skeleton className="h-5 w-12" />
+            </div>
+          </div>
+        ))}
+      </div>
+    </PageContainer>
+  )
+}
 
 function ScoreBar({ label, score, max = 100 }: { label: string; score?: number; max?: number }) {
   const pct = score != null ? Math.round((score / max) * 100) : 0
@@ -71,7 +110,7 @@ function CircleGauge({ score }: { score?: number }) {
 
 export default function ReportPage() {
   const { id = '' } = useParams<{ id: string }>()
-  const { data: report } = useReport(id)
+  const { data: report, isLoading: reportLoading } = useReport(id)
   const { data: evaluations = [], isLoading: evalLoading } = useEvaluations(id)
   const { data: recommendations = [] } = useRecommendations(id)
   const { mutate: grantConsent, isPending: granting } = useGrantConsent()
@@ -102,6 +141,8 @@ export default function ReportPage() {
     if (hasConsent) setConsentEnabled(true)
   }, [hasConsent])
 
+
+  if (reportLoading || evalLoading) return <ReportPageSkeleton />
 
   if (!report) {
     return (

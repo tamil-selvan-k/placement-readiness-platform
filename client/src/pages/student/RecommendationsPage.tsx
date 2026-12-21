@@ -7,6 +7,35 @@ import { useRecommendations, useUpdateRecommendation } from '../../hooks/useRepo
 import type { ReportRecommendation } from '../../hooks/useReports'
 import { useAttempts } from '../../hooks/useInterviews'
 import { useReport } from '../../hooks/useReports'
+import { Skeleton, SkeletonHero, SkeletonBadge } from '../../components/ui/Skeleton'
+
+function RecommendationsSkeleton() {
+  return (
+    <PageContainer className="bg-blue-50 min-h-screen">
+      <SkeletonHero />
+      <div className="space-y-4">
+        {[1, 2, 3].map((i) => (
+          <div key={i} className="animate-pulse bg-white dark:bg-gray-800 rounded-2xl border border-blue-100 dark:border-gray-700 p-6">
+            <div className="flex items-start justify-between mb-3">
+              <div className="flex gap-2">
+                <SkeletonBadge />
+                <SkeletonBadge />
+              </div>
+              <SkeletonBadge />
+            </div>
+            <Skeleton className="h-5 w-3/4 mb-2" />
+            <Skeleton className="h-4 w-full mb-1" />
+            <Skeleton className="h-4 w-5/6 mb-4" />
+            <div className="flex gap-2">
+              <Skeleton className="h-8 w-24 rounded-lg" />
+              <Skeleton className="h-8 w-24 rounded-lg" />
+            </div>
+          </div>
+        ))}
+      </div>
+    </PageContainer>
+  )
+}
 
 function priorityChip(priority: string): string {
   switch (priority) {
@@ -150,6 +179,8 @@ export default function RecommendationsPage() {
     const order = { HIGH: 0, MEDIUM: 1, LOW: 2 }
     return (order[a.priority] ?? 2) - (order[b.priority] ?? 2)
   })
+
+  if (isLoading) return <RecommendationsSkeleton />
 
   return (
     <PageContainer className="bg-blue-50 min-h-screen">

@@ -6,6 +6,28 @@ import { Input } from '../../components/ui/Input'
 import { EmptyState } from '../../components/ui/EmptyState'
 import { Modal } from '../../components/ui/Modal'
 import { useStudentsInScope } from '../../hooks/useTrainer'
+import { Skeleton, SkeletonHero, SkeletonAvatar } from '../../components/ui/Skeleton'
+
+function StudentsPageSkeleton() {
+  return (
+    <PageContainer>
+      <SkeletonHero />
+      <Skeleton className="h-10 w-72 rounded-lg mb-5" />
+      <div className="animate-pulse bg-white dark:bg-gray-800 rounded-2xl border border-blue-100 dark:border-gray-700 overflow-hidden">
+        {[1, 2, 3, 4, 5].map((i) => (
+          <div key={i} className="flex items-center gap-4 px-5 py-4 border-b border-blue-50 dark:border-gray-700 last:border-0">
+            <SkeletonAvatar size="sm" />
+            <div className="flex-1">
+              <Skeleton className="h-4 w-40 mb-1" />
+              <Skeleton className="h-3 w-56" />
+            </div>
+            <Skeleton className="h-6 w-16 rounded-full" />
+          </div>
+        ))}
+      </div>
+    </PageContainer>
+  )
+}
 
 function formatDate(iso: string): string {
   return new Date(iso).toLocaleDateString(undefined, {
@@ -28,6 +50,8 @@ export default function StudentsPage() {
   })
 
   const selectedStudent = students?.find((s) => s.id === selectedId)
+
+  if (isLoading) return <StudentsPageSkeleton />
 
   return (
     <PageContainer>

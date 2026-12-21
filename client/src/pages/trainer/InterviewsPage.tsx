@@ -8,6 +8,16 @@ import { Select } from '../../components/ui/Select'
 import { EmptyState } from '../../components/ui/EmptyState'
 import { useAssignments, useCreateAssignment, useStudentsInScope, useGroups, useSessions } from '../../hooks/useTrainer'
 import { useJobRoles } from '../../hooks/useJobRoles'
+import { SkeletonHero, SkeletonTable } from '../../components/ui/Skeleton'
+
+function InterviewsPageSkeleton() {
+  return (
+    <PageContainer>
+      <SkeletonHero />
+      <SkeletonTable rows={5} cols={5} />
+    </PageContainer>
+  )
+}
 
 function formatDate(iso: string): string {
   return new Date(iso).toLocaleDateString(undefined, {
@@ -78,6 +88,8 @@ export default function InterviewsPage() {
       setAssignError(e instanceof Error ? e.message : 'Failed to create assignment')
     }
   }
+
+  if (isLoading) return <InterviewsPageSkeleton />
 
   return (
     <PageContainer>

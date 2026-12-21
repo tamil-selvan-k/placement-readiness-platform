@@ -2,6 +2,16 @@ import { useState } from 'react'
 import { CheckCircle, XCircle, Plus, CreditCard } from 'lucide-react'
 import { PageContainer } from '../../components/layout/PageContainer'
 import { PageHero } from '../../components/layout/PageHero'
+import { SkeletonHero, SkeletonTable } from '../../components/ui/Skeleton'
+
+function TrainerCreditsSkeleton() {
+  return (
+    <PageContainer>
+      <SkeletonHero />
+      <SkeletonTable rows={5} cols={5} />
+    </PageContainer>
+  )
+}
 import { Button } from '../../components/ui/Button'
 import { Modal } from '../../components/ui/Modal'
 import { Input } from '../../components/ui/Input'
@@ -65,6 +75,8 @@ export default function TrainerCreditsPage() {
       setAllocateError(e instanceof Error ? e.message : 'Failed to allocate credits')
     }
   }
+
+  if (isLoading) return <TrainerCreditsSkeleton />
 
   return (
     <PageContainer>

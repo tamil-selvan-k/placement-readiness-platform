@@ -6,6 +6,20 @@ import { PageHero } from '../../components/layout/PageHero'
 import { Select } from '../../components/ui/Select'
 import { EmptyState } from '../../components/ui/EmptyState'
 import { useAssignments, useSessions, useGroups } from '../../hooks/useTrainer'
+import { Skeleton, SkeletonHero, SkeletonTable } from '../../components/ui/Skeleton'
+
+function ReportsPageSkeleton() {
+  return (
+    <PageContainer>
+      <SkeletonHero />
+      <div className="animate-pulse flex gap-4 mb-6">
+        <Skeleton className="h-10 w-48 rounded-lg" />
+        <Skeleton className="h-10 w-48 rounded-lg" />
+      </div>
+      <SkeletonTable rows={5} cols={5} />
+    </PageContainer>
+  )
+}
 
 function formatDate(iso: string): string {
   return new Date(iso).toLocaleDateString(undefined, {
@@ -55,6 +69,8 @@ export default function ReportsPage() {
     acc[key].completed++
     return acc
   }, {})
+
+  if (isLoading) return <ReportsPageSkeleton />
 
   return (
     <PageContainer>

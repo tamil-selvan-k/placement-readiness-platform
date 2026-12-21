@@ -5,6 +5,27 @@ import { PageHero } from '../../components/layout/PageHero'
 import { EmptyState } from '../../components/ui/EmptyState'
 import { useCreditUsage, useInstitutions } from '../../hooks/useAdmin'
 import { CustomSelect } from '../../components/ui/CustomSelect'
+import { Skeleton, SkeletonHero } from '../../components/ui/Skeleton'
+
+function AnalyticsSkeleton() {
+  return (
+    <PageContainer className="bg-slate-50 min-h-screen">
+      <SkeletonHero />
+      <div className="animate-pulse flex items-center gap-3 mb-6">
+        <Skeleton className="h-4 w-20" />
+        <Skeleton className="h-9 w-56 rounded-lg" />
+      </div>
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+        {[1, 2, 3, 4].map((i) => (
+          <div key={i} className="bg-white dark:bg-gray-800 rounded-2xl p-5">
+            <Skeleton className="h-3 w-24 mb-3" />
+            <Skeleton className="h-6 w-16" />
+          </div>
+        ))}
+      </div>
+    </PageContainer>
+  )
+}
 
 function statusChip(status: string): string {
   switch (status) {
@@ -67,6 +88,8 @@ export default function AnalyticsPage() {
       textColor: 'text-purple-700',
     },
   ]
+
+  if (instLoading) return <AnalyticsSkeleton />
 
   return (
     <PageContainer className="bg-slate-50 min-h-screen">

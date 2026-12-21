@@ -3,6 +3,19 @@ import { useParams } from 'react-router-dom'
 import { Key, Trash2, Users, Pencil } from 'lucide-react'
 import { PageContainer } from '../../components/layout/PageContainer'
 import { PageHero } from '../../components/layout/PageHero'
+import { Skeleton, SkeletonHero, SkeletonTable } from '../../components/ui/Skeleton'
+
+function GroupDetailSkeleton() {
+  return (
+    <PageContainer>
+      <SkeletonHero />
+      <div className="animate-pulse flex gap-2 mb-6">
+        {[1, 2].map((i) => <Skeleton key={i} className="h-9 w-24 rounded-lg" />)}
+      </div>
+      <SkeletonTable rows={4} cols={4} />
+    </PageContainer>
+  )
+}
 import { Button } from '../../components/ui/Button'
 import { Modal } from '../../components/ui/Modal'
 import { Input } from '../../components/ui/Input'
@@ -106,6 +119,7 @@ export default function GroupDetailPage() {
     REVOKED: 'bg-orange-100 text-orange-700',
   }
 
+  if (membersLoading || keysLoading) return <GroupDetailSkeleton />
   if (!group) return <PageContainer><p className="text-red-600">Group not found.</p></PageContainer>
 
   return (

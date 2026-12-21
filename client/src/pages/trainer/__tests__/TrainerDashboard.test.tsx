@@ -111,11 +111,12 @@ describe('TrainerDashboard', () => {
     expect(screen.getByText('No sessions yet.')).toBeInTheDocument()
   })
 
-  it('shows spinner while sessions loading', () => {
+  it('shows skeleton while sessions loading', () => {
     mockUseSessions.mockReturnValue({ data: undefined, isLoading: true } as unknown as ReturnType<typeof useSessions>)
     wrap(<TrainerDashboard />)
-    // Spinner elements should be in the DOM; just ensure no crash and heading still present
-    expect(screen.getByRole('heading', { name: /dashboard/i })).toBeInTheDocument()
+    // skeleton renders instead of heading during loading
+    expect(screen.queryByRole('heading', { name: /dashboard/i })).not.toBeInTheDocument()
+    expect(document.querySelector('.animate-pulse')).toBeInTheDocument()
   })
 
   it('renders link to credits review page', () => {

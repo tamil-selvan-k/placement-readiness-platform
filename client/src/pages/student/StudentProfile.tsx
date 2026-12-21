@@ -1,6 +1,48 @@
 import { useState, useRef, useEffect } from 'react'
 import { PageContainer } from '../../components/layout/PageContainer'
 import { PageHero } from '../../components/layout/PageHero'
+import { Skeleton, SkeletonHero, SkeletonText } from '../../components/ui/Skeleton'
+
+function StudentProfileSkeleton() {
+  return (
+    <PageContainer className="bg-blue-50 dark:bg-gray-950 min-h-screen">
+      <SkeletonHero />
+      <div className="max-w-2xl mx-auto space-y-6">
+        {/* Profile card */}
+        <div className="animate-pulse bg-white dark:bg-gray-800 rounded-2xl border border-blue-100 dark:border-gray-700 p-6">
+          <Skeleton className="h-5 w-32 mb-5" />
+          <div className="space-y-4">
+            <Skeleton className="h-10 w-full rounded-lg" />
+            <Skeleton className="h-10 w-full rounded-lg" />
+            <Skeleton className="h-9 w-28 rounded-lg mt-2" />
+          </div>
+        </div>
+        {/* Resume card */}
+        <div className="animate-pulse bg-white dark:bg-gray-800 rounded-2xl border border-blue-100 dark:border-gray-700 p-6">
+          <Skeleton className="h-5 w-28 mb-4" />
+          <Skeleton className="h-14 w-full rounded-xl mb-3" />
+          <Skeleton className="h-9 w-36 rounded-lg" />
+        </div>
+        {/* Job target card */}
+        <div className="animate-pulse bg-white dark:bg-gray-800 rounded-2xl border border-blue-100 dark:border-gray-700 p-6">
+          <Skeleton className="h-5 w-28 mb-4" />
+          <Skeleton className="h-10 w-full rounded-lg mb-3" />
+          <Skeleton className="h-9 w-28 rounded-lg" />
+        </div>
+        {/* Memberships */}
+        <div className="animate-pulse bg-white dark:bg-gray-800 rounded-2xl border border-blue-100 dark:border-gray-700 p-6">
+          <Skeleton className="h-5 w-36 mb-4" />
+          {[1, 2].map((i) => (
+            <div key={i} className="flex items-center gap-3 mb-3">
+              <Skeleton className="w-9 h-9 rounded-lg flex-shrink-0" />
+              <SkeletonText lines={2} className="flex-1" />
+            </div>
+          ))}
+        </div>
+      </div>
+    </PageContainer>
+  )
+}
 import { Button } from '../../components/ui/Button'
 import { Input } from '../../components/ui/Input'
 import { Select } from '../../components/ui/Select'
@@ -37,7 +79,7 @@ function formatDate(iso: string): string {
 type AccordionKey = 'skills' | 'technologies' | 'projects' | 'experience' | null
 
 export default function StudentProfile() {
-  const { data: profile } = useProfile()
+  const { data: profile, isLoading: profileLoading } = useProfile()
   const { mutate: updateProfile, isPending: savingProfile } = useUpdateProfile()
   const { mutate: uploadResume, isPending: uploadingResume } = useUploadResume()
   const { data: studentProfile } = useStudentProfile()
@@ -136,6 +178,7 @@ export default function StudentProfile() {
   const toggleSection = (section: AccordionKey) =>
     setOpenSection((prev) => (prev === section ? null : section))
 
+  if (profileLoading) return <StudentProfileSkeleton />
 
   return (
     <PageContainer className="bg-blue-50 dark:bg-gray-900 min-h-screen">

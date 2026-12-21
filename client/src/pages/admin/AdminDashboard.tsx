@@ -9,6 +9,45 @@ import {
 } from 'lucide-react'
 import { PageContainer } from '../../components/layout/PageContainer'
 import { useInstitutions, useAllUsers, useTransfers, useCreditUsage } from '../../hooks/useAdmin'
+import { Skeleton, SkeletonText } from '../../components/ui/Skeleton'
+
+function AdminDashboardSkeleton() {
+  return (
+    <PageContainer className="bg-gradient-to-br from-slate-50 via-blue-50/40 to-indigo-50 min-h-screen">
+      {/* Hero */}
+      <div className="animate-pulse rounded-2xl bg-blue-600/20 dark:bg-blue-900/30 px-8 py-10 mb-8">
+        <Skeleton className="h-9 w-56 mb-2 bg-white/30 dark:bg-white/10" />
+        <Skeleton className="h-4 w-72 bg-white/20 dark:bg-white/10" />
+      </div>
+      {/* Stat cards */}
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+        {[1, 2, 3, 4].map((i) => (
+          <div key={i} className="animate-pulse rounded-2xl bg-white dark:bg-gray-800 border border-gray-100 dark:border-gray-700 p-5">
+            <Skeleton className="h-3 w-20 mb-3" />
+            <Skeleton className="h-8 w-12 mb-1" />
+            <Skeleton className="h-3 w-28" />
+          </div>
+        ))}
+      </div>
+      {/* Two column */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        {[1, 2].map((i) => (
+          <div key={i} className="animate-pulse bg-white dark:bg-gray-800 rounded-2xl border border-gray-100 dark:border-gray-700 p-6">
+            <Skeleton className="h-5 w-32 mb-4" />
+            <div className="space-y-3">
+              {[1, 2, 3].map((j) => (
+                <div key={j} className="flex gap-3 items-center">
+                  <Skeleton className="w-9 h-9 rounded-lg flex-shrink-0" />
+                  <SkeletonText lines={2} className="flex-1" />
+                </div>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+    </PageContainer>
+  )
+}
 
 function statusChip(status: string): string {
   switch (status) {
@@ -48,6 +87,8 @@ export default function AdminDashboard() {
   const { data: usage, isLoading: usageLoading } = useCreditUsage(selectedInstitutionId || undefined)
 
   const pendingTransfers = transfers?.filter((t) => t.transfer_status === 'PENDING') ?? []
+
+  if (instLoading || trainersLoading || studentsLoading) return <AdminDashboardSkeleton />
 
   return (
     <>

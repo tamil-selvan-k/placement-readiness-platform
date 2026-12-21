@@ -8,6 +8,28 @@ import { Modal } from '../../components/ui/Modal'
 import { Input } from '../../components/ui/Input'
 import { EmptyState } from '../../components/ui/EmptyState'
 import { useSessions, useCreateSession } from '../../hooks/useTrainer'
+import { Skeleton, SkeletonHero, SkeletonBadge } from '../../components/ui/Skeleton'
+
+function SessionsSkeleton() {
+  return (
+    <PageContainer>
+      <SkeletonHero />
+      <div className="space-y-3">
+        {[1, 2, 3, 4].map((i) => (
+          <div key={i} className="animate-pulse flex items-center gap-4 bg-white dark:bg-gray-800 rounded-2xl border border-blue-100 dark:border-gray-700 p-5">
+            <Skeleton className="w-10 h-10 rounded-xl flex-shrink-0" />
+            <div className="flex-1">
+              <Skeleton className="h-4 w-48 mb-2" />
+              <Skeleton className="h-3 w-32" />
+            </div>
+            <SkeletonBadge />
+            <Skeleton className="w-5 h-5 rounded" />
+          </div>
+        ))}
+      </div>
+    </PageContainer>
+  )
+}
 
 const statusColors: Record<string, string> = {
   ACTIVE: 'bg-green-100 text-green-700',
@@ -36,6 +58,8 @@ export default function SessionsPage() {
   const filtered = (sessions ?? []).filter(
     (s) => filterStatus === 'ALL' || s.status === filterStatus
   )
+
+  if (isLoading) return <SessionsSkeleton />
 
   async function handleCreate() {
     setError('')

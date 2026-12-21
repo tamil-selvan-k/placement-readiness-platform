@@ -15,6 +15,21 @@ import {
   useRevokeScope,
   useUpdateUserStatus,
 } from '../../hooks/useAdmin'
+import { Skeleton, SkeletonHero, SkeletonTable } from '../../components/ui/Skeleton'
+
+function TrainerDetailSkeleton() {
+  return (
+    <PageContainer className="bg-slate-50 min-h-screen">
+      <div className="animate-pulse flex items-center gap-1 text-sm mb-4">
+        <Skeleton className="h-4 w-32" />
+      </div>
+      <SkeletonHero />
+      <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-slate-100 overflow-hidden mt-6">
+        <SkeletonTable rows={4} cols={3} />
+      </div>
+    </PageContainer>
+  )
+}
 
 function statusChip(status: string): string {
   switch (status) {
@@ -50,7 +65,7 @@ function formatDate(iso: string): string {
 
 export default function TrainerDetailPage() {
   const { id = '' } = useParams<{ id: string }>()
-  const { data: user } = useAdminUser(id)
+  const { data: user, isLoading: userLoading } = useAdminUser(id)
   const { data: scopes } = useTrainerScopes(id)
   const grantScope = useGrantScope(id)
   const revokeScope = useRevokeScope(id)
@@ -113,6 +128,8 @@ export default function TrainerDetailPage() {
     )
   }
 
+
+  if (userLoading) return <TrainerDetailSkeleton />
 
   if (!user) {
     return (

@@ -8,6 +8,31 @@ import { Badge } from '../../components/ui/Badge'
 import { EmptyState } from '../../components/ui/EmptyState'
 import { ErrorState } from '../../components/ui/ErrorState'
 import { useInterviewList, type AttemptDetail, type AttemptStatus } from '../../hooks/useInterviews'
+import { Skeleton, SkeletonHero, SkeletonBadge } from '../../components/ui/Skeleton'
+
+function StudentInterviewsSkeleton() {
+  return (
+    <PageContainer className="bg-blue-50 min-h-screen">
+      <SkeletonHero />
+      <div className="animate-pulse bg-white dark:bg-gray-800 rounded-2xl border border-blue-100 dark:border-gray-700 overflow-hidden">
+        <div className="flex gap-4 px-5 py-3 bg-blue-50/50 dark:bg-gray-700/60 border-b border-blue-100 dark:border-gray-700">
+          {['w-32', 'w-24', 'w-28', 'w-20', 'w-16'].map((w, i) => (
+            <Skeleton key={i} className={`h-3 ${w}`} />
+          ))}
+        </div>
+        {[1, 2, 3, 4, 5].map((i) => (
+          <div key={i} className="flex items-center gap-4 px-5 py-4 border-b border-blue-50 dark:border-gray-700 last:border-0">
+            <Skeleton className="h-4 w-40 flex-shrink-0" />
+            <SkeletonBadge />
+            <Skeleton className="h-4 w-28" />
+            <Skeleton className="h-4 w-20" />
+            <Skeleton className="h-7 w-16 rounded-lg" />
+          </div>
+        ))}
+      </div>
+    </PageContainer>
+  )
+}
 
 const STATUS_LABELS: Record<AttemptStatus, string> = {
   CREATED: 'Created',
@@ -171,6 +196,8 @@ export default function StudentInterviews() {
     filterStatus === 'ALL'
       ? (attempts ?? [])
       : (attempts ?? []).filter((a) => a.attempt_status === filterStatus)
+
+  if (isLoading) return <StudentInterviewsSkeleton />
 
   return (
     <PageContainer className="bg-blue-50 min-h-screen">

@@ -2,6 +2,44 @@ import { useRef, useState } from 'react'
 import { CreditCard, ArrowUpCircle, ArrowDownCircle, RefreshCw } from 'lucide-react'
 import { PageContainer } from '../../components/layout/PageContainer'
 import { PageHero } from '../../components/layout/PageHero'
+import { Skeleton, SkeletonHero } from '../../components/ui/Skeleton'
+
+function CreditsPageSkeleton() {
+  return (
+    <PageContainer className="bg-blue-50 dark:bg-gray-950 min-h-screen">
+      <SkeletonHero />
+      {/* Balance card */}
+      <div className="animate-pulse bg-white dark:bg-gray-800 rounded-2xl border border-blue-100 dark:border-gray-700 p-6 mb-6 flex items-center gap-5">
+        <Skeleton className="w-14 h-14 rounded-xl" />
+        <div>
+          <Skeleton className="h-3 w-24 mb-2" />
+          <Skeleton className="h-9 w-16" />
+        </div>
+      </div>
+      {/* Transactions */}
+      <div className="animate-pulse bg-white dark:bg-gray-800 rounded-2xl border border-blue-100 dark:border-gray-700 overflow-hidden mb-6">
+        <div className="px-5 py-3 bg-blue-50/50 dark:bg-gray-700/60 border-b border-blue-100 dark:border-gray-700">
+          <Skeleton className="h-3 w-32" />
+        </div>
+        {[1, 2, 3, 4, 5].map((i) => (
+          <div key={i} className="flex gap-4 px-5 py-4 border-b border-blue-50 dark:border-gray-700 last:border-0">
+            <Skeleton className="w-5 h-5 rounded-full flex-shrink-0" />
+            <Skeleton className="h-4 flex-1" />
+            <Skeleton className="h-4 w-16" />
+            <Skeleton className="h-4 w-20" />
+          </div>
+        ))}
+      </div>
+      {/* Request form */}
+      <div className="animate-pulse bg-white dark:bg-gray-800 rounded-2xl border border-blue-100 dark:border-gray-700 p-6">
+        <Skeleton className="h-5 w-36 mb-4" />
+        <Skeleton className="h-10 w-full rounded-lg mb-3" />
+        <Skeleton className="h-20 w-full rounded-lg mb-3" />
+        <Skeleton className="h-9 w-32 rounded-lg" />
+      </div>
+    </PageContainer>
+  )
+}
 import { Button } from '../../components/ui/Button'
 import { Input } from '../../components/ui/Input'
 import { TextArea } from '../../components/ui/TextArea'
@@ -66,6 +104,8 @@ export default function CreditsPage() {
   }
 
   const totalPages = txPage ? Math.ceil(txPage.total / PAGE_SIZE) : 1
+
+  if (walletLoading || txLoading) return <CreditsPageSkeleton />
 
   return (
     <PageContainer className="bg-blue-50 min-h-screen">

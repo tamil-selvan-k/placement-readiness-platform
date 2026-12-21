@@ -15,8 +15,24 @@ import {
   useQuestions,
   useCreateQuestion,
 } from '../../hooks/useAdmin'
+import { Skeleton, SkeletonHero, SkeletonTable } from '../../components/ui/Skeleton'
 
 type Tab = 'banks' | 'questions'
+
+function QuestionsPageSkeleton() {
+  return (
+    <PageContainer className="bg-slate-50 min-h-screen">
+      <SkeletonHero />
+      <div className="animate-pulse flex gap-1 mb-6 border-b border-slate-200">
+        <Skeleton className="h-9 w-32 rounded-t-md" />
+        <Skeleton className="h-9 w-32 rounded-t-md" />
+      </div>
+      <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-slate-100 overflow-hidden">
+        <SkeletonTable rows={5} cols={4} />
+      </div>
+    </PageContainer>
+  )
+}
 
 function bankStatusChip(status: string): string {
   switch (status) {
@@ -151,6 +167,8 @@ export default function QuestionsPage() {
     { key: 'banks', label: 'Question Banks' },
     { key: 'questions', label: 'Questions' },
   ]
+
+  if (banksLoading || questionsLoading) return <QuestionsPageSkeleton />
 
   return (
     <PageContainer className="bg-slate-50 min-h-screen">

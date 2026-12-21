@@ -8,6 +8,22 @@ import { UserCheck } from 'lucide-react'
 import { useAllUsers, useUpdateUserStatus } from '../../hooks/useAdmin'
 import type { AdminUser } from '../../hooks/useAdmin'
 import { CustomSelect } from '../../components/ui/CustomSelect'
+import { Skeleton, SkeletonHero, SkeletonTable } from '../../components/ui/Skeleton'
+
+function TrainersPageSkeleton() {
+  return (
+    <PageContainer className="bg-slate-50 min-h-screen">
+      <SkeletonHero />
+      <div className="animate-pulse flex flex-col sm:flex-row items-start sm:items-center gap-3 mb-4">
+        <Skeleton className="h-9 flex-1 max-w-sm rounded-lg" />
+        <Skeleton className="h-9 w-32 rounded-lg" />
+      </div>
+      <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-slate-100 overflow-hidden">
+        <SkeletonTable rows={5} cols={5} />
+      </div>
+    </PageContainer>
+  )
+}
 
 function getRoleLabel(roles: string[]): string {
   if (roles.includes('SUPER_ADMIN')) return 'Super Admin'
@@ -72,6 +88,7 @@ export default function TrainersPage() {
   const [roleFilter, setRoleFilter] = useState<'ALL' | 'ADMIN' | 'TRAINER'>('ALL')
 
   const isLoading = trainersLoading || adminsLoading
+  if (isLoading) return <TrainersPageSkeleton />
   const allUsers: AdminUser[] = [...(admins ?? []), ...(trainers ?? [])]
 
   const filtered = allUsers.filter((u) => {

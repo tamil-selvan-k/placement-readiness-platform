@@ -3,6 +3,20 @@ import { useParams, Link } from 'react-router-dom'
 import { Plus, Upload, ChevronRight, Users, Calendar, Pencil } from 'lucide-react'
 import { PageContainer } from '../../components/layout/PageContainer'
 import { PageHero } from '../../components/layout/PageHero'
+import { Skeleton, SkeletonHero, SkeletonTable } from '../../components/ui/Skeleton'
+
+function SessionDetailSkeleton() {
+  return (
+    <PageContainer>
+      <SkeletonHero />
+      {/* Tab bar */}
+      <div className="animate-pulse flex gap-2 mb-6">
+        {[1, 2, 3].map((i) => <Skeleton key={i} className="h-9 w-28 rounded-lg" />)}
+      </div>
+      <SkeletonTable rows={4} cols={4} />
+    </PageContainer>
+  )
+}
 import { Button } from '../../components/ui/Button'
 import { Modal } from '../../components/ui/Modal'
 import { Input } from '../../components/ui/Input'
@@ -151,6 +165,7 @@ export default function SessionDetailPage() {
     }
   }
 
+  if (groupsLoading || enrollmentsLoading || schedulesLoading) return <SessionDetailSkeleton />
   if (!session) return <PageContainer><p className="text-red-600">Session not found.</p></PageContainer>
 
   const tabs: { key: Tab; label: string }[] = [

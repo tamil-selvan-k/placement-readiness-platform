@@ -10,6 +10,46 @@ import { useWallet } from '../../hooks/useCredits'
 import { useAttempts } from '../../hooks/useInterviews'
 import { useReport } from '../../hooks/useReports'
 import { useJobTarget } from '../../hooks/useJobTarget'
+import { Skeleton, SkeletonText } from '../../components/ui/Skeleton'
+
+function StudentDashboardSkeleton() {
+  return (
+    <PageContainer className="bg-gradient-to-br from-blue-50 via-slate-50 to-indigo-50 min-h-screen">
+      {/* Hero */}
+      <div className="animate-pulse rounded-2xl bg-blue-600/20 dark:bg-blue-900/30 px-8 py-10 mb-8">
+        <Skeleton className="h-5 w-32 rounded-full mb-4 bg-white/30 dark:bg-white/10" />
+        <Skeleton className="h-9 w-64 mb-2 bg-white/30 dark:bg-white/10" />
+        <Skeleton className="h-4 w-48 bg-white/20 dark:bg-white/10" />
+      </div>
+      {/* Stat cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
+        {[1, 2, 3].map((i) => (
+          <div key={i} className="animate-pulse rounded-2xl bg-white dark:bg-gray-800 border border-gray-100 dark:border-gray-700 p-5">
+            <Skeleton className="h-3 w-24 mb-3" />
+            <Skeleton className="h-8 w-16 mb-1" />
+            <Skeleton className="h-3 w-32" />
+          </div>
+        ))}
+      </div>
+      {/* Two column content */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        {[1, 2].map((i) => (
+          <div key={i} className="animate-pulse rounded-2xl bg-white dark:bg-gray-800 border border-gray-100 dark:border-gray-700 p-6">
+            <Skeleton className="h-5 w-36 mb-4" />
+            <div className="space-y-3">
+              {[1, 2, 3].map((j) => (
+                <div key={j} className="flex items-center gap-3">
+                  <Skeleton className="w-9 h-9 rounded-lg flex-shrink-0" />
+                  <SkeletonText lines={2} className="flex-1" />
+                </div>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+    </PageContainer>
+  )
+}
 
 /* ── Profile completion score ── */
 function profileCompletion(
@@ -122,6 +162,8 @@ export default function StudentDashboard() {
   const pct = profileCompletion(profile, jobTarget)
   const creditsBalance = wallet?.balance ?? 0
   const level = readinessLabel(historyInterviews.length)
+
+  if (profileLoading || walletLoading || attemptsLoading) return <StudentDashboardSkeleton />
 
   return (
     <>

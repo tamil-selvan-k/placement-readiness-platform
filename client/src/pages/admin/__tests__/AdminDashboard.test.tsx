@@ -138,12 +138,14 @@ describe('AdminDashboard', () => {
     expect(screen.getByText('320')).toBeInTheDocument()
   })
 
-  it('shows spinner while institutions are loading', () => {
+  it('shows skeleton while institutions are loading', () => {
     mockUseInstitutions.mockReturnValue(
       { data: undefined, isLoading: true } as unknown as MR<typeof useInstitutions>
     )
     wrap(<AdminDashboard />)
-    expect(screen.getByRole('heading', { name: /dashboard/i })).toBeInTheDocument()
+    // skeleton renders instead of heading during loading
+    expect(screen.queryByRole('heading', { name: /dashboard/i })).not.toBeInTheDocument()
+    expect(document.querySelector('.animate-pulse')).toBeInTheDocument()
   })
 
   it('shows empty state when no institutions in list', () => {
