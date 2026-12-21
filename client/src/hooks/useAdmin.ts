@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { UseMutationResult, UseQueryResult } from '@tanstack/react-query'
+import { toast } from 'sonner'
 import api from '../lib/api'
 
 // ─── Institutions ─────────────────────────────────────────────────────────────
@@ -48,7 +49,11 @@ export function useCreateInstitution(): UseMutationResult<
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (data) => api.post<Institution>('/institutions', data).then((r) => r.data),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['institutions'] }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['institutions'] })
+      toast.success('Institution created')
+    },
+    onError: (error: Error) => toast.error(error.message ?? 'Could not create institution'),
   })
 }
 
@@ -62,7 +67,9 @@ export function useUpdateInstitution(
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['institutions'] })
       qc.invalidateQueries({ queryKey: ['institutions', id] })
+      toast.success('Institution updated')
     },
+    onError: (error: Error) => toast.error(error.message ?? 'Could not update institution'),
   })
 }
 
@@ -110,7 +117,9 @@ export function useUpdateUserStatus(
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['admin-users'] })
       qc.invalidateQueries({ queryKey: ['admin-users', 'detail', id] })
+      toast.success('User status updated')
     },
+    onError: (error: Error) => toast.error(error.message ?? 'Could not update user'),
   })
 }
 
@@ -146,7 +155,11 @@ export function useReviewTransfer(
   return useMutation({
     mutationFn: (data) =>
       api.patch<Transfer>(`/transfers/${id}`, data).then((r) => r.data),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['transfers'] }),
+    onSuccess: (_, variables) => {
+      qc.invalidateQueries({ queryKey: ['transfers'] })
+      toast.success(variables.transfer_status === 'APPROVED' ? 'Transfer approved' : 'Transfer rejected')
+    },
+    onError: (error: Error) => toast.error(error.message ?? 'Could not review transfer'),
   })
 }
 
@@ -189,7 +202,11 @@ export function useGrantScope(
   return useMutation({
     mutationFn: (data) =>
       api.post<ScopeGrant>(`/trainers/${userId}/scopes`, data).then((r) => r.data),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['trainers', userId, 'scopes'] }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['trainers', userId, 'scopes'] })
+      toast.success('Scope granted')
+    },
+    onError: (error: Error) => toast.error(error.message ?? 'Could not grant scope'),
   })
 }
 
@@ -198,7 +215,11 @@ export function useRevokeScope(userId: string): UseMutationResult<void, Error, s
   return useMutation({
     mutationFn: (scopeId) =>
       api.delete(`/trainers/${userId}/scopes/${scopeId}`).then(() => undefined),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['trainers', userId, 'scopes'] }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['trainers', userId, 'scopes'] })
+      toast.success('Scope revoked')
+    },
+    onError: (error: Error) => toast.error(error.message ?? 'Could not revoke scope'),
   })
 }
 
@@ -284,8 +305,11 @@ export function useCreateInterviewConfig(): UseMutationResult<
   return useMutation({
     mutationFn: (data) =>
       api.post<InterviewConfig>('/interview-configurations', data).then((r) => r.data),
-    onSuccess: () =>
-      qc.invalidateQueries({ queryKey: ['interview-configurations'] }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['interview-configurations'] })
+      toast.success('Config created')
+    },
+    onError: (error: Error) => toast.error(error.message ?? 'Could not create config'),
   })
 }
 
@@ -337,7 +361,11 @@ export function useCreateQuestionBank(): UseMutationResult<
   return useMutation({
     mutationFn: (data) =>
       api.post<QuestionBank>('/question-banks', data).then((r) => r.data),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['question-banks'] }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['question-banks'] })
+      toast.success('Question bank created')
+    },
+    onError: (error: Error) => toast.error(error.message ?? 'Could not create question bank'),
   })
 }
 
@@ -346,7 +374,11 @@ export function usePublishQuestionBank(): UseMutationResult<QuestionBank, Error,
   return useMutation({
     mutationFn: (id) =>
       api.patch<QuestionBank>(`/question-banks/${id}/publish`).then((r) => r.data),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['question-banks'] }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['question-banks'] })
+      toast.success('Question bank published')
+    },
+    onError: (error: Error) => toast.error(error.message ?? 'Could not publish question bank'),
   })
 }
 
@@ -355,7 +387,11 @@ export function useArchiveQuestionBank(): UseMutationResult<QuestionBank, Error,
   return useMutation({
     mutationFn: (id) =>
       api.patch<QuestionBank>(`/question-banks/${id}/archive`).then((r) => r.data),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['question-banks'] }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['question-banks'] })
+      toast.success('Question bank archived')
+    },
+    onError: (error: Error) => toast.error(error.message ?? 'Could not archive question bank'),
   })
 }
 
@@ -394,7 +430,11 @@ export function useCreateQuestion(): UseMutationResult<
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (data) => api.post<Question>('/questions', data).then((r) => r.data),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['questions'] }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['questions'] })
+      toast.success('Question created')
+    },
+    onError: (error: Error) => toast.error(error.message ?? 'Could not create question'),
   })
 }
 
@@ -447,7 +487,11 @@ export function useCreateRubric(): UseMutationResult<Rubric, Error, CreateRubric
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (data) => api.post<Rubric>('/rubrics', data).then((r) => r.data),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['rubrics'] }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['rubrics'] })
+      toast.success('Rubric created')
+    },
+    onError: (error: Error) => toast.error(error.message ?? 'Could not create rubric'),
   })
 }
 
@@ -455,7 +499,11 @@ export function usePublishRubric(): UseMutationResult<Rubric, Error, string> {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (id) => api.patch<Rubric>(`/rubrics/${id}/publish`).then((r) => r.data),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['rubrics'] }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['rubrics'] })
+      toast.success('Rubric published')
+    },
+    onError: (error: Error) => toast.error(error.message ?? 'Could not publish rubric'),
   })
 }
 
@@ -463,7 +511,11 @@ export function useArchiveRubric(): UseMutationResult<Rubric, Error, string> {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (id) => api.patch<Rubric>(`/rubrics/${id}/archive`).then((r) => r.data),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['rubrics'] }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['rubrics'] })
+      toast.success('Rubric archived')
+    },
+    onError: (error: Error) => toast.error(error.message ?? 'Could not archive rubric'),
   })
 }
 
@@ -500,7 +552,11 @@ export function useCreateCreditPolicy(): UseMutationResult<
   return useMutation({
     mutationFn: (data) =>
       api.post<CreditPolicy>('/credits/policy', data).then((r) => r.data),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['credit-policy'] }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['credit-policy'] })
+      toast.success('Credit policy saved')
+    },
+    onError: (error: Error) => toast.error(error.message ?? 'Could not save credit policy'),
   })
 }
 

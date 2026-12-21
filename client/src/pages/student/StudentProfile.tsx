@@ -4,7 +4,8 @@ import { PageHero } from '../../components/layout/PageHero'
 import { Button } from '../../components/ui/Button'
 import { Input } from '../../components/ui/Input'
 import { Select } from '../../components/ui/Select'
-import { useProfile, useUpdateProfile, useUploadResume } from '../../hooks/useProfile'
+import { useProfile, useUpdateProfile, useUploadResume, useStudentProfile } from '../../hooks/useProfile'
+import { useFile } from '../../hooks/useFiles'
 import { useJobTarget, useCreateJobTarget, useUploadJobDescription } from '../../hooks/useJobTarget'
 import { useJobRoles } from '../../hooks/useJobRoles'
 import { useGroupMemberships, useRedeemGroupKey } from '../../hooks/useGroupMemberships'
@@ -39,6 +40,8 @@ export default function StudentProfile() {
   const { data: profile } = useProfile()
   const { mutate: updateProfile, isPending: savingProfile } = useUpdateProfile()
   const { mutate: uploadResume, isPending: uploadingResume } = useUploadResume()
+  const { data: studentProfile } = useStudentProfile()
+  const { data: resumeFile } = useFile(studentProfile?.resume_file_asset_id ?? undefined)
   const { data: jobTarget, isLoading: targetLoading } = useJobTarget()
   const { mutate: createTarget, isPending: savingTarget } = useCreateJobTarget()
   const { mutate: uploadJd, isPending: uploadingJd } = useUploadJobDescription()
@@ -167,6 +170,31 @@ export default function StudentProfile() {
       {/* Resume upload */}
       <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-blue-100 dark:border-gray-700 p-6 mb-6">
         <h2 className="text-base font-semibold text-blue-900 dark:text-blue-200 mb-4">Resume</h2>
+        {/* Current resume file card */}
+        {resumeFile && (
+          <div className="flex items-center gap-3 p-3 mb-4 rounded-xl border border-blue-100 dark:border-gray-700 bg-blue-50 dark:bg-gray-700/40">
+            <div className="flex-shrink-0 w-9 h-9 rounded-lg bg-blue-100 dark:bg-blue-900/40 flex items-center justify-center">
+              <svg className="w-5 h-5 text-blue-600 dark:text-blue-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 0 0-3.375-3.375h-1.5A1.125 1.125 0 0 1 13.5 7.125v-1.5a3.375 3.375 0 0 0-3.375-3.375H8.25m0 12.75h7.5m-7.5 3H12M10.5 2.25H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 0 0-9-9Z" />
+              </svg>
+            </div>
+            <div className="flex-1 min-w-0">
+              <p className="text-sm font-medium text-gray-800 dark:text-gray-100 truncate">{resumeFile.original_filename}</p>
+              <p className="text-xs text-gray-400">{formatDate(resumeFile.created_at)}</p>
+            </div>
+            {resumeFile.download_url && (
+              <a
+                href={resumeFile.download_url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex-shrink-0 text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline"
+              >
+                Download
+              </a>
+            )}
+          </div>
+        )}
+
         <div className="flex items-center gap-4 mb-3">
           <Button
             type="button"
@@ -176,7 +204,7 @@ export default function StudentProfile() {
             onClick={() => fileInputRef.current?.click()}
             loading={uploadingResume}
           >
-            {profile?.resume_file_id ? 'Replace resume' : 'Upload resume'}
+            {studentProfile?.resume_file_asset_id ? 'Replace resume' : 'Upload resume'}
           </Button>
           <input
             ref={fileInputRef}

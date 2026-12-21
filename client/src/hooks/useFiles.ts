@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { toast } from 'sonner'
 import api from '../lib/api'
 
 const LIMIT = 20
@@ -48,7 +49,9 @@ export function useFiles() {
         setPage((prev) => prev - 1)
       }
       queryClient.invalidateQueries({ queryKey: ['files'] })
+      toast.success('File deleted')
     },
+    onError: (error: Error) => toast.error(error.message ?? 'Delete failed'),
   })
 
   const total = data?.total ?? 0
@@ -75,4 +78,14 @@ export function useFiles() {
     deletingId: deleteMutation.variables as string | undefined,
     deleteError: deleteMutation.error as Error | null,
   }
+}
+
+export function useFile(assetId: string | undefined) {
+  return useQuery({
+    queryKey: ['file', assetId],
+    queryFn: () =>
+      api.get<AttachmentItem>(`/files/${assetId}`).then((r) => r.data),
+    enabled: !!assetId,
+    staleTime: 1000 * 60 * 5,
+  })
 }

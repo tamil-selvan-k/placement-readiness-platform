@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { UseMutationResult, UseQueryResult } from '@tanstack/react-query'
+import { toast } from 'sonner'
 import api from '../lib/api'
 
 // ─── Sessions ───────────────────────────────────────────────────────────────
@@ -44,7 +45,11 @@ export function useCreateSession(): UseMutationResult<Session, Error, CreateSess
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (data) => api.post<Session>('/sessions', data).then((r) => r.data),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['sessions'] }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['sessions'] })
+      toast.success('Session created')
+    },
+    onError: (error: Error) => toast.error(error.message ?? 'Could not create session'),
   })
 }
 
@@ -66,7 +71,9 @@ export function useUpdateSession(
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['sessions', sessionId] })
       qc.invalidateQueries({ queryKey: ['sessions'] })
+      toast.success('Session updated')
     },
+    onError: (error: Error) => toast.error(error.message ?? 'Could not update session'),
   })
 }
 
@@ -113,7 +120,9 @@ export function useCreateGroup(
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['sessions', sessionId, 'groups'] })
       qc.invalidateQueries({ queryKey: ['sessions', sessionId] })
+      toast.success('Group created')
     },
+    onError: (error: Error) => toast.error(error.message ?? 'Could not create group'),
   })
 }
 
@@ -134,7 +143,9 @@ export function useUpdateGroup(
       api.patch<Group>(`/groups/${groupId}`, data).then((r) => r.data),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['groups', groupId] })
+      toast.success('Group updated')
     },
+    onError: (error: Error) => toast.error(error.message ?? 'Could not update group'),
   })
 }
 
@@ -175,7 +186,11 @@ export function useGenerateKey(
   return useMutation({
     mutationFn: (data) =>
       api.post<GroupKey>(`/groups/${groupId}/keys`, data).then((r) => r.data),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['groups', groupId, 'keys'] }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['groups', groupId, 'keys'] })
+      toast.success('Key generated')
+    },
+    onError: (error: Error) => toast.error(error.message ?? 'Could not generate key'),
   })
 }
 
@@ -206,7 +221,11 @@ export function useRemoveMember(
   return useMutation({
     mutationFn: (memberId) =>
       api.delete(`/groups/${groupId}/members/${memberId}`).then(() => undefined),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['groups', groupId, 'members'] }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['groups', groupId, 'members'] })
+      toast.success('Member removed')
+    },
+    onError: (error: Error) => toast.error(error.message ?? 'Could not remove member'),
   })
 }
 
@@ -263,8 +282,11 @@ export function useCreateSchedule(
   return useMutation({
     mutationFn: (data) =>
       api.post<Schedule>(`/sessions/${sessionId}/schedules`, data).then((r) => r.data),
-    onSuccess: () =>
-      qc.invalidateQueries({ queryKey: ['sessions', sessionId, 'schedules'] }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['sessions', sessionId, 'schedules'] })
+      toast.success('Schedule created')
+    },
+    onError: (error: Error) => toast.error(error.message ?? 'Could not create schedule'),
   })
 }
 
@@ -312,7 +334,11 @@ export function useCreateAssignment(): UseMutationResult<
   return useMutation({
     mutationFn: (data) =>
       api.post<Assignment[]>('/interviews/assign', data).then((r) => r.data),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['assignments'] }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['assignments'] })
+      toast.success('Assignment created')
+    },
+    onError: (error: Error) => toast.error(error.message ?? 'Could not create assignment'),
   })
 }
 
@@ -338,7 +364,11 @@ export function useReviewCreditRequest(
   return useMutation({
     mutationFn: (data) =>
       api.patch(`/credits/requests/${requestId}`, data).then(() => undefined),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['credit-requests'] }),
+    onSuccess: (_, variables) => {
+      qc.invalidateQueries({ queryKey: ['credit-requests'] })
+      toast.success(variables.action === 'APPROVED' ? 'Request approved' : 'Request rejected')
+    },
+    onError: (error: Error) => toast.error(error.message ?? 'Could not review request'),
   })
 }
 
@@ -349,7 +379,9 @@ export function useAllocateCredits(): UseMutationResult<void, Error, AllocateCre
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['credit-requests'] })
       qc.invalidateQueries({ queryKey: ['trainer-students'] })
+      toast.success('Credits allocated')
     },
+    onError: (error: Error) => toast.error(error.message ?? 'Could not allocate credits'),
   })
 }
 
@@ -427,8 +459,10 @@ export function useExecuteImport(
       api
         .post<ImportResult>(`/sessions/${sessionId}/import/${jobId}/execute`)
         .then((r) => r.data),
-    onSuccess: () => {
+    onSuccess: (data) => {
       qc.invalidateQueries({ queryKey: ['sessions', sessionId, 'enrollments'] })
+      toast.success(`Imported ${data.imported} student${data.imported !== 1 ? 's' : ''}`)
     },
+    onError: (error: Error) => toast.error(error.message ?? 'Import failed'),
   })
 }

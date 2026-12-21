@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { UseMutationResult, UseQueryResult } from '@tanstack/react-query'
+import { toast } from 'sonner'
 import api from '../lib/api'
 
 export interface ExperienceItem {
@@ -42,6 +43,25 @@ export function useProfile(): UseQueryResult<UserProfile, Error> {
   })
 }
 
+export interface StudentProfile {
+  id: string
+  user_id: string
+  phone_number?: string | null
+  profile_status: string
+  resume_file_asset_id?: string | null
+  resume_extraction_status?: string | null
+  created_at: string
+  updated_at: string
+}
+
+export function useStudentProfile(): UseQueryResult<StudentProfile, Error> {
+  return useQuery({
+    queryKey: ['student-profile'],
+    queryFn: () =>
+      api.get<StudentProfile>('/users/me/student-profile').then((r) => r.data),
+  })
+}
+
 export function useUpdateProfile(): UseMutationResult<UserProfile, Error, UpdateProfileData> {
   const qc = useQueryClient()
   return useMutation({
@@ -50,7 +70,9 @@ export function useUpdateProfile(): UseMutationResult<UserProfile, Error, Update
     onSuccess: (data) => {
       qc.setQueryData(['profile'], data)
       qc.invalidateQueries({ queryKey: ['profile'] })
+      toast.success('Profile updated')
     },
+    onError: (error: Error) => toast.error(error.message ?? 'Update failed'),
   })
 }
 
@@ -68,6 +90,8 @@ export function useUploadResume(): UseMutationResult<{ file_id: string; extracti
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['profile'] })
+      toast.success('Resume uploaded')
     },
+    onError: (error: Error) => toast.error(error.message ?? 'Upload failed'),
   })
 }

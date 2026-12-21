@@ -140,6 +140,8 @@ async def confirm(
         )
         student_profile = sp_result.scalar_one_or_none()
         if student_profile is not None:
+            student_profile.resume_file_asset_id = asset.id
+            await db.commit()
             # Queue download + extraction as a background task so the confirm
             # response is not blocked waiting for an S3 round-trip.  The helper
             # creates its own DB session and never raises.
@@ -345,6 +347,8 @@ async def upload(
         )
         student_profile = sp_result.scalar_one_or_none()
         if student_profile is not None:
+            student_profile.resume_file_asset_id = asset.id
+            await db.commit()
             from app.services.resume import extract_resume
 
             background_tasks.add_task(

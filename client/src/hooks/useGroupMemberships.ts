@@ -1,6 +1,7 @@
 import axios from 'axios'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { UseMutationResult, UseQueryResult } from '@tanstack/react-query'
+import { toast } from 'sonner'
 import api from '../lib/api'
 
 export interface GroupMembership {
@@ -49,6 +50,8 @@ export function useRedeemGroupKey(): UseMutationResult<KeyRedeemResponse, Error,
         }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['group-memberships'] })
+      toast.success('Group joined')
     },
+    onError: (error: Error) => toast.error(error.message ?? 'Could not join group'),
   })
 }

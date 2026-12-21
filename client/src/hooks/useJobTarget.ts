@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { UseMutationResult, UseQueryResult } from '@tanstack/react-query'
 import axios from 'axios'
+import { toast } from 'sonner'
 import api from '../lib/api'
 
 export interface JobTarget {
@@ -38,7 +39,9 @@ export function useCreateJobTarget(): UseMutationResult<JobTarget, Error, Create
       api.post<JobTarget>('/job-targets', data).then((r) => r.data),
     onSuccess: (data) => {
       qc.setQueryData(['job-target'], data)
+      toast.success('Job target set')
     },
+    onError: (error: Error) => toast.error(error.message ?? 'Could not set job target'),
   })
 }
 
@@ -53,5 +56,7 @@ export function useUploadJobDescription(): UseMutationResult<{ file_id: string }
         })
         .then((r) => r.data)
     },
+    onSuccess: () => toast.success('JD uploaded'),
+    onError: (error: Error) => toast.error(error.message ?? 'Upload failed'),
   })
 }

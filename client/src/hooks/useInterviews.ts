@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { UseMutationResult, UseQueryResult } from '@tanstack/react-query'
+import { toast } from 'sonner'
 import api from '../lib/api'
 
 export interface InterviewAttempt {
@@ -104,7 +105,9 @@ export function useStartInterview(): UseMutationResult<InterviewAttempt, Error, 
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['attempts'] })
       qc.invalidateQueries({ queryKey: ['wallet'] })
+      toast.success('Interview started')
     },
+    onError: (error: Error) => toast.error(error.message ?? 'Could not start interview'),
   })
 }
 
@@ -177,6 +180,8 @@ export function useCreateInterview(): UseMutationResult<
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['interview-list'] })
       qc.invalidateQueries({ queryKey: ['wallet'] })
+      toast.success('Interview created')
     },
+    onError: (error: Error) => toast.error(error.message ?? 'Could not create interview'),
   })
 }

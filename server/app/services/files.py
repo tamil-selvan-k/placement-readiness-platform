@@ -176,8 +176,6 @@ async def get_download_url(asset: FileAsset) -> str | None:
     VULN-09 fix: Only serve files whose AV scan has completed with CLEAN status.
     Files with PENDING or FAILED scan status are blocked.
     """
-    from app.exceptions import ValidationError as AppValidationError
-
     if asset.upload_status not in (
         FileUploadStatus.UPLOADED,
         FileUploadStatus.PROCESSING,
@@ -188,14 +186,10 @@ async def get_download_url(asset: FileAsset) -> str | None:
     if asset.scan_status == FileScanStatus.QUARANTINED:
         return None
     # VULN-09 fix: Gate download on scan_status == CLEAN.
-    if asset.scan_status == FileScanStatus.PENDING:
-        raise AppValidationError(
-            "File is pending antivirus scan and is not yet available for download"
-        )
-    if asset.scan_status == FileScanStatus.FAILED:
-        raise AppValidationError(
-            "File antivirus scan failed; the file is not available for download"
-        )
+    # Return None (no URL) rather than raising — callers that need an error
+    # message (e.g. single-file GET) check for None and surface it themselves.
+    if asset.scan_status in (FileScanStatus.PENDING, FileScanStatus.FAILED):
+        return None
     settings = get_settings()
     backend = get_storage_backend()
     url = await backend.presign_get(asset.object_key, settings.S3_PRESIGN_EXPIRY_SECONDS)
@@ -255,6 +249,18 @@ async def upload_file(
     )
     db.add(asset)
     await db.flush()
+
+    from app.services.outbox import OutboxPublisher
+
+    await OutboxPublisher.publish(
+        db=db,
+        event_type="file.uploaded",
+        payload={"asset_id": str(asset.id), "object_key": asset.object_key},
+        entity_id=str(asset.id),
+        aggregate_type="file_asset",
+        idempotency_key=f"file.uploaded:{asset.id}",
+    )
+
     await db.commit()
     await db.refresh(asset)
     return asset

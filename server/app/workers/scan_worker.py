@@ -228,6 +228,10 @@ async def _process_batch_in_session(db: AsyncSession) -> None:
                 # never raises; if it fails we still commit so the row is not
                 # retried past MAX_SCAN_ATTEMPTS.
                 await _post_scan_result(str(asset_id), "FAILED", "Scan failed after max retries")
+                # Always close the outbox row regardless of callback success so
+                # it is never re-selected (attempt_count >= _MAX_SCAN_ATTEMPTS
+                # would already exclude it, but marking processed is cleaner).
+                event.scan_processed_at = now
 
     await db.commit()
 

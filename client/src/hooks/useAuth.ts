@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import type { UseMutationResult, UseQueryResult } from '@tanstack/react-query'
+import { toast } from 'sonner'
 import api from '../lib/api'
 import { mapRole } from '../lib/mapRole'
 import type { User } from '../stores/authStore'
@@ -44,7 +45,9 @@ export function useLogin(): UseMutationResult<User, Error, LoginPayload> {
     },
     onSuccess: (user) => {
       setUser(user)
+      toast.success('Welcome back!')
     },
+    onError: (error: Error) => toast.error(error.message ?? 'Login failed'),
   })
 }
 
@@ -59,7 +62,9 @@ export function useRegister(): UseMutationResult<User, Error, RegisterPayload> {
     },
     onSuccess: (user) => {
       setUser(user)
+      toast.success('Account created')
     },
+    onError: (error: Error) => toast.error(error.message ?? 'Registration failed'),
   })
 }
 
@@ -67,7 +72,10 @@ export function useLogout(): UseMutationResult<void, Error, void> {
   const logout = useAuthStore((s) => s.logout)
   return useMutation({
     mutationFn: () => api.post('/auth/logout').then(() => undefined),
-    onSuccess: () => logout(),
+    onSuccess: () => {
+      logout()
+      toast.success('Logged out')
+    },
     onError: () => logout(),
   })
 }

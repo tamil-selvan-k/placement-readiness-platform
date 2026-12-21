@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { UseMutationResult, UseQueryResult } from '@tanstack/react-query'
+import { toast } from 'sonner'
 import api from '../lib/api'
 
 export interface Wallet {
@@ -76,6 +77,8 @@ export function useRequestCredits(): UseMutationResult<CreditRequest, Error, Req
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['credit-requests'] })
       qc.invalidateQueries({ queryKey: ['wallet'] })
+      toast.success('Credit request sent')
     },
+    onError: (error: Error) => toast.error(error.message ?? 'Could not send request'),
   })
 }

@@ -1,23 +1,23 @@
 # Progress
 
-> **Last updated:** 2026-12-21T18:30:00Z
+> **Last updated:** 2026-12-21T22:00:00Z
 > **Updated by:** claude
-> **Platform version:** 0.15.6 | **SRS:** 1.3 | **Schema:** 1.3.1 | **Phase:** 15
+> **Platform version:** 0.15.7 | **SRS:** 1.3 | **Schema:** 1.3.1 | **Phase:** 15
 
 ---
 
 ## Services
 
-### client — `0.15.6` — centralized waveform loader
+### client — `0.15.7` — toast notifications + resume card + interview resume step
 **Tech:** React 19 + TypeScript + Vite + Tailwind v4 + React Router v6 + TanStack Query v5 + Zustand
-**Last change:** Centralized waveform loader: WaveformLoader component (7-bar animated, brand blue, centered, transparent), Zustand loaderStore with reference-counted show/hide and useSyncLoader (350ms debounce). Spinner component rewritten to render waveform bars. Loader wired to auth check only (RequireAuth) — no overlay over rendered pages. OXC parse errors fixed in AdminDashboard + ConfigurationsPage. ESLint invalid disable comment removed from loaderStore. 0 TS/ESLint errors.
+**Last change:** Toast notification system (sonner): Toast.tsx rewritten to wrap sonner Toaster (bottom-right, richColors, theme:system); toasts added across 10 hook files (useFiles, useProfile, useAuth, useInterviews, useAdmin, useTrainer, useCredits, useGroupMemberships, useJobTarget). Resume file card on StudentProfile shows latest clean resume filename/date/download link via useStudentProfile+useFile hooks. NewInterviewPage: optional resume upload step before interview start (skippable). 0 TS/ESLint errors.
 
 **Pending:**
 - Move transcription audio path through platform server (architecture compliance)
 
-### server — `0.15.7` — 4-phase review: reliability + 10-vuln security remediation
+### server — `0.15.7` — file upload + AV scan fixes + resume profile linkage
 **Tech:** Python FastAPI + SQLAlchemy 2.0 + Alembic + PyJWT + Redis + httpx + boto3
-**Last change:** Interview memory architecture: structured memory (covered topics, strengths, weaknesses), episodic memory (full Q&A history), rolling summary in Redis, context assembler enriching LLM prompts with last 5 Q&A pairs + covered topics + remaining budget. Security/correctness fixes: READY-branch debit outside try/finally, stuck interview on follow-up exception, TOCTOU credit race (pg_advisory_xact_lock), LLM hard-budget override. First question hardcoded intro pool, clarification intent classifier (GENUINE/ANSWER_SEEKING/IRRELEVANT/INJECTION) + sanitiser. 347 tests passing.
+**Last change:** Three file-system fixes: (1) get_download_url returns None for PENDING/FAILED files instead of raising — prevents 422 on file list when any file has pending scan; (2) upload_file (legacy POST /files/upload) now publishes outbox event so AV scan worker picks up files uploaded via multipart path; (3) confirm_upload and upload_file both now set student_profile.resume_file_asset_id when a resume-looking file is confirmed. StudentProfileResponse schema gained resume_file_asset_id field. scan_worker: after max retries scan_processed_at is now set to properly close the outbox row. 347 tests passing, ruff+mypy clean.
 
 **Pending:**
 - GPU deployment config for transcription-service
@@ -96,3 +96,5 @@ Mon Dec 14 13:56:35 UTC 2026
 | 2026-12-18 | 4-phase full-stack review pipeline: Phase 1 (backend reliability — WS DB session leak, unbounded WS payload, get_optional_user JTI revocation, Redis invalidate_pattern batching, mandatory question section assignment); Phase 2 (frontend/UI — hooks-rules violation fix, modal unique aria-labelledby, table stable keys, dark mode across 10 components, landing page no-op links); Phase 3 (red-team audit — 10 vulns identified); Phase 4 (security remediation — WS auth JTI+token-gen checks, cross-tenant credit IDOR, role guards on credits, cross-institution report consent, WS exception sanitization, in-memory rate-limit fallback, proctoring metadata cap, file download gated on scan_status==CLEAN, logout-all requires valid token, cookie-only auth — Bearer interceptor+accessToken removed). CI fix: added ENVIRONMENT=test+JWT_SECRET_KEY to server job, conftest.py setdefault+Redis pool cache_clear fixture. docs/SECURITY_CONTROLS.md updated with all fixes. 347 server + 59 client + 90 transcription tests passing. |
 | 2026-12-21 | config: ENVIRONMENT default changed from "production" to "development" — JWT_SECRET_KEY and INTERNAL_API_SECRET validators now only enforce in production, unblocking local dev startup. 347 tests passing. |
 | 2026-12-21 | fix: get_current_user JTI revocation check now catches Redis ConnectionError and fails open — matches existing get_optional_user behaviour; prevents 500 on GET /users/me when Redis is unavailable. 347 tests passing. |
+| 2026-12-21 | fix(files): get_download_url returns None for PENDING/FAILED instead of raising — prevents 422 on file list when any file has pending/failed scan. upload_file now publishes outbox event so AV scanner picks up legacy-path uploads. confirm_upload + upload_file both set student_profile.resume_file_asset_id on resume files. scan_worker: scan_processed_at set after max retries to properly close outbox row. StudentProfileResponse gains resume_file_asset_id. 347 tests passing, ruff+mypy clean. |
+| 2026-12-21 | feat(client): toast notification system — sonner installed, Toast.tsx rewritten as sonner wrapper; success/error toasts across useFiles, useProfile, useAuth, useInterviews, useAdmin, useTrainer, useCredits, useGroupMemberships, useJobTarget. Resume file card on StudentProfile (latest clean resume + download link). NewInterviewPage: optional resume upload step (skippable). 0 TS/ESLint errors. |
