@@ -22,7 +22,7 @@ from app.models.enums import (
     ReportStatus,
 )
 from app.models.evaluation import EvaluationDimensionResult, EvaluationResult
-from app.models.interview import InterviewAttempt
+from app.models.interview import CandidateResponse, InterviewAttempt, InterviewQuestion
 from app.models.recommendation import LearningResource, StudentRecommendation
 from app.models.report import InterviewReport
 from app.services.agent import AgentRunner, ToolDefinition
@@ -120,12 +120,52 @@ def _make_tools(db: AsyncSession, attempt_id: str) -> list[ToolDefinition]:
             for r in resources
         ]
 
+    async def get_responses(section_type: str | None = None) -> list[dict[str, Any]]:
+        q = (
+            select(InterviewQuestion, CandidateResponse)
+            .join(
+                CandidateResponse,
+                CandidateResponse.interview_question_id == InterviewQuestion.id,
+                isouter=True,
+            )
+            .where(InterviewQuestion.interview_attempt_id == attempt_id)
+        )
+        if section_type:
+            q = q.where(InterviewQuestion.section_code == section_type)
+        rows = (await db.execute(q)).all()
+        return [
+            {
+                "question_id": str(iq.id),
+                "question_text": iq.question_text_snapshot or "",
+                "section_code": iq.section_code or "",
+                "response_text": resp.response_text if resp else None,
+            }
+            for iq, resp in rows
+        ]
+
     return [
         ToolDefinition(
             name="get_evaluation_summary",
             description="Get the full evaluation scores and dimension breakdown for this interview.",
             parameters_schema={"type": "object", "properties": {}},
             fn=get_evaluation_summary,
+        ),
+        ToolDefinition(
+            name="get_responses",
+            description=(
+                "Fetch candidate Q&A pairs for this interview. "
+                "Use this when evaluation scores are empty to build report from raw responses."
+            ),
+            parameters_schema={
+                "type": "object",
+                "properties": {
+                    "section_type": {
+                        "anyOf": [{"type": "string"}, {"type": "null"}],
+                        "description": "Optional section filter (omit or null for all sections)",
+                    },
+                },
+            },
+            fn=get_responses,
         ),
         ToolDefinition(
             name="search_learning_resources",
@@ -164,24 +204,36 @@ async def generate_report(db: AsyncSession, attempt_id: str) -> None:
         logger.error("generate_report: attempt %s not found", attempt_id)
         return
 
-    report = InterviewReport(
-        id=str(uuid.uuid4()),
-        interview_attempt_id=attempt_id,
-        report_status=ReportStatus.GENERATING,
-        snapshot_status=ReportSnapshotStatus.DRAFT,
-        version_number=1,
+    # Upsert: use existing stub if already created by the pipeline launcher
+    existing_result = await db.execute(
+        select(InterviewReport).where(InterviewReport.interview_attempt_id == attempt_id)
     )
-    db.add(report)
-    await db.flush()
+    report = existing_result.scalar_one_or_none()
+    if report is None:
+        report = InterviewReport(
+            id=str(uuid.uuid4()),
+            interview_attempt_id=attempt_id,
+            report_status=ReportStatus.GENERATING,
+            snapshot_status=ReportSnapshotStatus.DRAFT,
+            version_number=1,
+        )
+        db.add(report)
+        await db.flush()
 
     system_prompt = (
         "You are an expert career coach writing a post-interview feedback report. "
-        "Use the tools to gather evaluation scores, then write a clear, constructive report. "
-        "Be specific about strengths and improvement areas based on actual scores. "
-        "Find relevant learning resources for the weakest skill areas."
+        "Use the tools to gather evaluation scores and interview responses. "
+        "If evaluation scores are missing or empty, generate a learning roadmap and "
+        "constructive feedback based solely on the candidate's raw responses and transcripts. "
+        "Always produce a complete, helpful report — never return empty fields. "
+        "Find relevant learning resources for skill gaps identified."
     )
     user_prompt = (
         f"Generate a comprehensive report for interview attempt {attempt_id}.\n\n"
+        "Steps:\n"
+        "1. Call get_evaluation_summary to get scores (may be empty — that is OK).\n"
+        "2. If scores are empty, call get_responses to read the candidate's answers directly.\n"
+        "3. Based on whatever data is available, write a full report with a learning roadmap.\n\n"
         "Return JSON:\n"
         "{\n"
         '  "executive_summary": str,\n'

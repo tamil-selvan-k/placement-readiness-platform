@@ -578,16 +578,20 @@ async def test_weighted_score_stored_in_report_payload() -> None:
     mock_attempt.student_profile_id = str(uuid.uuid4())
     db.get = AsyncMock(return_value=mock_attempt)
 
-    # execute calls: first → tech eval, second → comm eval
+    # execute calls: first → upsert existence check (None), second → tech eval, third → comm eval
     call_count = 0
     async def mock_execute(stmt: Any, *args: Any, **kwargs: Any) -> Any:
         nonlocal call_count
         call_count += 1
         result = MagicMock()
         if call_count == 1:
-            result.scalar_one_or_none.return_value = mock_tech_eval
+            # upsert check: no existing report
+            result.scalar_one_or_none.return_value = None
             result.scalars.return_value.all.return_value = []
         elif call_count == 2:
+            result.scalar_one_or_none.return_value = mock_tech_eval
+            result.scalars.return_value.all.return_value = []
+        elif call_count == 3:
             result.scalar_one_or_none.return_value = mock_comm_eval
             result.scalars.return_value.all.return_value = []
         else:

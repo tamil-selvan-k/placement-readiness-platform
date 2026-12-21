@@ -112,7 +112,9 @@ class AgentRunner:
                         tool_row.error_message = output["error"]
                     else:
                         try:
-                            output = await tool_def.fn(**tc.arguments)
+                            # Filter empty-string keys that some LLMs send for no-arg tools
+                            clean_args = {k: v for k, v in tc.arguments.items() if k}
+                            output = await tool_def.fn(**clean_args)
                             tool_row.status = AsyncStatus.SUCCEEDED
                         except Exception as exc:
                             output = {"error": str(exc)}

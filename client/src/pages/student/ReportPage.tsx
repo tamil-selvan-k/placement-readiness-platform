@@ -120,6 +120,35 @@ export default function ReportPage() {
     )
   }
 
+  if (report.status === 'GENERATING') {
+    return (
+      <PageContainer className="bg-blue-50 min-h-screen">
+        <PageHero
+          badge="Interview Report"
+          title="Generating Your Report"
+          subtitle="Our AI is analysing your interview performance. This takes about a minute."
+        />
+        <div className="flex flex-col items-center gap-4 py-16">
+          <Spinner />
+          <p className="text-sm text-blue-600 font-medium">Report is being generated, please wait…</p>
+          <p className="text-xs text-gray-400">This page will update automatically.</p>
+        </div>
+      </PageContainer>
+    )
+  }
+
+  if (report.status === 'FAILED') {
+    return (
+      <PageContainer className="bg-blue-50 min-h-screen">
+        <PageHero badge="Interview Report" title="Report Generation Failed" subtitle="" />
+        <div className="flex flex-col items-center gap-4 py-16">
+          <p className="text-red-600 font-medium">We were unable to generate your report at this time.</p>
+          <p className="text-sm text-gray-500">Please contact support or try completing another interview.</p>
+        </div>
+      </PageContainer>
+    )
+  }
+
   const knowledgeGaps = [
     ...(report.knowledge_gaps ?? []),
     ...recommendations.flatMap((r) => (r.priority === 'HIGH' ? [r.skill_area] : [])),

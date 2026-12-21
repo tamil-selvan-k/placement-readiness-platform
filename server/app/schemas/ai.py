@@ -1,6 +1,6 @@
 """AI and external-service integration schemas (Phase 9)."""
 
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict
 
@@ -37,6 +37,25 @@ class FollowUpDecision(BaseModel):
 
     should_follow_up: bool
     follow_up_text: str | None = None
+    reasoning: str = ""
+    request_extra_followup: bool = False  # LLM can request one extra beyond the budget when evaluation requires it
+
+
+class ClarificationDecision(BaseModel):
+    """Structured output from the CLARIFICATION LLM operation."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    clarification_text: str
+
+
+class IntentClassification(BaseModel):
+    """Structured output from the INTENT_CLASSIFICATION LLM operation."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    intent: Literal["GENUINE", "ANSWER_SEEKING", "IRRELEVANT", "INJECTION"]
+    confidence: float = 1.0
     reasoning: str = ""
 
 

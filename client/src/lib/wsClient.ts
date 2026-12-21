@@ -31,7 +31,15 @@ export class InterviewWsClient {
     this.ws.onerror = () => useWsStore.getState().setStatus('error')
     this.ws.onclose = (event: CloseEvent) => {
       useWsStore.getState().setStatus('disconnected')
-      if (event.code !== 1000) this.reconnect()
+      // 4002 = validation error (EXPIRED/CANCELLED/COMPLETED — terminal, don't retry)
+      // 4003 = not found / internal error (terminal)
+      // 4000 = kicked by newer connection (terminal for this socket — new one is active)
+      const terminal = event.code === 1000 || event.code === 4002 || event.code === 4003 || event.code === 4000
+      if (terminal && event.code !== 1000) {
+        // Emit synthetic event so the page can show a contextual terminal-error screen
+        this.listeners.get('__CLOSE__')?.forEach((h) => h({ code: event.code, reason: event.reason }))
+      }
+      if (!terminal) this.reconnect()
     }
   }
 
@@ -41,6 +49,8 @@ export class InterviewWsClient {
       this.ws.close(1000)
       this.ws = null
     }
+    // Reset reconnect budget so a subsequent connect() starts fresh
+    this.reconnectAttempts = 0
     useWsStore.getState().setStatus('disconnected')
     useWsStore.getState().setAttemptId(null)
   }

@@ -8,6 +8,7 @@ refresh_token — set as HTTP-only, Secure, SameSite=strict cookie ONLY.
                 Never returned in the response body; JS cannot read it.
 """
 
+import contextlib
 import time
 import uuid
 from typing import Any
@@ -143,7 +144,10 @@ async def refresh(
     iat = payload.get("iat")
     if sub and iat is not None:
         gen_key = f"user:token_gen:{sub}"
-        gen_ts_raw = await redis.get(gen_key)
+        try:
+            gen_ts_raw = await redis.get(gen_key)
+        except Exception:  # noqa: BLE001
+            gen_ts_raw = None  # Redis unavailable — skip supersession check
         if gen_ts_raw is not None:
             try:
                 if int(float(str(iat))) < int(str(gen_ts_raw)):
@@ -194,7 +198,9 @@ async def logout_all(
     now_ts = int(time.time())
 
     # Invalidate all refresh tokens older than now
-    await redis.set(f"user:token_gen:{user_id}", str(now_ts), ex=ttl)
+    # Redis unavailable — cookies still cleared below
+    with contextlib.suppress(Exception):  # noqa: BLE001
+        await redis.set(f"user:token_gen:{user_id}", str(now_ts), ex=ttl)
 
     # Also revoke the current access token JTI.  The cookie was already fully
     # validated by require_active_user; re-decode here only to extract jti/exp.

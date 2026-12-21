@@ -197,16 +197,21 @@ def _make_tools(db: AsyncSession, attempt_id: str) -> list[ToolDefinition]:
                 "type": "object",
                 "properties": {
                     "section_type": {
-                        "type": "string",
-                        "description": "Optional section filter",
-                        "enum": [
-                            "TECHNICAL",
-                            "BEHAVIOURAL",
-                            "CODING",
-                            "INTRODUCTION",
-                            "PROJECT",
-                            "SYSTEM_DESIGN",
+                        "anyOf": [
+                            {
+                                "type": "string",
+                                "enum": [
+                                    "TECHNICAL",
+                                    "BEHAVIOURAL",
+                                    "CODING",
+                                    "INTRODUCTION",
+                                    "PROJECT",
+                                    "SYSTEM_DESIGN",
+                                ],
+                            },
+                            {"type": "null"},
                         ],
+                        "description": "Optional section filter (omit or null for all sections)",
                     },
                 },
             },

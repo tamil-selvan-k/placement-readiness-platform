@@ -91,16 +91,25 @@ async def _authenticate_ws_token(
     user_id: str = str(user_uuid)
 
     # VULN-01 fix: Check JTI revocation list (mirrors get_current_user).
+    # Fails open when Redis is unavailable — token is still signature-validated.
     jti = payload.get("jti")
     if jti:
-        revoked = await redis.exists(f"access:revoked:{jti}")
-        if revoked:
-            raise UnauthorizedError("Token has been revoked")
+        try:
+            revoked = await redis.exists(f"access:revoked:{jti}")
+            if revoked:
+                raise UnauthorizedError("Token has been revoked")
+        except UnauthorizedError:
+            raise
+        except Exception:  # noqa: BLE001
+            pass
 
     # VULN-01 fix: Check token-generation timestamp (logout-all invalidation).
     iat = payload.get("iat")
     if iat is not None:
-        gen_ts_raw = await redis.get(f"user:token_gen:{user_id}")
+        try:
+            gen_ts_raw = await redis.get(f"user:token_gen:{user_id}")
+        except Exception:  # noqa: BLE001
+            gen_ts_raw = None
         if gen_ts_raw is not None:
             try:
                 if int(float(str(iat))) < int(str(gen_ts_raw)):
@@ -175,17 +184,31 @@ async def _send_question_deliver(
     ws: WebSocket,
     question: InterviewQuestion,
     state_manager: InterviewStateManager | None = None,
+    db: AsyncSession | None = None,
 ) -> None:
     """Serialise and send a QUESTION_DELIVER message; optionally start per-question timer."""
+    import random as _random
+
+    from app.services.interviews import _INTRO_QUESTIONS
+
     # Phase 8: InterviewQuestion has no time_limit_seconds column yet (added in P9).
     time_limit: int | None = None
+
+    # Heal stale "[Pending delivery]" placeholder created by old code path.
+    text = question.question_text_snapshot
+    if not text or text.strip() == "[Pending delivery]":
+        text = _random.choice(_INTRO_QUESTIONS)
+        question.question_text_snapshot = text  # update in-place so DB reflects fix too
+        # Persist the fix immediately so the corrected text survives reconnects.
+        if db is not None:
+            await db.flush()
 
     await _send_json(
         ws,
         {
             "type": "QUESTION_DELIVER",
             "question_id": str(question.id),
-            "text": question.question_text_snapshot,
+            "text": text,
             "section": question.section_code,
             "question_type": str(question.source_type),
             "time_limit_seconds": time_limit,
@@ -294,7 +317,7 @@ async def _deliver_next_or_transition(
                 },
             )
         delivered = await svc.deliver_next_question(db, state_manager, attempt_id)
-        await _send_question_deliver(ws, delivered, state_manager)
+        await _send_question_deliver(ws, delivered, state_manager, db)
         return True
 
     # No planned questions — look for the next section in the plan
@@ -337,7 +360,7 @@ async def _deliver_next_or_transition(
         await db.refresh(placeholder)
 
         delivered = await svc.deliver_next_question(db, state_manager, attempt_id)
-        await _send_question_deliver(ws, delivered, state_manager)
+        await _send_question_deliver(ws, delivered, state_manager, db)
         return True
 
     return False  # All sections exhausted → caller should complete the interview
@@ -410,11 +433,34 @@ async def _complete_interview(
 
 async def _run_post_interview_pipeline(attempt_id: str) -> None:
     """Run EvaluationAgent then ReportAgent after interview COMPLETED."""
+    import uuid as _uuid
+
+    from sqlalchemy import select as _select
+
     from app.database import async_session_factory
+    from app.models.enums import ReportSnapshotStatus, ReportStatus
+    from app.models.report import InterviewReport
     from app.services.evaluation import run_evaluation
     from app.services.report import generate_report
 
     try:
+        # Create stub report immediately so the page shows "GENERATING" instead of 404
+        async with async_session_factory() as db:
+            existing = (await db.execute(
+                _select(InterviewReport).where(
+                    InterviewReport.interview_attempt_id == attempt_id
+                )
+            )).scalar_one_or_none()
+            if existing is None:
+                db.add(InterviewReport(
+                    id=str(_uuid.uuid4()),
+                    interview_attempt_id=attempt_id,
+                    report_status=ReportStatus.GENERATING,
+                    snapshot_status=ReportSnapshotStatus.DRAFT,
+                    version_number=1,
+                ))
+                await db.commit()
+
         async with async_session_factory() as db:
             await run_evaluation(db, attempt_id)
         async with async_session_factory() as db:
@@ -534,34 +580,56 @@ async def _handle_response_submit(
         await _send_error(ws, "QUESTION_NOT_FOUND", f"Question {question_id} not found")
         return
 
-    # Follow-up budget check only for top-level (non-follow-up) questions (§8.5)
+    # Determine which question to base follow-up budget checks on.
+    # For a top-level question, that's the question itself.
+    # For a follow-up, we check the ROOT (top-level) ancestor's budget so that
+    # multiple follow-ups can chain: Q → FU1 → FU2 → next question.
     is_follow_up = question.parent_interview_question_id is not None
-    if not is_follow_up:
-        state = await state_manager.get_state(attempt_id) or {}
-        fu_per_q: dict[str, int] = state.get("follow_ups_used_per_question", {})
-        fu_per_s: dict[str, int] = state.get("follow_ups_used_per_section", {})
-
-        attempt = await svc.get_attempt(db, attempt_id)
-        plan = attempt.interview_plan_snapshot or {}
-        section_map = {s["section_code"]: s for s in plan.get("sections", [])}
-        section_plan = section_map.get(question.section_code, {})
-        max_per_q: int = section_plan.get("max_followups_per_question", 2)
-        max_per_s: int = section_plan.get("max_followups_per_section", 4)
-        used_q = fu_per_q.get(str(question_id), 0)
-        used_s = fu_per_s.get(question.section_code, 0)
-
-        if used_q < max_per_q and used_s < max_per_s:
-            try:
-                delivered = await svc.generate_follow_up(
-                    db, state_manager, attempt_id, question_id,
-                    response_summary=response_text,
+    root_question_id = question_id
+    if is_follow_up:
+        # Walk up to find the root (top-level) question for this chain
+        ancestor_id = question.parent_interview_question_id
+        while ancestor_id is not None:
+            anc_result = await db.execute(
+                select(InterviewQuestion).where(
+                    InterviewQuestion.id == ancestor_id,
+                    InterviewQuestion.interview_attempt_id == attempt_id,
                 )
-            except Exception as exc:
-                logger.exception("Follow-up generation failed for attempt %s", attempt_id)
-                from app.config import get_settings as _get_settings
-                _fu_detail = str(exc) if _get_settings().ENVIRONMENT in ("development", "test") else "Failed to generate follow-up"
-                await _send_error(ws, "FOLLOW_UP_FAILED", _fu_detail)
-                return
+            )
+            anc = anc_result.scalar_one_or_none()
+            if anc is None:
+                break
+            root_question_id = uuid.UUID(str(ancestor_id))
+            ancestor_id = anc.parent_interview_question_id
+
+    state = await state_manager.get_state(attempt_id) or {}
+    fu_per_q: dict[str, int] = state.get("follow_ups_used_per_question", {})
+    fu_per_s: dict[str, int] = state.get("follow_ups_used_per_section", {})
+
+    attempt = await svc.get_attempt(db, attempt_id)
+    plan = attempt.interview_plan_snapshot or {}
+    section_map = {s["section_code"]: s for s in plan.get("sections", [])}
+    section_plan = section_map.get(question.section_code, {})
+    max_per_q: int = section_plan.get("max_followups_per_question", 5)
+    max_per_s: int = section_plan.get("max_followups_per_section", 10)
+    used_q = fu_per_q.get(str(root_question_id), 0)
+    used_s = fu_per_s.get(question.section_code, 0)
+
+    if used_q < max_per_q and used_s < max_per_s:
+        try:
+            delivered = await svc.generate_follow_up(
+                db, state_manager, attempt_id, root_question_id,
+                response_summary=response_text,
+            )
+        except Exception as exc:
+            logger.exception("Follow-up generation failed for attempt %s", attempt_id)
+            from app.config import get_settings as _get_settings
+            _fu_detail = str(exc) if _get_settings().ENVIRONMENT in ("development", "test") else "Failed to generate follow-up"
+            await _send_error(ws, "FOLLOW_UP_FAILED", _fu_detail)
+            # IMPORTANT-2: do NOT return here — fall through to advance the interview so it
+            # is never left permanently stuck with no question in flight.
+        else:
+            # Follow-up generated successfully — deliver it and return.
             if delivered.parent_interview_question_id is not None:
                 await _send_json(
                     ws,
@@ -569,14 +637,14 @@ async def _handle_response_submit(
                         "type": "FOLLOW_UP",
                         "question_id": str(delivered.id),
                         "text": delivered.question_text_snapshot,
-                        "parent_question_id": str(question_id),
+                        "parent_question_id": str(root_question_id),
                     },
                 )
             else:
-                await _send_question_deliver(ws, delivered, state_manager)
+                await _send_question_deliver(ws, delivered, state_manager, db)
             return
 
-    # Budget exhausted or is a follow-up — advance to next question / section / complete
+    # Budget exhausted OR follow-up generation failed — advance to next question / section / complete
     should_continue = await _deliver_next_or_transition(ws, db, state_manager, attempt_id)
     if not should_continue:
         await _complete_interview(ws, db, state_manager, attempt_id)
@@ -625,6 +693,41 @@ async def _handle_code_submit(
     should_continue = await _deliver_next_or_transition(ws, db, state_manager, attempt_id)
     if not should_continue:
         await _complete_interview(ws, db, state_manager, attempt_id)
+
+
+async def _handle_clarification_request(
+    ws: WebSocket,
+    db: AsyncSession,
+    attempt_id: uuid.UUID,
+    msg: dict[str, Any],
+) -> None:
+    """Handle CLARIFICATION_REQUEST: rephrase the current question via LLM without recording a response."""
+    question_id_str: str = msg.get("question_id", "")
+    candidate_text: str = msg.get("text", "")
+
+    try:
+        question_id = uuid.UUID(question_id_str)
+    except (ValueError, AttributeError):
+        await _send_error(ws, "INVALID_QUESTION_ID", "Invalid question_id format")
+        return
+
+    try:
+        clarification = await svc.generate_clarification(
+            db, attempt_id, question_id, candidate_text
+        )
+    except Exception as exc:
+        logger.exception("Clarification generation failed for attempt %s", attempt_id)
+        await _send_error(ws, "CLARIFICATION_FAILED", str(exc))
+        return
+
+    await _send_json(
+        ws,
+        {
+            "type": "CLARIFICATION",
+            "question_id": str(question_id),
+            "text": clarification,
+        },
+    )
 
 
 async def _handle_proctoring_event(
@@ -763,6 +866,9 @@ async def _listen_for_kick(
                     return
     except asyncio.CancelledError:
         pass
+    except Exception:  # noqa: BLE001
+        # Redis unavailable — cross-instance kick disabled; same-instance dict still works
+        pass
     finally:
         with contextlib.suppress(Exception):
             await pubsub.unsubscribe(channel)
@@ -843,10 +949,13 @@ async def interview_ws(
     # both proceed.
     # decode_responses=True means the pool returns str, but mypy sees the broader
     # overload signature (bool | str | bytes | None); narrow at runtime is safe.
-    _raw_old = await redis.set(
-        _lock_key(attempt_id), conn_id, ex=_WS_LOCK_TTL, get=True
-    )
-    existing_lock_conn_id: str | None = str(_raw_old) if _raw_old else None
+    try:
+        _raw_old = await redis.set(
+            _lock_key(attempt_id), conn_id, ex=_WS_LOCK_TTL, get=True
+        )
+        existing_lock_conn_id: str | None = str(_raw_old) if _raw_old else None
+    except Exception:  # noqa: BLE001
+        existing_lock_conn_id = None  # Redis unavailable — skip cross-instance kick
 
     # Claim the slot FIRST so that _on_disconnect of the kicked connection sees the
     # new conn_id and skips the pause/grace-period path.
@@ -911,20 +1020,93 @@ async def interview_ws(
             },
         )
 
+        # Re-deliver the active question so the client can display it immediately.
+        # Without this the client sits on "Waiting for your first question…" forever.
+        if last_q is not None and last_q.question_status == InterviewQuestionStatus.DELIVERED:
+            await _send_question_deliver(websocket, last_q, state_manager, db)
+        else:
+            # Last question was already answered (or no history) — deliver the next one
+            should_continue = await _deliver_next_or_transition(
+                websocket, db, state_manager, attempt_id
+            )
+            if not should_continue:
+                await _complete_interview(websocket, db, state_manager, attempt_id)
+
     elif initial_status == AttemptStatus.READY:
-        # Fresh start: deliver first question (transitions attempt → IN_PROGRESS)
-        question = await svc.deliver_next_question(db, state_manager, attempt_id)
-        await svc.debit_credit_after_first_question(db, attempt_id)
-        # Commit the credit debit immediately so the debit is durable even if
-        # the student disconnects before the next db.commit() (Fix 3).
-        await db.commit()
-        await _send_question_deliver(websocket, question, state_manager)
-        await db.refresh(attempt)
-        started_at = attempt.started_at
+        # Fresh start: deliver first question (transitions attempt → IN_PROGRESS).
+        # IMPORTANT-1: wrap entirely in try/except so that any failure (ConflictError,
+        # ValidationError from debit, etc.) still calls _on_disconnect which removes the
+        # dead entry from _active_ws and prevents the attempt staying IN_PROGRESS forever.
+        try:
+            question = await svc.deliver_next_question(db, state_manager, attempt_id)
+            await svc.debit_credit_after_first_question(db, attempt_id)
+            # Commit the credit debit immediately so the debit is durable even if
+            # the student disconnects before the next db.commit() (Fix 3).
+            await db.commit()
+            await _send_question_deliver(websocket, question, state_manager, db)
+            await db.refresh(attempt)
+            started_at = attempt.started_at
+        except Exception:
+            logger.exception(
+                "READY-branch setup failed for attempt %s; disconnecting cleanly", attempt_id
+            )
+            await _on_disconnect(attempt_id, conn_id, state_manager, redis)
+            with contextlib.suppress(Exception):
+                await websocket.close(code=4003, reason="Interview setup failed")
+            raise
 
     else:
-        # IN_PROGRESS: browser refresh or duplicate tab — just restore state
+        # IN_PROGRESS: browser refresh or duplicate tab — re-deliver active question.
+        # Previously this branch did nothing, leaving the client stuck on
+        # "Waiting for your first question…" with no QUESTION_DELIVER message.
         started_at = attempt.started_at
+
+        active_q_result = await db.execute(
+            select(InterviewQuestion)
+            .where(
+                InterviewQuestion.interview_attempt_id == attempt_id,
+                InterviewQuestion.question_status == InterviewQuestionStatus.DELIVERED,
+            )
+            .order_by(InterviewQuestion.sequence_number.desc())
+            .limit(1)
+        )
+        active_q = active_q_result.scalar_one_or_none()
+
+        await _send_json(
+            websocket,
+            {
+                "type": "RECONNECTED",
+                "attempt_id": str(attempt_id),
+                "resumed_from_question_id": str(active_q.id) if active_q else None,
+                "elapsed_seconds": _elapsed_seconds(started_at),
+            },
+        )
+
+        if active_q is not None:
+            await _send_question_deliver(websocket, active_q, state_manager, db)
+        else:
+            # No active DELIVERED question — deliver the next one
+            should_continue = await _deliver_next_or_transition(
+                websocket, db, state_manager, attempt_id
+            )
+            if not should_continue:
+                await _complete_interview(websocket, db, state_manager, attempt_id)
+
+    # Send an immediate TIMER_UPDATE so the client displays the correct time
+    # from the start, rather than waiting 30 s for the first timer loop tick.
+    if started_at is not None:
+        _imm_elapsed = _elapsed_seconds(started_at)
+        _imm_total = (time_limit_minutes or 0) * 60
+        _imm_remaining = max(0, _imm_total - _imm_elapsed) if time_limit_minutes else 0
+        await _send_json(
+            websocket,
+            {
+                "type": "TIMER_UPDATE",
+                "elapsed_seconds": _imm_elapsed,
+                "remaining_seconds": _imm_remaining,
+                "scope": "overall",
+            },
+        )
 
     # 6. Start background tasks: timer + cross-instance kick listener (Fix 2)
     timer_task: asyncio.Task[None] = asyncio.create_task(
@@ -971,6 +1153,11 @@ async def interview_ws(
 
             elif msg_type == "INTERVIEW_COMPLETE_REQUEST":
                 await _complete_interview(websocket, db, state_manager, attempt_id)
+
+            elif msg_type == "CLARIFICATION_REQUEST":
+                await _handle_clarification_request(
+                    websocket, db, attempt_id, msg
+                )
 
             elif msg_type == "PROCTORING_EVENT":
                 await _handle_proctoring_event(

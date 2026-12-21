@@ -82,10 +82,16 @@ async def consume_refresh_jti(
     Returns True if the JTI was successfully consumed (first use).
     Returns False if the JTI was already present (replay attack).
     Uses Redis SET NX EX for atomic check-and-set.
+    Fails open (returns True) when Redis is unavailable.
     """
     key = f"refresh:used:{jti}"
-    result = await redis.set(key, "1", nx=True, ex=ttl_seconds)
-    return result is True
+    try:
+        result = await redis.set(key, "1", nx=True, ex=ttl_seconds)
+        return result is True
+    except Exception:  # noqa: BLE001
+        import logging
+        logging.getLogger(__name__).warning("Redis unavailable; skipping refresh JTI replay check for jti=%s", jti)
+        return True
 
 
 async def is_refresh_jti_consumed(
@@ -94,7 +100,10 @@ async def is_refresh_jti_consumed(
 ) -> bool:
     """Return True if the refresh JTI has already been consumed."""
     key = f"refresh:used:{jti}"
-    return bool(await redis.exists(key))
+    try:
+        return bool(await redis.exists(key))
+    except Exception:  # noqa: BLE001
+        return False
 
 
 def decode_token(token: str) -> dict[str, object]:

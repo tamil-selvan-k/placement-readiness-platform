@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useCallback } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
-import { CheckCircle, Mic, MicOff, Send, Wifi, WifiOff, Loader, AlertTriangle } from 'lucide-react'
+import { CheckCircle, Mic, MicOff, Send, Wifi, WifiOff, Loader, AlertTriangle, HelpCircle } from 'lucide-react'
 import { interviewWsClient } from '../../lib/wsClient'
 import { useWsStore } from '../../stores/wsStore'
 import { Button } from '../../components/ui/Button'
@@ -18,9 +18,9 @@ type Section = (typeof SECTIONS)[number]
 
 interface QuestionDeliverData {
   question_id: string
-  question_text: string
+  text: string
   section: Section
-  question_type: 'TEXT' | 'CODING'
+  question_type: string
   language?: string
   problem_title?: string
 }
@@ -31,7 +31,9 @@ interface TimerData {
 }
 
 interface FollowUpData {
-  question_text: string
+  question_id: string
+  text: string
+  parent_question_id: string
 }
 
 interface QaPair {
@@ -145,6 +147,7 @@ export default function InterviewPage() {
   const wsStatus = useWsStore((s) => s.status)
 
   const [currentQuestion, setCurrentQuestion] = useState<QuestionDeliverData | null>(null)
+  const [activeQuestionId, setActiveQuestionId] = useState<string | null>(null)
   const [currentSection, setCurrentSection] = useState<Section>('INTRODUCTION')
   const [followUps, setFollowUps] = useState<FollowUpData[]>([])
   const [thread, setThread] = useState<QaPair[]>([])
@@ -154,6 +157,10 @@ export default function InterviewPage() {
   const [codeResponse, setCodeResponse] = useState('')
   const [isRecording, setIsRecording] = useState(false)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
+  const [clarification, setClarification] = useState<string | null>(null)
+  const [clarificationPending, setClarificationPending] = useState(false)
+  const [showClarification, setShowClarification] = useState(false)
+  const [terminalClose, setTerminalClose] = useState<{ code: number; reason: string } | null>(null)
   const [isComplete, setIsComplete] = useState(false)
   const [reconnectedMsg, setReconnectedMsg] = useState(false)
   const [showEndConfirm, setShowEndConfirm] = useState(false)
@@ -163,6 +170,18 @@ export default function InterviewPage() {
   const transcriptionWsRef = useRef<WebSocket | null>(null)
   const threadEndRef = useRef<HTMLDivElement>(null)
   const reconnectedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  // Track the last delivered question_id to detect re-deliveries (reconnect)
+  // and avoid wiping the user's draft response.
+  const lastDeliveredQIdRef = useRef<string | null>(null)
+
+  const speak = (text: string) => {
+    if (!window.speechSynthesis) return
+    window.speechSynthesis.cancel()
+    const utt = new SpeechSynthesisUtterance(text)
+    utt.rate = 0.95
+    utt.pitch = 1
+    window.speechSynthesis.speak(utt)
+  }
 
   const isLowTime = overallRemaining > 0 && overallRemaining < 60
   const isCriticalTime = overallRemaining > 0 && overallRemaining < 30
@@ -175,6 +194,7 @@ export default function InterviewPage() {
     interviewWsClient.connect(attemptId)
     return () => {
       interviewWsClient.disconnect()
+      window.speechSynthesis?.cancel()
       // Stop active voice recording resources
       if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
         mediaRecorderRef.current.stop()
@@ -191,11 +211,22 @@ export default function InterviewPage() {
   useEffect(() => {
     const offQuestion = interviewWsClient.on('QUESTION_DELIVER', (data) => {
       const q = data as QuestionDeliverData
+      const isRedelivery = lastDeliveredQIdRef.current === q.question_id
+      lastDeliveredQIdRef.current = q.question_id
       setCurrentQuestion(q)
-      setFollowUps([])
-      setResponse('')
-      setCodeResponse('')
-      setThread([])
+      setActiveQuestionId(q.question_id)
+      if (!isRedelivery) {
+        // New question — reset draft and history. Skip reset on re-delivery
+        // (reconnect) so the user's in-progress response is preserved.
+        setFollowUps([])
+        setResponse('')
+        setCodeResponse('')
+        setThread([])
+        setClarification(null)
+        setClarificationPending(false)
+        setShowClarification(false)
+        speak(q.text)
+      }
       interviewWsClient.send('QUESTION_DELIVERED_ACK', { question_id: q.question_id })
     })
     const offSection = interviewWsClient.on('SECTION_TRANSITION', (data) => {
@@ -205,6 +236,10 @@ export default function InterviewPage() {
     const offFollowUp = interviewWsClient.on('FOLLOW_UP', (data) => {
       const d = data as FollowUpData
       setFollowUps((prev) => [...prev, d])
+      // Track the follow-up's question_id so the response is recorded against
+      // the correct question, not the parent.
+      setActiveQuestionId(d.question_id)
+      speak(d.text)
     })
     const offComplete = interviewWsClient.on('INTERVIEW_COMPLETE', () => {
       setIsComplete(true)
@@ -226,9 +261,20 @@ export default function InterviewPage() {
         reconnectedTimerRef.current = null
       }, 3000)
     })
+    const offClose = interviewWsClient.on('__CLOSE__', (data) => {
+      const d = data as { code: number; reason: string }
+      setTerminalClose(d)
+    })
+    const offClarification = interviewWsClient.on('CLARIFICATION', (data) => {
+      const d = data as { text: string }
+      setClarification(d.text)
+      setClarificationPending(false)
+      setShowClarification(true)
+      speak(d.text)
+    })
     return () => {
       offQuestion(); offSection(); offFollowUp(); offComplete()
-      offTimer(); offError(); offReconnected()
+      offTimer(); offError(); offReconnected(); offClose(); offClarification()
     }
   }, [])
 
@@ -259,27 +305,27 @@ export default function InterviewPage() {
   }, [thread, followUps])
 
   const handleSubmitResponse = useCallback(() => {
-    if (!currentQuestion) return
+    if (!currentQuestion || !activeQuestionId) return
     const answer = isCoding ? codeResponse : response
     if (!answer.trim()) return
 
     if (isCoding) {
       interviewWsClient.send('CODE_SUBMIT', {
-        question_id: currentQuestion.question_id,
+        question_id: activeQuestionId,
         code: codeResponse,
         language: currentQuestion.language,
       })
     } else {
       interviewWsClient.send('RESPONSE_SUBMIT', {
-        question_id: currentQuestion.question_id,
+        question_id: activeQuestionId,
         response_text: answer,
       })
     }
 
-    setThread((prev) => [...prev, { question: currentQuestion.question_text, answer }])
+    setThread((prev) => [...prev, { question: currentQuestion.text, answer }])
     setResponse('')
     setCodeResponse('')
-  }, [currentQuestion, isCoding, response, codeResponse])
+  }, [currentQuestion, activeQuestionId, isCoding, response, codeResponse])
 
   // Cmd/Ctrl+Enter to submit
   useEffect(() => {
@@ -321,13 +367,23 @@ export default function InterviewPage() {
       const tws = new WebSocket(`${proto}//${window.location.host}/transcription/ws/transcribe`)
       transcriptionWsRef.current = tws
       tws.binaryType = 'arraybuffer'
+
+      // Buffer chunks that arrive before the WebSocket is open (common over ngrok
+      // where the upgrade round-trip can exceed the first 250ms MediaRecorder slice).
+      const pendingChunks: Blob[] = []
+      tws.onopen = () => {
+        for (const chunk of pendingChunks) tws.send(chunk)
+        pendingChunks.length = 0
+      }
+
       tws.onmessage = (evt) => {
         try {
-          const msg = JSON.parse(evt.data as string) as { type: string; text?: string }
+          const msg = JSON.parse(evt.data as string) as { type: string; text?: string; detail?: string }
           if (msg.type === 'transcription' && msg.text) {
             setResponse((prev) => (prev ? `${prev} ${msg.text}` : (msg.text ?? '')))
           } else if (msg.type === 'error') {
-            setErrorMsg(`Transcription error: ${msg.text ?? 'unknown'}`)
+            // Transcription service sends errors as { type: "error", detail: "..." }
+            setErrorMsg(`Transcription error: ${msg.detail ?? msg.text ?? 'unknown'}`)
           }
         } catch {
           // ignore malformed frames
@@ -336,8 +392,12 @@ export default function InterviewPage() {
       tws.onerror = () => setErrorMsg('Voice transcription unavailable.')
 
       mr.ondataavailable = (evt) => {
-        if (evt.data.size > 0 && tws.readyState === WebSocket.OPEN) {
-          tws.send(evt.data)
+        if (evt.data.size > 0) {
+          if (tws.readyState === WebSocket.OPEN) {
+            tws.send(evt.data)
+          } else if (tws.readyState === WebSocket.CONNECTING) {
+            pendingChunks.push(evt.data)
+          }
         }
       }
       mr.start(250)
@@ -345,6 +405,35 @@ export default function InterviewPage() {
     } catch {
       setErrorMsg('Microphone access denied. Please allow microphone permissions.')
     }
+  }
+
+  if (terminalClose) {
+    const isExpired = terminalClose.code === 4002
+    const isKicked = terminalClose.code === 4000
+    const title = isExpired
+      ? 'Session Expired'
+      : isKicked
+      ? 'Connected from Another Tab'
+      : 'Connection Error'
+    const body = isExpired
+      ? 'This interview session has expired or was cancelled. You can return to your dashboard to start a new interview.'
+      : isKicked
+      ? 'This interview is now active in another browser tab. Close the other tab to continue here, or return to your dashboard.'
+      : 'An unexpected error ended this interview session. Please return to your dashboard.'
+    return (
+      <div className="min-h-screen bg-blue-50 flex items-center justify-center">
+        <div className="bg-white rounded-2xl shadow-xl border border-red-100 p-12 text-center max-w-md mx-4">
+          <div className="flex justify-center mb-4">
+            <AlertTriangle className="w-16 h-16 text-red-400" aria-hidden="true" />
+          </div>
+          <h1 className="text-2xl font-bold text-gray-900 mb-2">{title}</h1>
+          <p className="text-gray-500 mb-8">{body}</p>
+          <Button size="lg" className="rounded-full w-full" onClick={() => navigate('/student/dashboard')}>
+            Back to Dashboard
+          </Button>
+        </div>
+      </div>
+    )
   }
 
   if (isComplete) {
@@ -519,8 +608,13 @@ export default function InterviewPage() {
                 )}
               </div>
               <p className="text-blue-900 dark:text-blue-200 font-medium leading-relaxed text-base">
-                {currentQuestion.question_text}
+                {currentQuestion.text}
               </p>
+              {clarification && showClarification && (
+                <div className="mt-3 p-3 bg-blue-50 border border-blue-200 rounded-xl text-sm text-blue-800">
+                  <span className="font-semibold">Clarification: </span>{clarification}
+                </div>
+              )}
             </div>
           ) : (
             <div className="bg-white rounded-2xl shadow-sm border border-blue-100 p-10 text-center">
@@ -533,7 +627,7 @@ export default function InterviewPage() {
           {latestFollowUp && (
             <div className="bg-blue-600 rounded-2xl p-5 text-white shadow-md">
               <p className="text-xs font-semibold tracking-widest uppercase text-blue-200 mb-2">Follow-up</p>
-              <p className="font-semibold leading-relaxed">{latestFollowUp.question_text}</p>
+              <p className="font-semibold leading-relaxed">{latestFollowUp.text}</p>
             </div>
           )}
 
@@ -620,16 +714,46 @@ export default function InterviewPage() {
                 )}
               </div>
 
-              <div className="flex items-center justify-between pt-2 border-t border-blue-50">
-                <Button
-                  size="md"
-                  className="rounded-full"
-                  onClick={handleSubmitResponse}
-                  disabled={isCoding ? !codeResponse.trim() : !response.trim()}
-                >
-                  <Send className="w-4 h-4" aria-hidden="true" />
-                  Submit {isCoding ? 'code' : 'response'}
-                </Button>
+              <div className="flex items-center justify-between pt-2 border-t border-blue-50 gap-3 flex-wrap">
+                <div className="flex items-center gap-2">
+                  <Button
+                    size="md"
+                    className="rounded-full"
+                    onClick={handleSubmitResponse}
+                    disabled={isCoding ? !codeResponse.trim() : !response.trim()}
+                  >
+                    <Send className="w-4 h-4" aria-hidden="true" />
+                    Submit {isCoding ? 'code' : 'response'}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className={`rounded-full ${clarification && showClarification ? 'text-blue-700 bg-blue-50' : 'text-blue-500'}`}
+                    disabled={clarificationPending}
+                    onClick={() => {
+                      if (!activeQuestionId) return
+                      if (clarification) {
+                        // Already have clarification — just toggle visibility
+                        setShowClarification((v) => !v)
+                      } else {
+                        // First request — fetch from server
+                        setClarificationPending(true)
+                        interviewWsClient.send('CLARIFICATION_REQUEST', {
+                          question_id: activeQuestionId,
+                          text: response.trim(),
+                        })
+                      }
+                    }}
+                    title="Ask the interviewer to rephrase or clarify the question"
+                  >
+                    <HelpCircle className="w-4 h-4" aria-hidden="true" />
+                    {clarificationPending
+                      ? 'Asking…'
+                      : clarification
+                      ? showClarification ? 'Hide clarification' : 'Show clarification'
+                      : 'Need clarification?'}
+                  </Button>
+                </div>
                 <span className="text-xs text-gray-400 hidden sm:inline">
                   or press <kbd className="px-1.5 py-0.5 text-xs bg-slate-100 rounded border border-slate-200 font-mono">⌘ Enter</kbd>
                 </span>

@@ -72,11 +72,17 @@ async def get_current_user(
         raise UnauthorizedError("Invalid token payload: sub is not a valid UUID") from exc
 
     # V-05: Reject tokens whose JTI has been added to the revocation list (e.g. on logout).
+    # Fail open when Redis is unavailable — the token is still signature-validated.
     jti = payload.get("jti")
     if jti:
-        revoked = await redis.exists(f"access:revoked:{jti}")
-        if revoked:
-            raise UnauthorizedError("Token has been revoked")
+        try:
+            revoked = await redis.exists(f"access:revoked:{jti}")
+            if revoked:
+                raise UnauthorizedError("Token has been revoked")
+        except UnauthorizedError:
+            raise
+        except Exception:  # noqa: BLE001
+            pass
 
     from app.models.identity import AppUser
 

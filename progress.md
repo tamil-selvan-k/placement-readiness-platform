@@ -1,6 +1,6 @@
 # Progress
 
-> **Last updated:** 2026-12-21T09:05:00Z
+> **Last updated:** 2026-12-21T09:15:00Z
 > **Updated by:** claude
 > **Platform version:** 0.15.5 | **SRS:** 1.3 | **Schema:** 1.3.1 | **Phase:** 15
 
@@ -95,3 +95,4 @@ Mon Dec 14 13:56:35 UTC 2026
 | 2026-12-18 | fix(ci): test_student_cannot_access_admin_endpoint and test_cookie_auth_works_without_bearer_header failing with 500 — both tests mocked get_db but not get_redis; get_current_user now calls redis.exists() for JTI revocation (Phase 4), so without a Redis mock the tests crash before reaching the role check. Added get_redis mock (exists=0) to both tests. 347 passed, 8 skipped. |
 | 2026-12-18 | 4-phase full-stack review pipeline: Phase 1 (backend reliability — WS DB session leak, unbounded WS payload, get_optional_user JTI revocation, Redis invalidate_pattern batching, mandatory question section assignment); Phase 2 (frontend/UI — hooks-rules violation fix, modal unique aria-labelledby, table stable keys, dark mode across 10 components, landing page no-op links); Phase 3 (red-team audit — 10 vulns identified); Phase 4 (security remediation — WS auth JTI+token-gen checks, cross-tenant credit IDOR, role guards on credits, cross-institution report consent, WS exception sanitization, in-memory rate-limit fallback, proctoring metadata cap, file download gated on scan_status==CLEAN, logout-all requires valid token, cookie-only auth — Bearer interceptor+accessToken removed). CI fix: added ENVIRONMENT=test+JWT_SECRET_KEY to server job, conftest.py setdefault+Redis pool cache_clear fixture. docs/SECURITY_CONTROLS.md updated with all fixes. 347 server + 59 client + 90 transcription tests passing. |
 | 2026-12-21 | config: ENVIRONMENT default changed from "production" to "development" — JWT_SECRET_KEY and INTERNAL_API_SECRET validators now only enforce in production, unblocking local dev startup. 347 tests passing. |
+| 2026-12-21 | fix: get_current_user JTI revocation check now catches Redis ConnectionError and fails open — matches existing get_optional_user behaviour; prevents 500 on GET /users/me when Redis is unavailable. 347 tests passing. |

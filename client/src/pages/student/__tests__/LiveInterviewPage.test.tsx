@@ -74,7 +74,7 @@ describe('InterviewPage (Live Interview)', () => {
     await act(async () => {
       handlers['QUESTION_DELIVER']?.({
         question_id: 'q1',
-        question_text: 'Tell me about your experience with React hooks.',
+        text: 'Tell me about your experience with React hooks.',
         section: 'TECHNICAL',
         question_type: 'TEXT',
       })
@@ -124,7 +124,7 @@ describe('InterviewPage (Live Interview)', () => {
     await act(async () => {
       handlers['QUESTION_DELIVER']?.({
         question_id: 'q-ack-test',
-        question_text: 'What is a closure?',
+        text: 'What is a closure?',
         section: 'TECHNICAL',
         question_type: 'TEXT',
       })

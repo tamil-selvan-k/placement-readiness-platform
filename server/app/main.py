@@ -94,6 +94,7 @@ def create_app() -> FastAPI:
     from app.routers.reports import router as reports_router
     from app.routers.sessions import entitlements_router
     from app.routers.sessions import router as sessions_router
+    from app.routers.transcription_proxy import router as transcription_proxy_router
     from app.routers.users import router as users_router
     from app.routers.ws import router as ws_router
 
@@ -109,6 +110,7 @@ def create_app() -> FastAPI:
     application.include_router(interviews_router)
     application.include_router(reports_router)
     application.include_router(ws_router)
+    application.include_router(transcription_proxy_router)
     application.include_router(internal_router)
 
     return application

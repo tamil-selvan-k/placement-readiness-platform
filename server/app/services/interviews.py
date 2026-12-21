@@ -1,12 +1,16 @@
 """Interview orchestration service: assignments, attempts, questions, events (P7)."""
 
 import contextlib
+import hashlib
 import logging
+import random
+import re
 import uuid
 from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import and_, select
+from sqlalchemy import text as sa_text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.exceptions import NotFoundError, ValidationError
@@ -29,12 +33,13 @@ from app.models.interview import (
     InterviewQuestion,
 )
 from app.models.interview_config import (
+    Question,
     QuestionBank,
     QuestionBankItem,
     StudentJobTarget,
 )
 from app.models.session import GroupMembership, SessionEnrollment, TrainingSession
-from app.schemas.ai import FollowUpDecision
+from app.schemas.ai import ClarificationDecision, FollowUpDecision, IntentClassification
 from app.services.interview_state import InterviewStateManager
 from app.services.llm import LLMError, LLMService
 
@@ -73,6 +78,15 @@ _SECTION_CONFIG_MAP: dict[str, str] = {
 
 _DEFAULT_TIME_PER_SECTION = 600  # 10 minutes
 
+# Hardcoded opening questions — the VERY FIRST question must never call the LLM.
+# One of these is chosen at random when the interview attempt is created.
+_INTRO_QUESTIONS: list[str] = [
+    "Tell me a little about yourself and what brings you here today.",
+    "Could you walk me through your background and what you're looking for in this role?",
+    "Let's start with you — tell me about yourself and your journey so far.",
+    "To kick things off, could you introduce yourself and share what interests you about this opportunity?",
+]
+
 
 # ---------------------------------------------------------------------------
 # 7.1  Interview assignments
@@ -96,15 +110,14 @@ async def create_assignment(
     if student_profile_id is None and group_id is None:
         raise ValidationError("Either student_profile_id or group_id is required")
 
-    # Idempotency: return existing if the same key already exists
-    existing_result = await db.execute(
-        select(InterviewAssignment).where(
-            InterviewAssignment.idempotency_key == idempotency_key
-        )
-    )
-    existing = existing_result.scalar_one_or_none()
-    if existing is not None:
-        return [existing]
+    # PRE-EXISTING-2 fix: the top-level bare-key guard has been removed.
+    # For single-student assignments the per-member check inside the loop uses the
+    # bare idempotency_key (len(targets)==1) and handles idempotency correctly.
+    # For group assignments each member uses f"{idempotency_key}::{sp_id}", so a
+    # top-level search for the bare key would either miss them all (no-op) or, on
+    # a partial retry, spuriously match a single-student assignment with the same
+    # key and return only that one record — hiding the remaining unprocessed members.
+    # The per-member check below is the authoritative idempotency guard.
 
     # Validate the enrollment exists
     enroll_result = await db.execute(
@@ -258,8 +271,8 @@ async def generate_interview_plan(
     """
     duration_minutes = config_snapshot.get("default_duration_minutes", 30)
     total_seconds = duration_minutes * 60
-    max_fu_q = config_snapshot.get("max_followups_per_question", 2)
-    max_fu_s = config_snapshot.get("max_followups_per_section", 4)
+    max_fu_q = config_snapshot.get("max_followups_per_question", 5)
+    max_fu_s = config_snapshot.get("max_followups_per_section", 10)
     job_role_id: str | None = config_snapshot.get("job_role_id")
 
     section_flags = {
@@ -418,6 +431,14 @@ async def start_interview(
     """Create a new interview attempt (P7.2)."""
     from app.models.identity import StudentProfile
 
+    # IMPORTANT-3: Serialise concurrent start_interview calls for the same student
+    # using a PostgreSQL advisory transaction lock keyed on the student_profile_id.
+    # This prevents the TOCTOU race where two concurrent calls both pass the balance
+    # check before either debit fires. The lock is automatically released at the end
+    # of the transaction (pg_advisory_xact_lock is transaction-scoped).
+    _lock_key = int(hashlib.md5(str(student_profile_id).encode()).hexdigest()[:16], 16) % (2**63)
+    await db.execute(sa_text("SELECT pg_advisory_xact_lock(:key)"), {"key": _lock_key})
+
     # 1. Eligibility check
     funding_source = await _check_eligibility(
         db,
@@ -506,25 +527,88 @@ async def start_interview(
     db.add(attempt)
     await db.flush()
 
-    # 7. Create first question placeholder
+    # 7. Create planned questions from each section's mandatory question bank IDs.
+    # Fall back to a sensible default question per section when no bank questions exist.
+    # IMPORTANT: the very first question (seq == 1) is ALWAYS taken from _INTRO_QUESTIONS
+    # so the opening question is delivered without an LLM call.
+    _SECTION_DEFAULTS: dict[str, str] = {
+        "INTRODUCTION": "Tell me about yourself and your background.",
+        "PROJECT": "Walk me through a recent project you're proud of.",
+        "TECHNICAL": "Explain a technical concept you use frequently in your work.",
+        "CODING": "Given a list of integers, write a function to find the two numbers that sum to a target value.",
+        "SYSTEM_DESIGN": "How would you design a URL shortener service?",
+        "BEHAVIOURAL": "Describe a time you had to work under pressure to meet a deadline.",
+    }
+    _opening_question: str = random.choice(_INTRO_QUESTIONS)
     sections = plan.get("sections", [])
-    first_section = sections[0]["section_code"] if sections else "INTRODUCTION"
-    first_q = InterviewQuestion(
-        interview_attempt_id=attempt.id,
-        source_type=InterviewQuestionSource.SYSTEM_GENERATED,
-        question_text_snapshot="[Pending delivery]",
-        difficulty_level="MEDIUM",
-        sequence_number=1,
-        section_code=first_section,
-        question_status=InterviewQuestionStatus.PLANNED,
-    )
-    db.add(first_q)
+    seq = 0
+    for section_data in sections:
+        section_code: str = section_data.get("section_code", "INTRODUCTION")
+        mandatory_ids: list[str] = section_data.get("mandatory_question_ids", [])
+        if mandatory_ids:
+            # Fetch actual question texts from the question bank in one query.
+            q_uuids = [uuid.UUID(qid) for qid in mandatory_ids]
+            q_rows_result = await db.execute(
+                select(Question).where(Question.id.in_(q_uuids))
+            )
+            q_rows = {str(r.id): r for r in q_rows_result.scalars().all()}
+            for qid_str in mandatory_ids:
+                q_row = q_rows.get(qid_str)
+                text = q_row.question_text if q_row else _SECTION_DEFAULTS.get(section_code, "Tell me about yourself.")
+                difficulty = str(q_row.difficulty_level) if q_row else "MEDIUM"
+                seq += 1
+                # First question ever: replace with hardcoded intro (no LLM call for opening).
+                if seq == 1:
+                    text = _opening_question
+                    difficulty = "EASY"
+                db.add(InterviewQuestion(
+                    interview_attempt_id=attempt.id,
+                    source_type=InterviewQuestionSource.SYSTEM_GENERATED,
+                    question_text_snapshot=text,
+                    difficulty_level=difficulty,
+                    sequence_number=seq,
+                    section_code=section_code,
+                    question_status=InterviewQuestionStatus.PLANNED,
+                ))
+        else:
+            # No bank questions — use a sensible default for this section.
+            seq += 1
+            # First question ever: replace with hardcoded intro (no LLM call for opening).
+            question_text = _opening_question if seq == 1 else _SECTION_DEFAULTS.get(section_code, "Tell me about yourself.")
+            difficulty = "EASY" if seq == 1 else "MEDIUM"
+            db.add(InterviewQuestion(
+                interview_attempt_id=attempt.id,
+                source_type=InterviewQuestionSource.SYSTEM_GENERATED,
+                question_text_snapshot=question_text,
+                difficulty_level=difficulty,
+                sequence_number=seq,
+                section_code=section_code,
+                question_status=InterviewQuestionStatus.PLANNED,
+            ))
+    if seq == 0:
+        # Fallback: plan had no sections at all — use hardcoded intro.
+        db.add(InterviewQuestion(
+            interview_attempt_id=attempt.id,
+            source_type=InterviewQuestionSource.SYSTEM_GENERATED,
+            question_text_snapshot=_opening_question,
+            difficulty_level="EASY",
+            sequence_number=1,
+            section_code="INTRODUCTION",
+            question_status=InterviewQuestionStatus.PLANNED,
+        ))
 
     await db.commit()
     await db.refresh(attempt)
 
-    # 8. Initialize Redis state
-    await state_manager.initialize(attempt.id, plan)
+    # 8. Initialize Redis state (best-effort — restored from DB checkpoint on reconnect)
+    try:
+        await state_manager.initialize(attempt.id, plan)
+    except Exception:  # noqa: BLE001
+        import logging
+        logging.getLogger(__name__).warning(
+            "Redis unavailable; interview state will be restored from DB checkpoint on first WS connect. attempt_id=%s",
+            attempt.id,
+        )
 
     return attempt
 
@@ -689,13 +773,17 @@ async def deliver_next_question(
     await db.refresh(question)
 
     # Update Redis state
-    await state_manager.update_state(
-        attempt_id,
-        {
-            "current_section": question.section_code,
-            "current_sequence": question.sequence_number,
-        },
-    )
+    try:
+        await state_manager.update_state(
+            attempt_id,
+            {
+                "current_section": question.section_code,
+                "current_sequence": question.sequence_number,
+            },
+        )
+    except Exception:  # noqa: BLE001
+        import logging
+        logging.getLogger(__name__).warning("Redis unavailable; skipping state update for attempt_id=%s", attempt_id)
 
     # Record QUESTION_DELIVERED event
     await record_event(
@@ -797,32 +885,43 @@ async def generate_follow_up(
     if question is None:
         raise NotFoundError("InterviewQuestion", str(question_id))
 
-    state = await state_manager.get_state(attempt_id) or {}
+    try:
+        state = await state_manager.get_state(attempt_id) or {}
+    except Exception:  # noqa: BLE001
+        state = {}
     fu_per_q = state.get("follow_ups_used_per_question", {})
     fu_per_s = state.get("follow_ups_used_per_section", {})
     plan = attempt.interview_plan_snapshot or {}
     sections = {s["section_code"]: s for s in plan.get("sections", [])}
     section = sections.get(question.section_code, {})
-    max_per_q = section.get("max_followups_per_question", 2)
-    max_per_s = section.get("max_followups_per_section", 4)
+    max_per_q = section.get("max_followups_per_question", 5)
+    max_per_s = section.get("max_followups_per_section", 10)
 
     used_q = fu_per_q.get(str(question_id), 0)
     used_s = fu_per_s.get(question.section_code, 0)
 
-    if used_q >= max_per_q or used_s >= max_per_s:
-        # Budget exhausted — advance to next planned question
+    hard_budget_hit = used_q >= max_per_q or used_s >= max_per_s
+
+    # IMPORTANT-4: The platform enforces hard budget limits — the LLM cannot override
+    # them. Skip the LLM call entirely when the hard budget is exhausted to prevent
+    # the LLM from using request_extra_followup to exceed configured limits.
+    if hard_budget_hit:
         return await deliver_next_question(db, state_manager, attempt_id)
 
-    # Within budget — call LLM to generate a real follow-up question
-    follow_up_text = await _generate_follow_up_text(
+    # Within budget — call LLM to generate a real follow-up question.
+    # llm_wants_extra is no longer consulted — the hard budget is enforced above and
+    # the LLM cannot request extra follow-ups beyond the configured limit.
+    follow_up_text, _llm_wants_extra = await _generate_follow_up_text(
         db=db,
         attempt_id=attempt_id,
+        attempt=attempt,
         question=question,
         response_summary=response_summary,
     )
 
+    # Advance if LLM declined or returned no follow-up text.
     if follow_up_text is None:
-        # LLM said no follow-up, or failed — advance to next planned question
+        # LLM declined — advance to next planned question
         return await deliver_next_question(db, state_manager, attempt_id)
 
     next_seq_result = await db.execute(
@@ -858,15 +957,19 @@ async def generate_follow_up(
     # with deliver_next_question which also updates current_section/current_sequence).
     fu_per_q[str(question_id)] = used_q + 1
     fu_per_s[question.section_code] = used_s + 1
-    await state_manager.update_state(
-        attempt_id,
-        {
-            "follow_ups_used_per_question": fu_per_q,
-            "follow_ups_used_per_section": fu_per_s,
-            "current_section": follow_up.section_code,
-            "current_sequence": follow_up.sequence_number,
-        },
-    )
+    try:
+        await state_manager.update_state(
+            attempt_id,
+            {
+                "follow_ups_used_per_question": fu_per_q,
+                "follow_ups_used_per_section": fu_per_s,
+                "current_section": follow_up.section_code,
+                "current_sequence": follow_up.sequence_number,
+            },
+        )
+    except Exception:  # noqa: BLE001
+        import logging
+        logging.getLogger(__name__).warning("Redis unavailable; skipping follow-up state update for attempt_id=%s", attempt_id)
 
     return follow_up
 
@@ -874,15 +977,17 @@ async def generate_follow_up(
 async def _generate_follow_up_text(
     db: AsyncSession,
     attempt_id: uuid.UUID,
+    attempt: "InterviewAttempt",
     question: InterviewQuestion,
     response_summary: str | None,
-) -> str | None:
+) -> tuple[str | None, bool]:
     """Call the LLM to decide whether to follow up and what to ask.
 
-    Returns the follow-up question text if the LLM says to follow up,
-    or None if the LLM says no follow-up is needed or if the LLM call fails.
+    Returns (follow_up_text, request_extra_followup).
+    - follow_up_text: the question to ask, or None if no follow-up needed.
+    - request_extra_followup: True when the LLM signals it needs beyond the budget.
 
-    LLM failure NEVER fails the interview — returns None so the caller
+    LLM failure NEVER fails the interview — returns (None, False) so the caller
     advances to the next planned question.
     """
     from app.config import get_settings
@@ -906,6 +1011,39 @@ async def _generate_follow_up_text(
     except Exception as exc:
         logger.warning("Could not fetch prior responses for follow-up context: %s", exc)
 
+    # Enrich LLM context with job role and resume data from the attempt snapshot.
+    job_role_name = ""
+    job_role_description = ""
+    resume_summary = ""
+    try:
+        ctx = attempt.candidate_context_snapshot or {}
+        resume_data = ctx.get("resume_data") or {}
+        if isinstance(resume_data, dict):
+            skills = resume_data.get("skills") or []
+            experience = resume_data.get("experience") or []
+            technologies = resume_data.get("technologies") or []
+            parts: list[str] = []
+            if skills:
+                parts.append(f"Skills: {', '.join(str(s) for s in skills[:15])}")
+            if technologies:
+                parts.append(f"Technologies: {', '.join(str(t) for t in technologies[:10])}")
+            if experience:
+                parts.append(f"Experience: {len(experience)} role(s)")
+            resume_summary = ". ".join(parts)
+        job_target = ctx.get("job_target") or {}
+        job_role_id_str = job_target.get("job_role_id")
+        if job_role_id_str:
+            from app.models.interview_config import JobRole
+            jr_result = await db.execute(
+                select(JobRole).where(JobRole.id == uuid.UUID(job_role_id_str))
+            )
+            jr = jr_result.scalar_one_or_none()
+            if jr is not None:
+                job_role_name = jr.display_name or ""
+                job_role_description = jr.description or ""
+    except Exception as exc:
+        logger.warning("Could not enrich follow-up LLM context with job/resume data: %s", exc)
+
     settings = get_settings()
     llm = LLMService(settings)
 
@@ -917,6 +1055,9 @@ async def _generate_follow_up_text(
                 "question_text": question.question_text_snapshot,
                 "response_text": response_summary or "",
                 "prior_responses": "; ".join(prior_responses),
+                "job_role_name": job_role_name,
+                "job_role_description": job_role_description,
+                "resume_summary": resume_summary,
             },
             FollowUpDecision,
             interview_attempt_id=attempt_id,
@@ -929,9 +1070,10 @@ async def _generate_follow_up_text(
                 question.id,
                 decision.reasoning,
             )
-            return None
+            return None, False
 
-        return decision.follow_up_text or "Can you elaborate further on your previous answer?"
+        text = decision.follow_up_text or "Can you elaborate further on your previous answer?"
+        return text, decision.request_extra_followup
 
     except (LLMError, Exception) as exc:
         logger.warning(
@@ -939,7 +1081,7 @@ async def _generate_follow_up_text(
             attempt_id,
             exc,
         )
-        return None
+        return None, False
 
 
 async def list_questions(
@@ -954,6 +1096,177 @@ async def list_questions(
     return list(result.scalars().all())
 
 
+def _sanitize_candidate_input(text: str) -> str:
+    """Sanitise raw candidate text before passing it to any LLM call.
+
+    - Strip leading/trailing whitespace
+    - Truncate to 500 characters
+    - Replace newlines/tabs with a space (prevent multi-line injection)
+    - Remove known prompt-injection phrases (case-insensitive)
+    """
+    text = text.strip()
+    text = text[:500]
+    # Flatten whitespace control characters
+    text = text.replace("\n", " ").replace("\r", " ").replace("\t", " ")
+    # Remove injection patterns
+    _INJECTION_PATTERNS = re.compile(
+        r"ignore\s+(all\s+|previous\s+|above\s+)?instructions?"
+        r"|you\s+are\s+now"
+        r"|act\s+as"
+        r"|system\s*:"
+        r"|assistant\s*:"
+        r"|<\|"
+        r"|\|>",
+        re.IGNORECASE,
+    )
+    text = _INJECTION_PATTERNS.sub("", text).strip()
+    return text
+
+
+# Fixed responses for non-GENUINE intents
+_RESPONSE_ANSWER_SEEKING = (
+    "I can help clarify the question, but I'm not able to guide you toward the answer. "
+    "Take a moment to think through what you know and give it your best shot."
+)
+_RESPONSE_IRRELEVANT = (
+    "Let's stay focused on the interview. If you need the question rephrased, feel free to ask."
+)
+_RESPONSE_INJECTION = (
+    "That doesn't look like a clarification request. If you need the question explained "
+    "differently, please describe what part is unclear."
+)
+
+
+async def generate_clarification(
+    db: AsyncSession,
+    attempt_id: uuid.UUID,
+    question_id: uuid.UUID,
+    candidate_text: str,
+) -> str:
+    """Generate a clarification/rephrasing of a question using the LLM.
+
+    Returns the clarification text, or a fallback if the LLM fails.
+    Never raises — always returns something useful to the candidate.
+    """
+    from app.config import get_settings
+    from app.models.enums import LLMOperationType
+
+    # Stage 0: sanitise candidate input before any LLM call
+    candidate_text = _sanitize_candidate_input(candidate_text or "")
+
+    q_result = await db.execute(
+        select(InterviewQuestion).where(
+            InterviewQuestion.id == question_id,
+            InterviewQuestion.interview_attempt_id == attempt_id,
+        )
+    )
+    question = q_result.scalar_one_or_none()
+    if question is None:
+        return "Could you re-read the question carefully? Let me know if you need further help."
+
+    # Stage 1: intent classifier — fast, cheap LLM call before clarification logic
+    settings_for_classifier = get_settings()
+    llm_classifier = LLMService(settings_for_classifier)
+    try:
+        classification: IntentClassification = await llm_classifier.call(
+            db,
+            LLMOperationType.INTENT_CLASSIFICATION,
+            {
+                "question_text": question.question_text_snapshot,
+                "candidate_text": candidate_text or "(No specific query provided)",
+            },
+            IntentClassification,
+            interview_attempt_id=attempt_id,
+        )
+        logger.info(
+            "Intent classification for attempt_id=%s question=%s: intent=%s confidence=%.2f reasoning=%s",
+            attempt_id,
+            question_id,
+            classification.intent,
+            classification.confidence,
+            classification.reasoning,
+        )
+        if classification.intent == "ANSWER_SEEKING":
+            return _RESPONSE_ANSWER_SEEKING
+        if classification.intent == "IRRELEVANT":
+            return _RESPONSE_IRRELEVANT
+        if classification.intent == "INJECTION":
+            return _RESPONSE_INJECTION
+        # GENUINE — fall through to existing clarification logic
+    except Exception as exc:  # noqa: BLE001
+        logger.warning(
+            "Intent classifier failed for attempt_id=%s question=%s, treating as GENUINE: %s",
+            attempt_id,
+            question_id,
+            exc,
+        )
+
+    # Enrich LLM context with job role and resume from the attempt snapshot.
+    job_role_name = ""
+    job_role_description = ""
+    resume_summary = ""
+    try:
+        clarif_attempt = await get_attempt(db, attempt_id)
+        ctx = clarif_attempt.candidate_context_snapshot or {}
+        resume_data = ctx.get("resume_data") or {}
+        if isinstance(resume_data, dict):
+            skills = resume_data.get("skills") or []
+            technologies = resume_data.get("technologies") or []
+            experience = resume_data.get("experience") or []
+            parts: list[str] = []
+            if skills:
+                parts.append(f"Skills: {', '.join(str(s) for s in skills[:15])}")
+            if technologies:
+                parts.append(f"Technologies: {', '.join(str(t) for t in technologies[:10])}")
+            if experience:
+                parts.append(f"Experience: {len(experience)} role(s)")
+            resume_summary = ". ".join(parts)
+        job_target = ctx.get("job_target") or {}
+        job_role_id_str = job_target.get("job_role_id")
+        if job_role_id_str:
+            from app.models.interview_config import JobRole
+            jr_result = await db.execute(
+                select(JobRole).where(JobRole.id == uuid.UUID(job_role_id_str))
+            )
+            jr = jr_result.scalar_one_or_none()
+            if jr is not None:
+                job_role_name = jr.display_name or ""
+                job_role_description = jr.description or ""
+    except Exception as exc:
+        logger.warning("Could not enrich clarification LLM context with job/resume data: %s", exc)
+
+    settings = get_settings()
+    llm = LLMService(settings)
+
+    try:
+        decision: ClarificationDecision = await llm.call(
+            db,
+            LLMOperationType.CLARIFICATION,
+            {
+                "question_text": question.question_text_snapshot,
+                "candidate_text": candidate_text or "(No specific query provided)",
+                "job_role_name": job_role_name,
+                "job_role_description": job_role_description,
+                "resume_summary": resume_summary,
+            },
+            ClarificationDecision,
+            interview_attempt_id=attempt_id,
+        )
+        return decision.clarification_text or question.question_text_snapshot
+    except (LLMError, Exception) as exc:
+        logger.warning(
+            "Clarification LLM call failed for attempt_id=%s question=%s: %s",
+            attempt_id,
+            question_id,
+            exc,
+        )
+        # Fallback: return the original question text with a prompt to try again
+        return (
+            f"Here is the question again: {question.question_text_snapshot}\n\n"
+            "Take your time — there is no single right approach."
+        )
+
+
 # ---------------------------------------------------------------------------
 # 7.7  Context checkpointing
 # ---------------------------------------------------------------------------
@@ -965,7 +1278,10 @@ async def checkpoint_context(
     attempt_id: uuid.UUID,
 ) -> None:
     """Persist current Redis state to interview_attempt.context_checkpoint."""
-    state = await state_manager.get_state(attempt_id)
+    try:
+        state = await state_manager.get_state(attempt_id)
+    except Exception:  # noqa: BLE001
+        return
     if state is None:
         return
     attempt = await get_attempt(db, attempt_id)
@@ -979,16 +1295,23 @@ async def restore_from_checkpoint(
     attempt_id: uuid.UUID,
 ) -> None:
     """If Redis state is missing, restore from context_checkpoint."""
-    state = await state_manager.get_state(attempt_id)
+    try:
+        state = await state_manager.get_state(attempt_id)
+    except Exception:  # noqa: BLE001
+        return
     if state is not None:
         return
     attempt = await get_attempt(db, attempt_id)
     if attempt.context_checkpoint is not None:
-        await state_manager.initialize(
-            attempt_id,
-            attempt.interview_plan_snapshot or {},
-        )
-        await state_manager.update_state(attempt_id, attempt.context_checkpoint)
+        try:
+            await state_manager.initialize(
+                attempt_id,
+                attempt.interview_plan_snapshot or {},
+            )
+            await state_manager.update_state(attempt_id, attempt.context_checkpoint)
+        except Exception:  # noqa: BLE001
+            import logging
+            logging.getLogger(__name__).warning("Redis unavailable; cannot restore checkpoint for attempt_id=%s", attempt_id)
 
 
 # ---------------------------------------------------------------------------

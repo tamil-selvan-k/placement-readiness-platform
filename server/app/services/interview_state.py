@@ -1,5 +1,6 @@
 """Redis-backed interview state manager (P7.6)."""
 
+import contextlib
 import json
 import logging
 import uuid
@@ -59,27 +60,38 @@ class InterviewStateManager:
             "section_time_remaining": section_time,
             "total_time_remaining": total_seconds,
         }
-        await self._redis.setex(
-            _key(attempt_id),
-            _STATE_TTL_SECONDS,
-            json.dumps(state),
-        )
+        try:
+            await self._redis.setex(
+                _key(attempt_id),
+                _STATE_TTL_SECONDS,
+                json.dumps(state),
+            )
+        except Exception:  # noqa: BLE001
+            logger.warning("Redis unavailable; interview state init skipped for attempt_id=%s", attempt_id)
 
     async def get_state(self, attempt_id: uuid.UUID | str) -> dict[str, Any] | None:
-        raw = await self._redis.get(_key(attempt_id))
+        try:
+            raw = await self._redis.get(_key(attempt_id))
+        except Exception:  # noqa: BLE001
+            logger.warning("Redis unavailable; returning None for get_state attempt_id=%s", attempt_id)
+            return None
         if raw is None:
             return None
         return json.loads(raw)  # type: ignore[no-any-return]
 
     async def update_state(self, attempt_id: uuid.UUID | str, mutation: dict[str, Any]) -> None:
         """Merge *mutation* into the existing state dict (atomic Lua script)."""
-        await self._redis.eval(
-            _UPDATE_STATE_LUA,
-            1,
-            _key(attempt_id),
-            json.dumps(mutation),
-            str(_STATE_TTL_SECONDS),
-        )
+        try:
+            await self._redis.eval(
+                _UPDATE_STATE_LUA,
+                1,
+                _key(attempt_id),
+                json.dumps(mutation),
+                str(_STATE_TTL_SECONDS),
+            )
+        except Exception:  # noqa: BLE001
+            logger.warning("Redis unavailable; update_state skipped for attempt_id=%s", attempt_id)
 
     async def clear(self, attempt_id: uuid.UUID | str) -> None:
-        await self._redis.delete(_key(attempt_id))
+        with contextlib.suppress(Exception):  # noqa: BLE001
+            await self._redis.delete(_key(attempt_id))

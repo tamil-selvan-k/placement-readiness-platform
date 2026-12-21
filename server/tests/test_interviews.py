@@ -603,8 +603,8 @@ class TestAssignmentCreation:
         trainer_id = str(uuid.uuid4())
 
         # No existing assignment, enrollment found
+        # (top-level idempotency guard removed — per-member check handles idempotency)
         mock_db.execute.side_effect = [
-            _found(None),   # idempotency check — no existing
             _found(MagicMock()),  # enrollment exists
             _found(None),   # per-student dup check
         ]
@@ -697,9 +697,9 @@ class TestAssignmentCreation:
             r.all.return_value = rows
             return r
 
-        # New query sequence: idempotency → enrollment → single joined query → dup checks
+        # New query sequence: enrollment → single joined query → dup checks
+        # (top-level idempotency guard removed — per-member check handles idempotency)
         mock_db.execute.side_effect = [
-            _found(None),                                                # top-level idempotency
             _found(MagicMock()),                                         # enrollment exists
             _joined_members([(sp_id1, gm_id1), (sp_id2, gm_id2)]),     # single joined query
             _found(None),                                                # dup check target1
@@ -751,8 +751,8 @@ class TestAssignmentCreation:
             r.all.return_value = rows
             return r
 
+        # (top-level idempotency guard removed — per-member check handles idempotency)
         mock_db.execute.side_effect = [
-            _found(None),                                       # top-level idempotency
             _found(MagicMock()),                                # enrollment exists
             _joined_members_single([(sp_id1, gm_id1)]),        # single joined query
             _found(existing_assign),                            # dup check — existing found

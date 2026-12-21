@@ -52,7 +52,7 @@ export interface ReportConsent {
 export interface Report {
   id: string
   attempt_id: string
-  status: 'PENDING' | 'IN_PROGRESS' | 'READY' | 'FAILED'
+  status: 'PENDING' | 'IN_PROGRESS' | 'READY' | 'FAILED' | 'GENERATING'
   overall_score?: number
   technical_score?: number
   communication_score?: number
@@ -66,11 +66,47 @@ export interface Report {
   created_at: string
 }
 
+// Raw shape returned by the server
+interface RawReportResponse {
+  id: string
+  interview_attempt_id: string
+  report_status: string
+  report_payload?: {
+    executive_summary?: string
+    strengths?: string[]
+    areas_for_improvement?: string[]
+    knowledge_gaps?: string[]
+    speech_feedback_summary?: string
+    overall_weighted_score?: number
+  } | null
+  created_at: string
+}
+
+function transformReport(raw: RawReportResponse): Report {
+  const payload = raw.report_payload ?? {}
+  return {
+    id: raw.id,
+    attempt_id: raw.interview_attempt_id,
+    status: raw.report_status as Report['status'],
+    overall_score: payload.overall_weighted_score,
+    strengths: payload.strengths,
+    areas_for_improvement: payload.areas_for_improvement,
+    knowledge_gaps: payload.knowledge_gaps,
+    created_at: raw.created_at,
+  }
+}
+
 export function useReport(id: string): UseQueryResult<Report, Error> {
   return useQuery({
     queryKey: ['reports', id],
-    queryFn: () => api.get<Report>(`/reports/${id}`).then((r) => r.data),
+    queryFn: () =>
+      api.get<RawReportResponse>(`/reports/${id}`).then((r) => transformReport(r.data)),
     enabled: !!id,
+    // Poll every 5 seconds while the report is still generating
+    refetchInterval: (query) => {
+      const status = query.state.data?.status
+      return status === 'GENERATING' ? 5000 : false
+    },
   })
 }
 
