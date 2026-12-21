@@ -95,3 +95,44 @@ class InterviewStateManager:
     async def clear(self, attempt_id: uuid.UUID | str) -> None:
         with contextlib.suppress(Exception):  # noqa: BLE001
             await self._redis.delete(_key(attempt_id))
+
+    # ------------------------------------------------------------------
+    # Rolling summary helpers (memory architecture)
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _summary_key(attempt_id: uuid.UUID | str) -> str:
+        return f"interview:summary:{attempt_id}"
+
+    async def get_rolling_summary(self, attempt_id: uuid.UUID | str) -> str:
+        """Return the rolling interview summary stored in Redis.
+
+        Returns an empty string when Redis is unavailable or no summary exists.
+        """
+        try:
+            raw = await self._redis.get(self._summary_key(attempt_id))
+        except Exception:  # noqa: BLE001
+            logger.warning(
+                "Redis unavailable; returning empty rolling summary for attempt_id=%s",
+                attempt_id,
+            )
+            return ""
+        return str(raw) if raw else ""
+
+    async def set_rolling_summary(self, attempt_id: uuid.UUID | str, summary: str) -> None:
+        """Persist *summary* under the rolling-summary Redis key with a 24-hour TTL.
+
+        Fails silently when Redis is unavailable so callers never crash.
+        """
+        _SUMMARY_TTL = 86_400  # 24 hours
+        try:
+            await self._redis.setex(
+                self._summary_key(attempt_id),
+                _SUMMARY_TTL,
+                summary,
+            )
+        except Exception:  # noqa: BLE001
+            logger.warning(
+                "Redis unavailable; rolling summary not persisted for attempt_id=%s",
+                attempt_id,
+            )

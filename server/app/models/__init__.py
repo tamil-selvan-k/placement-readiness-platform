@@ -9,6 +9,7 @@ from app.models.identity import *  # noqa: F401, F403
 from app.models.institution import *  # noqa: F401, F403
 from app.models.interview import *  # noqa: F401, F403
 from app.models.interview_config import *  # noqa: F401, F403
+from app.models.memory import *  # noqa: F401, F403
 from app.models.recommendation import *  # noqa: F401, F403
 from app.models.report import *  # noqa: F401, F403
 from app.models.session import *  # noqa: F401, F403

@@ -26,8 +26,12 @@ _VERSION = "0.5.0"
 @asynccontextmanager
 async def lifespan(application: FastAPI) -> AsyncGenerator[None, None]:
     """Application lifespan: start background tasks on startup, cancel on shutdown."""
+    from app.services.memory_lifecycle import ensure_memory_tables
     from app.workers.outbox_worker import run_outbox_worker
     from app.workers.scan_worker import run_scan_worker
+
+    # Ensure interview memory tables exist (fail-open — does not block startup).
+    await ensure_memory_tables()
 
     outbox_task = asyncio.create_task(run_outbox_worker(), name="outbox-worker")
     scan_task = asyncio.create_task(run_scan_worker(), name="scan-worker")

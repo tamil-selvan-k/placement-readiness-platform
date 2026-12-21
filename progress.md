@@ -1,6 +1,6 @@
 # Progress
 
-> **Last updated:** 2026-12-21T09:15:00Z
+> **Last updated:** 2026-12-21T12:40:00Z
 > **Updated by:** claude
 > **Platform version:** 0.15.5 | **SRS:** 1.3 | **Schema:** 1.3.1 | **Phase:** 15
 
@@ -17,7 +17,7 @@
 
 ### server — `0.15.7` — 4-phase review: reliability + 10-vuln security remediation
 **Tech:** Python FastAPI + SQLAlchemy 2.0 + Alembic + PyJWT + Redis + httpx + boto3
-**Last change:** Phase 1 (reliability): WS DB session leak, unbounded WS payload, get_optional_user JTI revocation, Redis invalidate_pattern batching, mandatory question section assignment. Phase 4 (security): WS auth JTI revocation check, cross-tenant credit allocation IDOR, role guards on credit endpoints, cross-institution report consent, WS exception message sanitization, in-memory rate-limit fallback, proctoring metadata size cap, file download gated on scan completion, logout-all requires valid token. 347 tests passing.
+**Last change:** Interview memory architecture: structured memory (covered topics, strengths, weaknesses), episodic memory (full Q&A history), rolling summary in Redis, context assembler enriching LLM prompts with last 5 Q&A pairs + covered topics + remaining budget. Security/correctness fixes: READY-branch debit outside try/finally, stuck interview on follow-up exception, TOCTOU credit race (pg_advisory_xact_lock), LLM hard-budget override. First question hardcoded intro pool, clarification intent classifier (GENUINE/ANSWER_SEEKING/IRRELEVANT/INJECTION) + sanitiser. 347 tests passing.
 
 **Pending:**
 - GPU deployment config for transcription-service

@@ -2,7 +2,7 @@
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class ResumeExtractionResult(BaseModel):
@@ -30,6 +30,18 @@ class JDAnalysisResult(BaseModel):
     seniority: str = ""
 
 
+class MemoryUpdate(BaseModel):
+    """Memory observations extracted from an LLM follow-up decision."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    new_covered_topics: list[str] = []
+    strengths_observed: list[str] = []
+    weaknesses_observed: list[str] = []
+    misconceptions: list[str] = []
+    unresolved_topics: list[str] = []
+
+
 class FollowUpDecision(BaseModel):
     """Structured output from the FOLLOW_UP LLM operation."""
 
@@ -39,6 +51,7 @@ class FollowUpDecision(BaseModel):
     follow_up_text: str | None = None
     reasoning: str = ""
     request_extra_followup: bool = False  # LLM can request one extra beyond the budget when evaluation requires it
+    memory_update: MemoryUpdate = Field(default_factory=MemoryUpdate)
 
 
 class ClarificationDecision(BaseModel):

@@ -17,12 +17,12 @@ def test_all_models_import_without_errors() -> None:
 
 
 def test_table_count() -> None:
-    """The schema defines exactly 62 tables (61 from SRS + agent_tool_call from Phase 10)."""
+    """The schema defines exactly 64 tables (61 from SRS + agent_tool_call from Phase 10 + 2 memory tables)."""
     # Force model registration
     import app.models  # noqa: F401
 
     tables = Base.metadata.tables
-    assert len(tables) == 62, f"Expected 62 tables, got {len(tables)}: {sorted(tables.keys())}"
+    assert len(tables) == 64, f"Expected 64 tables, got {len(tables)}: {sorted(tables.keys())}"
 
 
 def test_expected_tables_present() -> None:

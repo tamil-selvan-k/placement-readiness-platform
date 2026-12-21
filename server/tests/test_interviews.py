@@ -881,7 +881,9 @@ class TestFollowUpBudget:
         mock_db.execute.side_effect = [
             _found(attempt),          # get_attempt
             _found(question),         # find question by id
-            _scalars_all([]),         # prior responses in section (P9 LLM context)
+            _scalars_all([]),         # get_recent_qa_pairs (memory — episodic)
+            _found(None),             # get_structured_memory (memory — structured)
+            _found(None),             # update_structured_memory SELECT (memory — upsert)
             _found(last_q),           # max sequence query
         ]
 
@@ -901,7 +903,10 @@ class TestFollowUpBudget:
         assert result.source_type == InterviewQuestionSource.AI_GENERATED
         assert result.follow_up_index == 1
         assert result.question_text_snapshot == "Can you elaborate on your answer?"
-        mock_db.add.assert_called_once()
+        # db.add is called for the follow-up InterviewQuestion (and possibly for memory upsert)
+        from app.models.interview import InterviewQuestion as _IQ
+        added_types = [type(c.args[0]) for c in mock_db.add.call_args_list]
+        assert _IQ in added_types, f"Expected InterviewQuestion among added objects, got: {added_types}"
 
     @pytest.mark.asyncio
     async def test_exhausted_budget_advances_to_next(

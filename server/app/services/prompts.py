@@ -77,23 +77,34 @@ DEFAULT_TEMPLATES: dict[LLMOperationType, dict[str, str]] = {
     },
     LLMOperationType.FOLLOW_UP: {
         "system": (
-            "You are an expert technical interviewer conducting an interview for the role of "
-            "{job_role_name}. {job_role_description} "
+            "You are an expert technical interviewer for the role of {job_role_name}. "
+            "{job_role_description} "
             "Candidate background: {resume_summary}. "
-            "Decide whether to ask a follow-up question based on the candidate's response. "
+            "Interview progress summary: {rolling_summary} "
+            "Topics already covered: {covered_topics} "
+            "Avoid asking about covered topics unless the candidate's answer reveals a gap "
+            "worth probing. "
             "Always return valid JSON."
         ),
         "user": (
-            "Review the candidate's response and decide if a follow-up question is warranted.\n\n"
-            "Question: {question_text}\n"
-            "Response: {response_text}\n"
-            "Prior responses in this section: {prior_responses}\n\n"
-            "Return a JSON object with:\n"
-            "- should_follow_up: boolean\n"
-            "- follow_up_text: string (the follow-up question) or null\n"
-            "- reasoning: string explaining the decision\n"
-            "- request_extra_followup: boolean (true only if the response needs significantly "
-            "more depth beyond the normal follow-up budget)\n"
+            "Current question: {current_question}\n"
+            "Candidate's answer: {current_response}\n\n"
+            "Recent conversation history:\n{recent_qa}\n\n"
+            "Remaining follow-up budget: {remaining_followups}\n\n"
+            "Decide whether to follow up. Return JSON:\n"
+            "{{\n"
+            '  "should_follow_up": bool,\n'
+            '  "follow_up_text": str | null,\n'
+            '  "reasoning": str,\n'
+            '  "request_extra_followup": bool,\n'
+            '  "memory_update": {{\n'
+            '    "new_covered_topics": [str],\n'
+            '    "strengths_observed": [str],\n'
+            '    "weaknesses_observed": [str],\n'
+            '    "misconceptions": [str],\n'
+            '    "unresolved_topics": [str]\n'
+            "  }}\n"
+            "}}"
         ),
     },
     LLMOperationType.CLARIFICATION: {

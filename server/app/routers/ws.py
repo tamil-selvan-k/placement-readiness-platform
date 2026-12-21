@@ -580,6 +580,24 @@ async def _handle_response_submit(
         await _send_error(ws, "QUESTION_NOT_FOUND", f"Question {question_id} not found")
         return
 
+    # Record Q&A pair to episodic memory (best-effort — never crashes the interview)
+    try:
+        from app.services.memory import record_qa_pair as _record_qa_pair
+
+        await _record_qa_pair(
+            db,
+            attempt_id=str(attempt_id),
+            question_text=question.question_text_snapshot,
+            response_text=response_text,
+            section_code=question.section_code,
+        )
+    except Exception as _mem_exc:  # noqa: BLE001
+        logger.warning(
+            "Episodic memory record_qa_pair failed for attempt %s: %s",
+            attempt_id,
+            _mem_exc,
+        )
+
     # Determine which question to base follow-up budget checks on.
     # For a top-level question, that's the question itself.
     # For a follow-up, we check the ROOT (top-level) ancestor's budget so that

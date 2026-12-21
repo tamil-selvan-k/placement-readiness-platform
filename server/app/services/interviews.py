@@ -917,6 +917,7 @@ async def generate_follow_up(
         attempt=attempt,
         question=question,
         response_summary=response_summary,
+        state_manager=state_manager,
     )
 
     # Advance if LLM declined or returned no follow-up text.
@@ -980,6 +981,7 @@ async def _generate_follow_up_text(
     attempt: "InterviewAttempt",
     question: InterviewQuestion,
     response_summary: str | None,
+    state_manager: InterviewStateManager | None = None,
 ) -> tuple[str | None, bool]:
     """Call the LLM to decide whether to follow up and what to ask.
 
@@ -992,24 +994,7 @@ async def _generate_follow_up_text(
     """
     from app.config import get_settings
     from app.models.enums import LLMOperationType
-
-    # Collect last 3 prior responses in this section for context
-    prior_responses: list[str] = []
-    try:
-        pr_result = await db.execute(
-            select(CandidateResponse)
-            .join(InterviewQuestion, CandidateResponse.interview_question_id == InterviewQuestion.id)
-            .where(
-                InterviewQuestion.interview_attempt_id == attempt_id,
-                InterviewQuestion.section_code == question.section_code,
-                CandidateResponse.is_final.is_(True),
-            )
-            .order_by(CandidateResponse.submitted_at.desc())
-            .limit(3)
-        )
-        prior_responses = [r.response_text or "" for r in pr_result.scalars().all()]
-    except Exception as exc:
-        logger.warning("Could not fetch prior responses for follow-up context: %s", exc)
+    from app.services.memory import assemble_context, update_structured_memory
 
     # Enrich LLM context with job role and resume data from the attempt snapshot.
     job_role_name = ""
@@ -1044,6 +1029,38 @@ async def _generate_follow_up_text(
     except Exception as exc:
         logger.warning("Could not enrich follow-up LLM context with job/resume data: %s", exc)
 
+    # Retrieve rolling summary from Redis (best-effort)
+    rolling_summary = ""
+    if state_manager is not None:
+        try:
+            rolling_summary = await state_manager.get_rolling_summary(attempt_id)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Could not fetch rolling summary: %s", exc)
+
+    # Determine remaining follow-up budget for this question from the attempt plan
+    remaining_followups = 5
+    try:
+        plan = attempt.interview_plan_snapshot or {}
+        sections_map = {s["section_code"]: s for s in plan.get("sections", [])}
+        section_plan = sections_map.get(question.section_code, {})
+        remaining_followups = section_plan.get("max_followups_per_question", 5)
+    except Exception:  # noqa: BLE001
+        pass
+
+    # Assemble rich context (fetches recent Q&A + covered topics from DB)
+    attempt_id_str = str(attempt_id)
+    context = await assemble_context(
+        db,
+        attempt_id_str,
+        current_question=question.question_text_snapshot,
+        current_response=response_summary or "",
+        job_role_name=job_role_name,
+        job_role_description=job_role_description,
+        resume_summary=resume_summary,
+        rolling_summary=rolling_summary,
+        remaining_followups=remaining_followups,
+    )
+
     settings = get_settings()
     llm = LLMService(settings)
 
@@ -1052,16 +1069,47 @@ async def _generate_follow_up_text(
             db,
             LLMOperationType.FOLLOW_UP,
             {
-                "question_text": question.question_text_snapshot,
-                "response_text": response_summary or "",
-                "prior_responses": "; ".join(prior_responses),
-                "job_role_name": job_role_name,
-                "job_role_description": job_role_description,
-                "resume_summary": resume_summary,
+                "job_role_name": context["job_role_name"],
+                "job_role_description": context["job_role_description"],
+                "resume_summary": context["resume_summary"],
+                "rolling_summary": context["rolling_summary"],
+                "covered_topics": context["covered_topics"],
+                "current_question": context["current_question"],
+                "current_response": context["current_response"],
+                "recent_qa": context["recent_qa"],
+                "remaining_followups": str(context["remaining_followups"]),
             },
             FollowUpDecision,
             interview_attempt_id=attempt_id,
         )
+
+        # Persist memory observations from this LLM turn (best-effort)
+        try:
+            mem_update = decision.memory_update
+            update_dict: dict[str, list[str]] = {
+                "new_covered_topics": mem_update.new_covered_topics,
+                "strengths_observed": mem_update.strengths_observed,
+                "weaknesses_observed": mem_update.weaknesses_observed,
+                "misconceptions": mem_update.misconceptions,
+                "unresolved_topics": mem_update.unresolved_topics,
+            }
+            await update_structured_memory(db, attempt_id_str, update_dict)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Memory update after follow-up LLM call failed: %s", exc)
+
+        # Update rolling summary in Redis if LLM returned reasoning (best-effort)
+        if state_manager is not None and decision.reasoning:
+            try:
+                current_summary = rolling_summary
+                # Append reasoning to summary, capped at ~200 words
+                new_entry = decision.reasoning.strip()
+                combined = f"{current_summary} {new_entry}" if current_summary else new_entry
+                words = combined.split()
+                if len(words) > 200:
+                    combined = " ".join(words[-200:])
+                await state_manager.set_rolling_summary(attempt_id, combined)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("Could not update rolling summary: %s", exc)
 
         if not decision.should_follow_up:
             logger.info(
