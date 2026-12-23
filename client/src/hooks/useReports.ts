@@ -105,7 +105,7 @@ export function useReport(id: string): UseQueryResult<Report, Error> {
     // Poll every 5 seconds while the report is still generating
     refetchInterval: (query) => {
       const status = query.state.data?.status
-      return status === 'GENERATING' ? 5000 : false
+      return status === 'GENERATING' || status === 'PENDING' ? 5000 : false
     },
   })
 }

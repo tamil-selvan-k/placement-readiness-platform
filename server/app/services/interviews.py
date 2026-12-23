@@ -41,7 +41,7 @@ from app.models.interview_config import (
 from app.models.session import GroupMembership, SessionEnrollment, TrainingSession
 from app.schemas.ai import ClarificationDecision, FollowUpDecision, IntentClassification
 from app.services.interview_state import InterviewStateManager
-from app.services.llm import LLMError, LLMService
+from app.services.llm import LLMError
 
 logger = logging.getLogger(__name__)
 
@@ -1041,13 +1041,23 @@ async def _generate_follow_up_text(
         except Exception as exc:  # noqa: BLE001
             logger.warning("Could not fetch rolling summary: %s", exc)
 
-    # Determine remaining follow-up budget for this question from the attempt plan
+    # Determine remaining follow-up budget for this question from the attempt plan.
+    # Subtract already-used count so the LLM sees the real remaining budget.
     remaining_followups = 5
     try:
         plan = attempt.interview_plan_snapshot or {}
         sections_map = {s["section_code"]: s for s in plan.get("sections", [])}
         section_plan = sections_map.get(question.section_code, {})
-        remaining_followups = section_plan.get("max_followups_per_question", 5)
+        max_per_q = section_plan.get("max_followups_per_question", 5)
+        used_q = 0
+        if state_manager is not None:
+            try:
+                state = await state_manager.get_state(attempt_id) or {}
+                fu_per_q = state.get("follow_ups_used_per_question", {})
+                used_q = fu_per_q.get(str(question.id), 0)
+            except Exception:  # noqa: BLE001
+                pass
+        remaining_followups = max(0, max_per_q - used_q)
     except Exception as exc:  # noqa: BLE001
         logger.warning(
             "Failed to compute remaining follow-up budget for attempt_id=%s question=%s: %s",
@@ -1072,7 +1082,9 @@ async def _generate_follow_up_text(
     )
 
     settings = get_settings()
-    llm = LLMService(settings)
+    from app.services.llm import get_llm_service
+
+    llm = get_llm_service(settings)
 
     # Sanitize user-derived content before passing to LLM prompts
     safe_resume_summary = _sanitize_prompt_field(context["resume_summary"])
@@ -1186,6 +1198,18 @@ async def list_questions(
     return list(result.scalars().all())
 
 
+_INJECTION_PATTERN = re.compile(
+    r"ignore\s+(all\s+|previous\s+|above\s+)?instructions?"
+    r"|you\s+are\s+now"
+    r"|act\s+as"
+    r"|system\s*:"
+    r"|assistant\s*:"
+    r"|<\|"
+    r"|\|>",
+    re.IGNORECASE,
+)
+
+
 def _sanitize_prompt_field(text: str) -> str:
     """Sanitise user-derived content (resume/rolling summaries, covered topics)
     before embedding in LLM system prompts.
@@ -1196,18 +1220,7 @@ def _sanitize_prompt_field(text: str) -> str:
     if not text:
         return text
     text = text.strip()
-    # Remove injection patterns (same regex as _sanitize_candidate_input)
-    _INJECTION_PATTERNS = re.compile(
-        r"ignore\s+(all\s+|previous\s+|above\s+)?instructions?"
-        r"|you\s+are\s+now"
-        r"|act\s+as"
-        r"|system\s*:"
-        r"|assistant\s*:"
-        r"|<\|"
-        r"|\|>",
-        re.IGNORECASE,
-    )
-    text = _INJECTION_PATTERNS.sub("", text).strip()
+    text = _INJECTION_PATTERN.sub("", text).strip()
     return text
 
 
@@ -1221,20 +1234,8 @@ def _sanitize_candidate_input(text: str) -> str:
     """
     text = text.strip()
     text = text[:500]
-    # Flatten whitespace control characters
     text = text.replace("\n", " ").replace("\r", " ").replace("\t", " ")
-    # Remove injection patterns
-    _INJECTION_PATTERNS = re.compile(
-        r"ignore\s+(all\s+|previous\s+|above\s+)?instructions?"
-        r"|you\s+are\s+now"
-        r"|act\s+as"
-        r"|system\s*:"
-        r"|assistant\s*:"
-        r"|<\|"
-        r"|\|>",
-        re.IGNORECASE,
-    )
-    text = _INJECTION_PATTERNS.sub("", text).strip()
+    text = _INJECTION_PATTERN.sub("", text).strip()
     return text
 
 
@@ -1263,7 +1264,6 @@ async def generate_clarification(
     Returns the clarification text, or a fallback if the LLM fails.
     Never raises — always returns something useful to the candidate.
     """
-    from app.config import get_settings
     from app.models.enums import LLMOperationType
 
     # Stage 0: sanitise candidate input before any LLM call
@@ -1280,8 +1280,9 @@ async def generate_clarification(
         return "Could you re-read the question carefully? Let me know if you need further help."
 
     # Stage 1: intent classifier — fast, cheap LLM call before clarification logic
-    settings_for_classifier = get_settings()
-    llm_classifier = LLMService(settings_for_classifier)
+    from app.services.llm import get_llm_service
+
+    llm_classifier = get_llm_service()
     try:
         classification: IntentClassification = await llm_classifier.call(
             db,
@@ -1350,8 +1351,9 @@ async def generate_clarification(
     except Exception as exc:
         logger.warning("Could not enrich clarification LLM context with job/resume data: %s", exc)
 
-    settings = get_settings()
-    llm = LLMService(settings)
+    from app.services.llm import get_llm_service
+
+    llm = get_llm_service()
 
     # Sanitize user-derived content before passing to LLM prompts
     safe_resume_summary = _sanitize_prompt_field(resume_summary)

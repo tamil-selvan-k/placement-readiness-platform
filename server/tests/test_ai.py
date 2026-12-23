@@ -349,15 +349,14 @@ async def test_generate_follow_up_llm_success_sets_question_text() -> None:
     mock_attempt = MagicMock()
     mock_attempt.candidate_context_snapshot = {}
 
-    with patch("app.services.interviews.LLMService") as mock_llm_class:
-        mock_llm = AsyncMock()
-        mock_llm_class.return_value = mock_llm
-        mock_llm.call.return_value = FollowUpDecision(
-            should_follow_up=True,
-            follow_up_text="Can you give a real-world example of mutex usage?",
-            reasoning="Answer was conceptual only.",
-        )
+    mock_llm = AsyncMock()
+    mock_llm.call.return_value = FollowUpDecision(
+        should_follow_up=True,
+        follow_up_text="Can you give a real-world example of mutex usage?",
+        reasoning="Answer was conceptual only.",
+    )
 
+    with patch("app.services.llm.get_llm_service", return_value=mock_llm):
         text, _ = await _generate_follow_up_text(
             db=db,
             attempt_id=uuid.uuid4(),
@@ -383,15 +382,14 @@ async def test_generate_follow_up_llm_no_follow_up_returns_none() -> None:
     mock_attempt = MagicMock()
     mock_attempt.candidate_context_snapshot = {}
 
-    with patch("app.services.interviews.LLMService") as mock_llm_class:
-        mock_llm = AsyncMock()
-        mock_llm_class.return_value = mock_llm
-        mock_llm.call.return_value = FollowUpDecision(
-            should_follow_up=False,
-            follow_up_text=None,
-            reasoning="Comprehensive answer.",
-        )
+    mock_llm = AsyncMock()
+    mock_llm.call.return_value = FollowUpDecision(
+        should_follow_up=False,
+        follow_up_text=None,
+        reasoning="Comprehensive answer.",
+    )
 
+    with patch("app.services.llm.get_llm_service", return_value=mock_llm):
         text, _ = await _generate_follow_up_text(
             db=db,
             attempt_id=uuid.uuid4(),
@@ -417,11 +415,10 @@ async def test_generate_follow_up_llm_failure_returns_none() -> None:
     mock_attempt = MagicMock()
     mock_attempt.candidate_context_snapshot = {}
 
-    with patch("app.services.interviews.LLMService") as mock_llm_class:
-        mock_llm = AsyncMock()
-        mock_llm_class.return_value = mock_llm
-        mock_llm.call.side_effect = LLMError("LLM unreachable")
+    mock_llm = AsyncMock()
+    mock_llm.call.side_effect = LLMError("LLM unreachable")
 
+    with patch("app.services.llm.get_llm_service", return_value=mock_llm):
         text, _ = await _generate_follow_up_text(
             db=db,
             attempt_id=uuid.uuid4(),

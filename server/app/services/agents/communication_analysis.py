@@ -238,12 +238,12 @@ async def _run(
     except LLMError as exc:
         llm_run.run_status = AsyncStatus.FAILED
         llm_run.error_message = str(exc)
-        payload = dict(report.report_payload or {})
-        payload["communication_analysis"] = CommunicationAnalysisOutput(
-            insufficient_evidence=True
-        ).model_dump()
-        report.report_payload = payload
-        await db.commit()
+        from app.services.agents import merge_report_payload
+
+        await merge_report_payload(
+            db, attempt_id, "communication_analysis",
+            CommunicationAnalysisOutput(insufficient_evidence=True).model_dump(),
+        )
         logger.error("CommunicationAnalysisAgent failed for attempt %s: %s", attempt_id, exc)
         return
 
@@ -299,10 +299,8 @@ async def _run(
             db.add(dim_result)
             await db.flush()
 
-    # Write to report_payload regardless of IntegrityError path
-    payload = dict(report.report_payload or {})
-    payload["communication_analysis"] = output.model_dump()
-    report.report_payload = payload
+    # Write to report_payload regardless of IntegrityError path — use atomic JSONB merge
+    from app.services.agents import merge_report_payload
 
-    await db.commit()
+    await merge_report_payload(db, attempt_id, "communication_analysis", output.model_dump())
     logger.info("CommunicationAnalysisAgent completed for attempt %s", attempt_id)

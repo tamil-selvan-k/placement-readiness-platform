@@ -1237,6 +1237,14 @@ async def interview_ws(
             except WebSocketDisconnect:
                 break
 
+            _WS_MAX_MSG_BYTES = 200_000
+            if len(raw) > _WS_MAX_MSG_BYTES:
+                await _send_error(
+                    websocket, "MESSAGE_TOO_LARGE",
+                    f"Message exceeds {_WS_MAX_MSG_BYTES} byte limit",
+                )
+                continue
+
             try:
                 msg: dict[str, Any] = json.loads(raw)
             except json.JSONDecodeError:

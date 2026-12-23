@@ -606,7 +606,8 @@ class LLMService:
                 break
 
             except LLMError as exc:
-                # Parse/validation failure — do not retry
+                # Parse/validation failure — retry once (LLM may return valid JSON
+                # on a second attempt), then give up.
                 latency_ms = int((time.monotonic() - start_time) * 1000)
                 last_error = exc
                 call_attempt.attempt_status = AsyncStatus.FAILED
@@ -614,6 +615,14 @@ class LLMService:
                 call_attempt.error_message = str(exc)
                 call_attempt.latency_ms = latency_ms
                 await db.flush()
+                if "Failed to parse" in str(exc) and attempt_num < _MAX_RETRIES:
+                    delay = _BASE_DELAY_SECONDS * (2.0 ** (attempt_num - 1))
+                    logger.warning(
+                        "LLM parse failure on attempt %d/%d, retrying in %.1fs: %s",
+                        attempt_num, _MAX_RETRIES, delay, exc,
+                    )
+                    await asyncio.sleep(delay)
+                    continue
                 break
 
         llm_run.run_status = AsyncStatus.FAILED
@@ -626,6 +635,24 @@ class LLMService:
         ) from last_error
 
 
+_llm_service_instance: LLMService | None = None
+
+
+def get_llm_service(settings: "Settings | None" = None) -> LLMService:
+    """Return a process-wide singleton LLMService, creating one if needed.
+
+    Avoids creating a new httpx.AsyncClient (and leaking connections) on every
+    follow-up / clarification / agent call.
+    """
+    global _llm_service_instance  # noqa: PLW0603
+    if _llm_service_instance is None:
+        if settings is None:
+            from app.config import get_settings
+            settings = get_settings()
+        _llm_service_instance = LLMService(settings)
+    return _llm_service_instance
+
+
 # ---------------------------------------------------------------------------
 # Shared output parser (provider-agnostic)
 # ---------------------------------------------------------------------------
@@ -634,7 +661,7 @@ def _parse_output[T: BaseModel](text: str, output_model: type[T]) -> T:
     """Parse JSON from LLM response text and validate against *output_model*."""
     text = text.strip()
 
-    # Strip markdown code fences if present
+    # Strip markdown code fences if present (handles leading whitespace/blank lines)
     if text.startswith("```"):
         lines = text.split("\n")
         inner: list[str] = []
@@ -648,6 +675,18 @@ def _parse_output[T: BaseModel](text: str, output_model: type[T]) -> T:
             if in_block:
                 inner.append(line)
         text = "\n".join(inner)
+
+    # Fallback: extract first JSON object/array when text has preamble/epilogue
+    if not text.startswith(("{", "[")):
+        obj_start = text.find("{")
+        arr_start = text.find("[")
+        start = min(
+            obj_start if obj_start >= 0 else len(text),
+            arr_start if arr_start >= 0 else len(text),
+        )
+        end = max(text.rfind("}") + 1, text.rfind("]") + 1)
+        if start < len(text) and end > start:
+            text = text[start:end]
 
     try:
         data: Any = json.loads(text)

@@ -887,15 +887,14 @@ class TestFollowUpBudget:
             _found(last_q),           # max sequence query
         ]
 
-        with patch("app.services.interviews.LLMService") as mock_llm_class:
-            mock_llm = AsyncMock()
-            mock_llm_class.return_value = mock_llm
-            mock_llm.call.return_value = FollowUpDecision(
-                should_follow_up=True,
-                follow_up_text="Can you elaborate on your answer?",
-                reasoning="Response was brief.",
-            )
+        mock_llm = AsyncMock()
+        mock_llm.call.return_value = FollowUpDecision(
+            should_follow_up=True,
+            follow_up_text="Can you elaborate on your answer?",
+            reasoning="Response was brief.",
+        )
 
+        with patch("app.services.llm.get_llm_service", return_value=mock_llm):
             result = await svc.generate_follow_up(
                 mock_db, state_manager, uuid.UUID(attempt.id), uuid.UUID(question.id), None
             )

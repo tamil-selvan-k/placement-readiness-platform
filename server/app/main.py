@@ -1,6 +1,7 @@
 """FastAPI application factory and configuration."""
 
 import asyncio
+import logging
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager, suppress
 from typing import Any
@@ -38,8 +39,13 @@ async def lifespan(application: FastAPI) -> AsyncGenerator[None, None]:
     # Initialise ARQ pool early so ws.py can enqueue jobs immediately.
     # Fails open — if Redis is unavailable the pool creation is retried lazily
     # on first enqueue; the recovery worker acts as a safety net in that case.
-    with suppress(Exception):
+    try:
         await get_arq_pool()
+    except Exception:
+        logging.getLogger(__name__).warning(
+            "ARQ pool init failed; pipeline jobs will use recovery worker",
+            exc_info=True,
+        )
 
     outbox_task = asyncio.create_task(run_outbox_worker(), name="outbox-worker")
     scan_task = asyncio.create_task(run_scan_worker(), name="scan-worker")

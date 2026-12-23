@@ -39,6 +39,7 @@ _WINDOW_SECONDS = 60
 # VULN-07 fix: In-memory fallback limiter when Redis is unavailable.
 # Conservative limit (20 RPM per IP) to prevent abuse while Redis is down.
 _FALLBACK_LIMIT = 20
+_FALLBACK_MAX_KEYS = 10_000
 _fallback_buckets: dict[str, list[float]] = collections.defaultdict(list)
 
 
@@ -50,6 +51,13 @@ def _check_fallback_limit(key: str, limit: int) -> bool:
     # Prune entries outside the window
     _fallback_buckets[key] = [ts for ts in bucket if ts > window_start]
     bucket = _fallback_buckets[key]
+
+    # Evict stale keys to bound memory growth during Redis outages.
+    if len(_fallback_buckets) > _FALLBACK_MAX_KEYS:
+        stale = [k for k, v in _fallback_buckets.items() if not v]
+        for k in stale:
+            del _fallback_buckets[k]
+
     if len(bucket) >= limit:
         return True
     bucket.append(now)

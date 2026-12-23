@@ -66,9 +66,9 @@ async def _ensure_stub_and_enqueue(attempt_id: str) -> None:
     async with async_session_factory() as db:
         existing = (
             await db.execute(
-                select(InterviewReport).where(
-                    InterviewReport.interview_attempt_id == attempt_id
-                )
+                select(InterviewReport)
+                .where(InterviewReport.interview_attempt_id == attempt_id)
+                .with_for_update(skip_locked=True)
             )
         ).scalar_one_or_none()
 

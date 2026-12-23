@@ -259,12 +259,12 @@ async def _run(
     except LLMError as exc:
         llm_run.run_status = AsyncStatus.FAILED
         llm_run.error_message = str(exc)
-        payload = dict(report.report_payload or {})
-        payload["experience_analysis"] = ExperienceAnalysisOutput(
-            insufficient_evidence=True, notes=str(exc)
-        ).model_dump()
-        report.report_payload = payload
-        await db.commit()
+        from app.services.agents import merge_report_payload
+
+        await merge_report_payload(
+            db, attempt_id, "experience_analysis",
+            ExperienceAnalysisOutput(insufficient_evidence=True, notes=str(exc)).model_dump(),
+        )
         logger.error("ExperienceAnalysisAgent failed for attempt %s: %s", attempt_id, exc)
         return
 
@@ -320,10 +320,9 @@ async def _run(
             db.add(dim_result)
             await db.flush()
 
-    # Write to report_payload regardless of IntegrityError path
-    payload = dict(report.report_payload or {})
-    payload["experience_analysis"] = output.model_dump()
-    report.report_payload = payload
+    # Write to report_payload regardless of IntegrityError path — use atomic JSONB merge
+    # to avoid lost-update race with other Phase A agents running in parallel.
+    from app.services.agents import merge_report_payload
 
-    await db.commit()
+    await merge_report_payload(db, attempt_id, "experience_analysis", output.model_dump())
     logger.info("ExperienceAnalysisAgent completed for attempt %s", attempt_id)

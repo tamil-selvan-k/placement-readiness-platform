@@ -146,7 +146,7 @@ class CandidateResponseResponse(BaseModel):
 
 
 class FollowUpRequest(BaseModel):
-    response_summary: str | None = None
+    response_summary: str | None = Field(None, max_length=50_000)
 
 
 # ---------------------------------------------------------------------------

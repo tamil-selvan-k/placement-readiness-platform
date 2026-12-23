@@ -394,8 +394,7 @@ async def _write_payload_only(
     """Write output to report_payload (used both on normal path and IntegrityError skip)."""
     if report is None:
         return
-    payload = dict(report.report_payload or {})
-    payload["technical_analysis"] = output.model_dump()
-    report.report_payload = payload
-    await db.commit()
+    from app.services.agents import merge_report_payload
+
+    await merge_report_payload(db, attempt_id, "technical_analysis", output.model_dump())
     logger.info("TechnicalAnalysisAgent completed for attempt %s", attempt_id)
