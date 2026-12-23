@@ -60,7 +60,7 @@ async def _find_orphaned_attempt_ids(db: AsyncSession) -> list[str]:
 
 
 async def _ensure_stub_and_enqueue(attempt_id: str) -> None:
-    """Create a PENDING stub if none exists, then enqueue via ARQ."""
+    """Create a PENDING stub if none exists, reset stuck GENERATING → PENDING, then enqueue."""
     from app.workers.arq_pool import get_arq_pool
 
     async with async_session_factory() as db:
@@ -84,6 +84,15 @@ async def _ensure_stub_and_enqueue(attempt_id: str) -> None:
             )
             await db.commit()
             log.info("report_pipeline_worker: created stub for orphaned attempt %s", attempt_id)
+        elif existing.report_status == ReportStatus.GENERATING:
+            # Stuck GENERATING — the ARQ worker skip guard would see GENERATING and
+            # do nothing. Reset to PENDING so the re-enqueued job can proceed.
+            existing.report_status = ReportStatus.PENDING
+            await db.commit()
+            log.info(
+                "report_pipeline_worker: reset stuck GENERATING → PENDING for attempt %s",
+                attempt_id,
+            )
 
     pool = await get_arq_pool()
     # job_id deduplicates — no-op if already queued or running

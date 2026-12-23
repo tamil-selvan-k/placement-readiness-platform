@@ -330,21 +330,33 @@ async def _run(
     if output.dimensions and not output.insufficient_evidence:
         avg_confidence = sum(d.confidence for d in output.dimensions) / len(output.dimensions)
 
-    eval_result = EvaluationResult(
-        id=str(uuid.uuid4()),
-        interview_attempt_id=attempt_id,
-        evaluation_type=EvaluationType.TECHNICAL,
-        evaluation_rubric_id=rubric_id,
-        revision_number=1,
-        score=total_score,
-        evaluation_status=status,
-        confidence=avg_confidence,
-        evaluated_at=datetime.now(UTC),
-        rubric_revision_number=1,
-        rubric_snapshot=rubric.dimensions if rubric else [],
-    )
-    db.add(eval_result)
-    await db.flush()
+    from sqlalchemy.exc import IntegrityError  # noqa: PLC0415
+    try:
+        eval_result = EvaluationResult(
+            id=str(uuid.uuid4()),
+            interview_attempt_id=attempt_id,
+            evaluation_type=EvaluationType.TECHNICAL,
+            evaluation_rubric_id=rubric_id,
+            revision_number=1,
+            score=total_score,
+            evaluation_status=status,
+            confidence=avg_confidence,
+            evaluated_at=datetime.now(UTC),
+            rubric_revision_number=1,
+            rubric_snapshot=rubric.dimensions if rubric else [],
+        )
+        db.add(eval_result)
+        await db.flush()
+    except IntegrityError:
+        # Concurrent worker already wrote this EvaluationResult — skip to payload write.
+        await db.rollback()
+        logger.info(
+            "TechnicalAnalysisAgent: EvaluationResult already exists for attempt %s, "
+            "skipping DB write but updating payload",
+            attempt_id,
+        )
+        await _write_payload_only(db, attempt_id, report, output)
+        return
 
     for dim in output.dimensions:
         dim_result = EvaluationDimensionResult(
@@ -370,9 +382,20 @@ async def _run(
             db.add(evidence)
 
     # Write to report_payload
+    await _write_payload_only(db, attempt_id, report, output)
+
+
+async def _write_payload_only(
+    db: AsyncSession,
+    attempt_id: str,
+    report: InterviewReport | None,
+    output: TechnicalAnalysisOutput,
+) -> None:
+    """Write output to report_payload (used both on normal path and IntegrityError skip)."""
+    if report is None:
+        return
     payload = dict(report.report_payload or {})
     payload["technical_analysis"] = output.model_dump()
     report.report_payload = payload
-
     await db.commit()
     logger.info("TechnicalAnalysisAgent completed for attempt %s", attempt_id)

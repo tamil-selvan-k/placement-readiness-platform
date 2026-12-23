@@ -66,8 +66,10 @@ async def run_synthesis_step(attempt_id: str) -> None:
         ).scalar_one_or_none()
 
         if report is None:
-            logger.error("SynthesisStep: no report found for attempt %s", attempt_id)
-            return
+            raise RuntimeError(
+                f"SynthesisStep: no report found for attempt {attempt_id} — "
+                "cannot synthesise without a report row"
+            )
 
         payload = report.report_payload or {}
         if "candidate_profile" in payload:

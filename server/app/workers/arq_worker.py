@@ -90,23 +90,22 @@ async def run_post_interview_pipeline(ctx: dict[str, Any], attempt_id: str) -> s
                     )
                     return "skipped:stale"
             elif report.report_status in (
+                ReportStatus.GENERATING,
                 ReportStatus.READY,
                 ReportStatus.FAILED,
                 ReportStatus.ARCHIVED,
             ):
+                # GENERATING: a concurrent worker is already running this pipeline.
+                # Skip rather than race — StudentRecommendation has no uniqueness
+                # constraint, so two workers in Phase C would create duplicate rows.
+                # On legitimate retry, the except block resets status → PENDING first,
+                # so the next try always arrives here with PENDING.
                 logger.info(
                     "arq_worker: pipeline skipped for attempt %s — report already %s",
                     attempt_id,
                     report.report_status,
                 )
                 return f"skipped:{report.report_status}"
-            elif report.report_status == ReportStatus.GENERATING:
-                # Already running (possibly concurrent worker) — let it continue
-                logger.info(
-                    "arq_worker: report for attempt %s already GENERATING",
-                    attempt_id,
-                )
-                # fall through — idempotency checks in each agent handle this
             else:
                 # PENDING → GENERATING
                 report.report_status = ReportStatus.GENERATING

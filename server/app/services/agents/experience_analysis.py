@@ -281,37 +281,46 @@ async def _run(
     if output.dimensions and not output.insufficient_evidence:
         avg_confidence = sum(d.confidence for d in output.dimensions) / len(output.dimensions)
 
-    eval_result = EvaluationResult(
-        id=str(uuid.uuid4()),
-        interview_attempt_id=attempt_id,
-        evaluation_type=EvaluationType.BEHAVIOURAL,
-        evaluation_rubric_id=rubric_id,
-        revision_number=1,
-        score=total_score,
-        evaluation_status=status,
-        confidence=avg_confidence,
-        evaluated_at=datetime.now(UTC),
-        rubric_revision_number=1,
-        rubric_snapshot=rubric.dimensions if rubric else [],
-    )
-    db.add(eval_result)
-    await db.flush()
-
-    for dim in output.dimensions:
-        dim_result = EvaluationDimensionResult(
+    from sqlalchemy.exc import IntegrityError  # noqa: PLC0415
+    try:
+        eval_result = EvaluationResult(
             id=str(uuid.uuid4()),
-            evaluation_result_id=eval_result.id,
-            score=dim.score,
-            max_score=100.0,
-            confidence=dim.confidence,
-            evaluation_status=EvaluationStatus.COMPLETED,
-            rationale=dim.rationale,
-            dimension_code_snapshot=dim.dimension_code,
+            interview_attempt_id=attempt_id,
+            evaluation_type=EvaluationType.BEHAVIOURAL,
+            evaluation_rubric_id=rubric_id,
+            revision_number=1,
+            score=total_score,
+            evaluation_status=status,
+            confidence=avg_confidence,
+            evaluated_at=datetime.now(UTC),
+            rubric_revision_number=1,
+            rubric_snapshot=rubric.dimensions if rubric else [],
         )
-        db.add(dim_result)
+        db.add(eval_result)
         await db.flush()
+    except IntegrityError:
+        await db.rollback()
+        logger.info(
+            "ExperienceAnalysisAgent: EvaluationResult already exists for attempt %s, "
+            "skipping DB write but updating payload",
+            attempt_id,
+        )
+    else:
+        for dim in output.dimensions:
+            dim_result = EvaluationDimensionResult(
+                id=str(uuid.uuid4()),
+                evaluation_result_id=eval_result.id,
+                score=dim.score,
+                max_score=100.0,
+                confidence=dim.confidence,
+                evaluation_status=EvaluationStatus.COMPLETED,
+                rationale=dim.rationale,
+                dimension_code_snapshot=dim.dimension_code,
+            )
+            db.add(dim_result)
+            await db.flush()
 
-    # Write to report_payload
+    # Write to report_payload regardless of IntegrityError path
     payload = dict(report.report_payload or {})
     payload["experience_analysis"] = output.model_dump()
     report.report_payload = payload

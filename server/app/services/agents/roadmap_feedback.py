@@ -12,8 +12,11 @@ Mentor feedback contract (enforced via system prompt):
   Generic observations not tied to a specific interview moment are forbidden.
 """
 
+import hashlib
+import json
 import logging
 import uuid
+from datetime import UTC, datetime
 from typing import Any
 
 from pydantic import BaseModel
@@ -432,9 +435,6 @@ async def _run(
     report.snapshot_status = ReportSnapshotStatus.FINAL
     report.generated_by_llm_run_id = llm_run.id
 
-    import hashlib
-    import json
-    from datetime import UTC, datetime
     content_sha256 = hashlib.sha256(
         json.dumps(new_payload, sort_keys=True, default=str).encode()
     ).hexdigest()

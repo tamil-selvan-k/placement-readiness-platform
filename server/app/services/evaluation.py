@@ -244,6 +244,8 @@ async def run_evaluation(db: AsyncSession, attempt_id: str) -> None:
     unchanged.  The ``db`` session parameter is accepted but unused — each
     agent opens its own session for safe asyncio parallelism.
     """
+    import asyncio  # noqa: PLC0415
+
     from app.services.agents.communication_analysis import (  # noqa: PLC0415
         run_communication_analysis,
     )
@@ -254,9 +256,11 @@ async def run_evaluation(db: AsyncSession, attempt_id: str) -> None:
         run_technical_analysis,
     )
 
-    await run_technical_analysis(attempt_id)
-    await run_experience_analysis(attempt_id)
-    await run_communication_analysis(attempt_id)
+    await asyncio.gather(
+        run_technical_analysis(attempt_id),
+        run_experience_analysis(attempt_id),
+        run_communication_analysis(attempt_id),
+    )
 
 
 async def _run_evaluation_legacy(db: AsyncSession, attempt_id: str) -> None:

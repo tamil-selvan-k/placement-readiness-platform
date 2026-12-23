@@ -1,6 +1,6 @@
 # Progress
  
-> **Last updated:** 2026-12-23T14:00:00Z
+> **Last updated:** 2026-12-23T15:00:00Z
 > **Updated by:** claude
 > **Platform version:** 0.15.8 | **SRS:** 1.3 | **Schema:** 1.3.2 | **Phase:** 15
 
@@ -103,3 +103,4 @@ Mon Dec 14 13:56:35 UTC 2026
 | 2026-12-23 | feat(server): ARQ post-interview pipeline + resilience fixes — migrate asyncio.create_task to ARQ (Redis-backed job queue); report stub created synchronously before INTERVIEW_COMPLETE WS send (client never 404s); report_pipeline_worker DB-poll recovery safety net re-enqueues orphaned COMPLETED attempts every 15 min; fix duplicate guard swallowing retries (reset to PENDING on non-final retry); fix INTERVAL SQL param string-replace; fix ARQ worker FK guard for stale Redis jobs; fix uuid/text JOIN mismatch in recovery worker; rewrite report.py system prompt for real mentor-feel feedback anchored to candidate's exact words; update SRS §8/14/15/17, CLAUDE.md, schema_v1_3.dbml. 428 tests passing, ruff+mypy clean. |
 | 2026-12-21 | fix(e2e): strict mode violation in .or() locator chains — added .first() to compound locators in student-interview and trainer-groups specs so toBeVisible() doesn't fail when multiple elements match. |
 | 2026-12-23 | feat(server): 4-agent post-interview pipeline (Phase A/B/C) — TechnicalAnalysisAgent + ExperienceAnalysisAgent + CommunicationAnalysisAgent run in parallel (Phase A); SynthesisStep single LLM call with Python-computed scoring formula (Phase B); RoadmapAndFeedbackAgent with learning resource tools + report finalization (Phase C). AgentRunner gains per-agent max_turns. arq_worker rewritten. evaluation.py/report.py delegate to new agents (backward compat preserved). 428 tests passing, ruff+mypy clean on 126 files. |
+| 2026-12-23 | fix(server): code-review fixes on 4-agent pipeline — add GENERATING back to arq_worker skip set (prevent concurrent duplicate StudentRecommendation rows); recovery worker resets stuck GENERATING → PENDING before re-enqueueing; synthesis.py raises instead of silently returning on missing report; roadmap_feedback.py imports moved to module level; IntegrityError guard on EvaluationResult inserts in all 3 Phase A agents (concurrent-safe); evaluation.py backward-compat wrapper uses asyncio.gather (not sequential). Add proprietary LICENSE. Add docs/report_pipeline_architecture.md Mermaid diagram. 428 tests passing. |
