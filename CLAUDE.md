@@ -310,7 +310,12 @@ The hook runs quality gates per staged service:
 
 No staged service files → hook passes silently. Any failure blocks the commit.
 
-Also enforces that `progress.md` is staged with every commit.
+Also enforces that all three commit-metadata files are staged with every commit:
+- `progress.md`
+- `VERSION`
+- `version.json`
+
+The overall platform version must be incremented by one patch version in both version files for every commit. `VERSION` and `version.json`'s top-level `version` must always match. Service-specific versions change only when that service's version changes. CI independently verifies the required files on every non-merge commit in a push or pull request.
 
 Emergency bypass: `git commit --no-verify` (strongly discouraged).
 
@@ -323,10 +328,13 @@ Emergency bypass: `git commit --no-verify` (strongly discouraged).
 - `server/pyproject.toml` and `transcription-service/pyproject.toml` — `[project].version`.
 - `client/package.json` — `version` field.
 
-To bump:
-1. Edit `VERSION`.
-2. Update `version.json` top-level `version` and relevant service(s) under `services`.
-3. Update the corresponding `pyproject.toml` or `client/package.json`.
+Commit-level requirement (mandatory):
+1. Increment the overall platform patch version for every commit (for example, `0.5.0` → `0.5.1`).
+2. Set `VERSION` and `version.json`'s top-level `version` to exactly the same value.
+3. Include both version files in every commit, even when service-specific versions do not change.
+4. Update a service's `pyproject.toml` or `client/package.json` only when that service's own version changes.
+
+The local pre-commit hook and GitHub Actions CI both enforce the required commit metadata. Do not bypass these checks.
 
 ---
 

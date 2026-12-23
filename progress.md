@@ -1,7 +1,7 @@
 # Progress
  
-> **Last updated:** 2026-12-23T14:00:00Z
-> **Updated by:** claude
+> **Last updated:** 2026-12-23T16:56:00Z
+> **Updated by:** repository-maintenance
 > **Platform version:** 0.15.8 | **SRS:** 1.3 | **Schema:** 1.3.2 | **Phase:** 15
 
 ---
@@ -112,3 +112,4 @@ Mon Dec 14 13:56:35 UTC 2026
 | 2026-12-23 | fix(server): deep code review — 13 findings fixed across CRITICAL/HIGH/MEDIUM/LOW: Phase A JSONB race (atomic `\|\|` merge), LLM adapter leak (singleton get_llm_service), LLM parse retry, remaining_followups accuracy, ARQ pool TOCTOU lock, recovery worker FOR UPDATE, rate limiter memory leak eviction, code fence stripping fallback, WS 200KB message limit, ARQ init failure logging, ReportPage PENDING polling, regex precompilation, response_summary max_length. Tests updated for get_llm_service refactor. 428+95+59 tests passing across all services, ruff+mypy clean. |
 | 2026-12-23 | fix(server): interview follow-up limits, question slots, repeat intent — max_followups_per_question default 2→5, max_followups_per_section 4→15; ai_generated_slots 2→3 (configurable via ai_generated_slots_per_section in config_snapshot); REPEAT_QUESTION WS message type added; passive repeat-intent detection in RESPONSE_SUBMIT (13 phrases: "can you repeat", "say again", etc.) re-delivers question without recording a response or consuming follow-up budget. 428 tests passing. |
 | 2026-12-23 | fix(server): follow-up questions now carry full conversation context — 4 bugs fixed: (1) token-budget truncation dropped recent_qa first (most critical context); fixed order to drop covered_topics → rolling_summary → recent_qa; (2) current_response not bounded before budget check — capped at 2000 chars; (3) REST submit_response endpoint never called record_qa_pair so REST-path follow-ups had no episodic memory; (4) current_question showed root question text instead of the actually-delivered question during chained follow-ups — added delivered_question_text param. 428 tests passing, ruff+mypy clean. |
+| 2026-12-23 | Repository governance: every commit now requires progress.md, VERSION, and version.json; local pre-commit and GitHub Actions enforce the rule. Platform patch version advanced to 0.5.1. |
