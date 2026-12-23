@@ -59,7 +59,7 @@ _VALID_TRANSITIONS: dict[AttemptStatus, set[AttemptStatus]] = {
         AttemptStatus.EXPIRED,
         AttemptStatus.CANCELLED,
     },
-    AttemptStatus.PAUSED: {AttemptStatus.IN_PROGRESS, AttemptStatus.EXPIRED},
+    AttemptStatus.PAUSED: {AttemptStatus.IN_PROGRESS, AttemptStatus.EXPIRED, AttemptStatus.COMPLETED, AttemptStatus.CANCELLED},
     AttemptStatus.COMPLETED: set(),
     AttemptStatus.FAILED: set(),
     AttemptStatus.CANCELLED: set(),

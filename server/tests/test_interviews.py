@@ -224,7 +224,6 @@ class TestStateMachine:
             (AttemptStatus.FAILED, AttemptStatus.READY),
             (AttemptStatus.CANCELLED, AttemptStatus.READY),
             (AttemptStatus.EXPIRED, AttemptStatus.READY),
-            (AttemptStatus.PAUSED, AttemptStatus.COMPLETED),
         ],
     )
     def test_invalid_transitions_raise(
@@ -232,6 +231,9 @@ class TestStateMachine:
     ) -> None:
         with pytest.raises(ValidationError):
             svc._assert_valid_transition(current, target)
+
+    def test_paused_to_completed_is_valid(self) -> None:
+        svc._assert_valid_transition(AttemptStatus.PAUSED, AttemptStatus.COMPLETED)
 
     @pytest.mark.asyncio
     async def test_transition_attempt_created_to_ready(self, mock_db: AsyncMock) -> None:
