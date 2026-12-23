@@ -214,7 +214,21 @@ async def get_or_create_template(
     )
     template = result.scalar_one_or_none()
     if template is not None:
-        logger.debug("Using DB prompt template for %s", operation_type)
+        # Refresh stale auto-generated templates so code-driven changes take effect
+        # without requiring a manual DB migration every time a prompt is updated.
+        defaults = DEFAULT_TEMPLATES[operation_type]
+        if (
+            template.system_prompt != defaults["system"]
+            or template.user_prompt_template != defaults["user"]
+        ):
+            logger.info(
+                "Prompt template for %s is stale — refreshing from defaults", operation_type
+            )
+            template.system_prompt = defaults["system"]
+            template.user_prompt_template = defaults["user"]
+            await db.flush()
+        else:
+            logger.debug("Using DB prompt template for %s", operation_type)
         return template
 
     # Fall back to hardcoded defaults

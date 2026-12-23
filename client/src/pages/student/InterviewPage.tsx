@@ -426,8 +426,16 @@ export default function InterviewPage() {
           const msg = JSON.parse(evt.data as string) as { type: string; text?: string; detail?: string }
           if (msg.type === 'transcription' && msg.text) {
             setResponse((prev) => (prev ? `${prev} ${msg.text}` : (msg.text ?? '')))
+            // Close after a successful transcription — keeps the WS from sitting
+            // idle until the server fires its 300 s idle-timeout error.
+            tws.close(1000)
           } else if (msg.type === 'error') {
-            // Transcription service sends errors as { type: "error", detail: "..." }
+            // "idle timeout" fires when the WS has been silent after a completed
+            // transcription — not a real error, log and ignore.
+            if (msg.detail === 'idle timeout') {
+              console.debug('[transcription] idle timeout — WS closed by server after inactivity')
+              return
+            }
             setErrorMsg(`Transcription error: ${msg.detail ?? msg.text ?? 'unknown'}`)
           }
         } catch {
