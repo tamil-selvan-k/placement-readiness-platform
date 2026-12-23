@@ -152,7 +152,7 @@ export default function ReportPage() {
     )
   }
 
-  if (report.status === 'GENERATING') {
+  if (report.status === 'PENDING' || report.status === 'GENERATING') {
     return (
       <PageContainer className="bg-blue-50 min-h-screen">
         <PageHero
