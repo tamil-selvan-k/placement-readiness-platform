@@ -119,10 +119,10 @@ class TranscriptionService:
         if audio.is_empty:
             return TranscriptionResult(text="", language=request.language)
 
-        # Pad with 0.5 s silence so Whisper's VAD closes the last speech
-        # segment cleanly. Without this, the final spoken words are often
-        # clipped because the VAD never sees trailing silence from the browser.
-        silence = np.zeros(int(audio.sample_rate * 0.5), dtype=np.float32)
+        # Pad with 1.5 s silence so Whisper's VAD closes the last speech segment.
+        # faster-whisper default min_silence_duration_ms=2000 — without padding
+        # the final words are clipped because the browser sends no trailing silence.
+        silence = np.zeros(int(audio.sample_rate * 1.5), dtype=np.float32)
         audio = Audio(
             np.concatenate([audio.data, silence]),
             sample_rate=audio.sample_rate,
@@ -139,6 +139,7 @@ class TranscriptionService:
                 temperature=request.temperature,
                 word_timestamps=request.word_timestamps,
                 vad_filter=request.vad_filter,
+                vad_parameters={"min_silence_duration_ms": 500, "speech_pad_ms": 400},
                 without_timestamps=False,
             )
             segments = list(segments_iter)
@@ -210,7 +211,7 @@ class TranscriptionService:
             yield PartialTranscriptEvent(text="", is_final=True, segment_id=None)
             return
 
-        silence = np.zeros(int(audio.sample_rate * 0.5), dtype=np.float32)
+        silence = np.zeros(int(audio.sample_rate * 1.5), dtype=np.float32)
         audio = Audio(
             np.concatenate([audio.data, silence]),
             sample_rate=audio.sample_rate,
@@ -226,6 +227,7 @@ class TranscriptionService:
                     temperature=request.temperature,
                     word_timestamps=request.word_timestamps,
                     vad_filter=request.vad_filter,
+                    vad_parameters={"min_silence_duration_ms": 500, "speech_pad_ms": 400},
                     without_timestamps=False,
                 )
                 last_segment = None
