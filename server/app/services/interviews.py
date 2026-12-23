@@ -872,6 +872,7 @@ async def generate_follow_up(
     attempt_id: uuid.UUID,
     question_id: uuid.UUID,
     response_summary: str | None,
+    delivered_question_text: str | None = None,
 ) -> InterviewQuestion:
     """Generate a follow-up question if within budget; otherwise advance."""
     attempt = await get_attempt(db, attempt_id)
@@ -918,6 +919,7 @@ async def generate_follow_up(
         question=question,
         response_summary=response_summary,
         state_manager=state_manager,
+        delivered_question_text=delivered_question_text,
     )
 
     # Advance if LLM declined or returned no follow-up text.
@@ -982,6 +984,7 @@ async def _generate_follow_up_text(
     question: InterviewQuestion,
     response_summary: str | None,
     state_manager: InterviewStateManager | None = None,
+    delivered_question_text: str | None = None,
 ) -> tuple[str | None, bool]:
     """Call the LLM to decide whether to follow up and what to ask.
 
@@ -1050,12 +1053,15 @@ async def _generate_follow_up_text(
             attempt_id, question.id, exc,
         )
 
-    # Assemble rich context (fetches recent Q&A + covered topics from DB)
+    # Assemble rich context (fetches recent Q&A + covered topics from DB).
+    # Use the actual question the candidate just answered (delivered_question_text) so the
+    # LLM sees an accurate current_question/current_response pair.  `question` is the root
+    # question kept for budget-tracking; it may differ from the last delivered follow-up.
     attempt_id_str = str(attempt_id)
     context = await assemble_context(
         db,
         attempt_id_str,
-        current_question=question.question_text_snapshot,
+        current_question=delivered_question_text or question.question_text_snapshot,
         current_response=response_summary or "",
         job_role_name=job_role_name,
         job_role_description=job_role_description,
@@ -1082,18 +1088,21 @@ async def _generate_follow_up_text(
         "rolling_summary": safe_rolling_summary,
         "covered_topics": safe_covered_topics,
         "current_question": context["current_question"],
-        "current_response": context["current_response"],
+        # Cap current_response before token-budget estimation — a 50 k-char response
+        # alone would exhaust the entire budget and crowd out conversation history.
+        "current_response": (context["current_response"] or "")[:2000],
         "recent_qa": context["recent_qa"],
         "remaining_followups": str(context["remaining_followups"]),
     }
 
-    # Truncate lowest-priority context if estimated prompt tokens exceed budget
+    # Truncate lowest-priority context if estimated prompt tokens exceed budget.
+    # Drop least-important fields first so conversation history (recent_qa) is
+    # preserved as long as possible — it is the primary context for the LLM.
     max_prompt_tokens = settings.LLM_MAX_PROMPT_TOKENS
     total_text = " ".join(variables.values())
     estimated = estimate_token_count(total_text)
     if estimated > max_prompt_tokens:
-        # Priority order for truncation: recent_qa first, then rolling_summary, then covered_topics
-        for field in ("recent_qa", "rolling_summary", "covered_topics"):
+        for field in ("covered_topics", "rolling_summary", "recent_qa"):
             if estimated <= max_prompt_tokens:
                 break
             old_val = variables[field]

@@ -402,6 +402,32 @@ async def submit_response(
         is_final=data.is_final,
         idempotency_key=data.idempotency_key,
     )
+    # Populate episodic memory so REST-path follow-up calls have conversation context.
+    # Mirror of the WS handler's record_qa_pair call — best-effort, never fails the response.
+    if data.response_text and data.is_final:
+        try:
+            from sqlalchemy import select as _select
+
+            from app.models.interview import InterviewQuestion as _IQ
+            from app.services.memory import record_qa_pair as _record_qa_pair
+
+            q_res = await db.execute(
+                _select(_IQ).where(
+                    _IQ.id == question_id,
+                    _IQ.interview_attempt_id == attempt_id,
+                )
+            )
+            q_obj = q_res.scalar_one_or_none()
+            if q_obj is not None:
+                await _record_qa_pair(
+                    db,
+                    attempt_id=str(attempt_id),
+                    question_text=q_obj.question_text_snapshot,
+                    response_text=data.response_text,
+                    section_code=q_obj.section_code,
+                )
+        except Exception:  # noqa: BLE001
+            pass  # episodic memory failure must never surface to the client
     return CandidateResponseResponse.model_validate(response)
 
 

@@ -651,6 +651,9 @@ async def _handle_response_submit(
             delivered = await svc.generate_follow_up(
                 db, state_manager, attempt_id, root_question_id,
                 response_summary=response_text,
+                # Pass the actual question the candidate answered (may differ from root
+                # when chaining follow-ups) so the LLM sees a matching Q/A pair.
+                delivered_question_text=question.question_text_snapshot,
             )
         except Exception as exc:
             logger.exception("Follow-up generation failed for attempt %s", attempt_id)
