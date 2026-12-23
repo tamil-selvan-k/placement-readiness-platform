@@ -195,7 +195,22 @@ def _make_tools(db: AsyncSession, attempt_id: str) -> list[ToolDefinition]:
 # ---------------------------------------------------------------------------
 
 async def generate_report(db: AsyncSession, attempt_id: str) -> None:
-    """Run ReportAgent and persist InterviewReport + StudentRecommendation rows."""
+    """Delegate to synthesis step + roadmap/feedback agent (backward-compat wrapper).
+
+    The 4-agent pipeline replaces the single ReportAgent.  This function
+    preserves the original signature so existing callers (tests, scripts) work
+    unchanged.  The ``db`` session parameter is accepted but unused — each
+    agent opens its own session.
+    """
+    from app.services.agents.roadmap_feedback import run_roadmap_feedback  # noqa: PLC0415
+    from app.services.agents.synthesis import run_synthesis_step  # noqa: PLC0415
+
+    await run_synthesis_step(attempt_id)
+    await run_roadmap_feedback(attempt_id)
+
+
+async def _generate_report_legacy(db: AsyncSession, attempt_id: str) -> None:
+    """Original single-agent report generation (retained for reference only — not called)."""
     settings = get_settings()
     adapter = create_llm_adapter(settings)
 

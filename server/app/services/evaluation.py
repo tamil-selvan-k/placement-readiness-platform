@@ -237,7 +237,30 @@ def _make_tools(db: AsyncSession, attempt_id: str) -> list[ToolDefinition]:
 # ---------------------------------------------------------------------------
 
 async def run_evaluation(db: AsyncSession, attempt_id: str) -> None:
-    """Run EvaluationAgent, write scores to DB. Called after attempt COMPLETED."""
+    """Delegate to new Phase A agents (backward-compat wrapper).
+
+    The 4-agent pipeline replaces the single EvaluationAgent.  This function
+    preserves the original signature so existing callers (tests, scripts) work
+    unchanged.  The ``db`` session parameter is accepted but unused — each
+    agent opens its own session for safe asyncio parallelism.
+    """
+    from app.services.agents.communication_analysis import (  # noqa: PLC0415
+        run_communication_analysis,
+    )
+    from app.services.agents.experience_analysis import (  # noqa: PLC0415
+        run_experience_analysis,
+    )
+    from app.services.agents.technical_analysis import (  # noqa: PLC0415
+        run_technical_analysis,
+    )
+
+    await run_technical_analysis(attempt_id)
+    await run_experience_analysis(attempt_id)
+    await run_communication_analysis(attempt_id)
+
+
+async def _run_evaluation_legacy(db: AsyncSession, attempt_id: str) -> None:
+    """Original single-agent evaluation (retained for reference only — not called)."""
     settings = get_settings()
     adapter = create_llm_adapter(settings)
 

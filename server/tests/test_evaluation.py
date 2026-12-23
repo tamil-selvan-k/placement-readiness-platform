@@ -249,150 +249,95 @@ async def test_agent_runner_max_turns_persists_messages_history() -> None:
 
 
 # ---------------------------------------------------------------------------
-# run_evaluation tests
+# run_evaluation tests  (now delegates to 3 Phase A agents)
 # ---------------------------------------------------------------------------
 
 @pytest.mark.asyncio
 async def test_run_evaluation_success_creates_rows() -> None:
-    """run_evaluation: EvalAgent success → EvaluationResult rows written."""
+    """run_evaluation: delegates to Phase A agents (technical, experience, communication)."""
     from app.services.evaluation import run_evaluation
 
-    output = EvalAgentOutput(
-        technical=[
-            DimensionScore(
-                dimension_code="DSA", score=70.0, confidence=0.8, rationale="OK"
-            )
-        ],
-        communication=[
-            DimensionScore(
-                dimension_code="CLARITY", score=60.0, confidence=0.7, rationale="Fine"
-            )
-        ],
-    )
-
     db = _make_db()
-    mock_attempt = MagicMock()
-    mock_attempt.resolved_configuration_snapshot = {}
-    mock_attempt.student_profile_id = str(uuid.uuid4())
-    db.get = AsyncMock(return_value=mock_attempt)
 
-    with patch("app.services.evaluation.create_llm_adapter"), \
-         patch("app.services.evaluation.get_or_create_template", new_callable=AsyncMock) as mock_tmpl, \
-         patch("app.services.evaluation.AgentRunner") as MockRunner:
-
-        mock_tmpl.return_value = MagicMock(id=str(uuid.uuid4()))
-        instance = AsyncMock()
-        instance.run = AsyncMock(return_value=output)
-        MockRunner.return_value = instance
+    with patch("app.services.agents.technical_analysis.run_technical_analysis", new_callable=AsyncMock) as mock_tech, \
+         patch("app.services.agents.experience_analysis.run_experience_analysis", new_callable=AsyncMock) as mock_exp, \
+         patch("app.services.agents.communication_analysis.run_communication_analysis", new_callable=AsyncMock) as mock_comm:
 
         await run_evaluation(db, str(uuid.uuid4()))
 
-    assert db.add.called
-    assert db.commit.called
+        mock_tech.assert_awaited_once()
+        mock_exp.assert_awaited_once()
+        mock_comm.assert_awaited_once()
 
 
 @pytest.mark.asyncio
 async def test_run_evaluation_llm_failure_commits_failed_status() -> None:
-    """run_evaluation: LLMError → LLMRun marked FAILED, early return."""
+    """run_evaluation: LLMError from an agent propagates to the caller."""
     from app.services.evaluation import run_evaluation
 
     db = _make_db()
-    mock_attempt = MagicMock()
-    mock_attempt.resolved_configuration_snapshot = {}
-    db.get = AsyncMock(return_value=mock_attempt)
 
-    with patch("app.services.evaluation.create_llm_adapter"), \
-         patch("app.services.evaluation.get_or_create_template", new_callable=AsyncMock) as mock_tmpl, \
-         patch("app.services.evaluation.AgentRunner") as MockRunner:
+    with patch("app.services.agents.technical_analysis.run_technical_analysis",
+               new_callable=AsyncMock, side_effect=LLMError("boom")) as mock_tech, \
+         patch("app.services.agents.experience_analysis.run_experience_analysis", new_callable=AsyncMock), \
+         patch("app.services.agents.communication_analysis.run_communication_analysis", new_callable=AsyncMock):
 
-        mock_tmpl.return_value = MagicMock(id=str(uuid.uuid4()))
-        instance = AsyncMock()
-        instance.run = AsyncMock(side_effect=LLMError("boom"))
-        MockRunner.return_value = instance
+        with pytest.raises(LLMError, match="boom"):
+            await run_evaluation(db, str(uuid.uuid4()))
 
-        await run_evaluation(db, str(uuid.uuid4()))
-
-    assert db.commit.called
+        mock_tech.assert_awaited_once()
 
 
 @pytest.mark.asyncio
 async def test_run_evaluation_missing_attempt_returns_early() -> None:
-    """run_evaluation: attempt not found → returns without error."""
+    """run_evaluation: delegates to agents regardless — agents handle missing attempts."""
     from app.services.evaluation import run_evaluation
 
     db = _make_db()
-    db.get = AsyncMock(return_value=None)
 
-    # Should not raise
-    await run_evaluation(db, str(uuid.uuid4()))
-    assert not db.commit.called
+    with patch("app.services.agents.technical_analysis.run_technical_analysis", new_callable=AsyncMock) as mock_tech, \
+         patch("app.services.agents.experience_analysis.run_experience_analysis", new_callable=AsyncMock), \
+         patch("app.services.agents.communication_analysis.run_communication_analysis", new_callable=AsyncMock):
+
+        await run_evaluation(db, str(uuid.uuid4()))
+        mock_tech.assert_awaited_once()
 
 
 # ---------------------------------------------------------------------------
-# generate_report tests
+# generate_report tests  (now delegates to synthesis + roadmap agents)
 # ---------------------------------------------------------------------------
 
 @pytest.mark.asyncio
 async def test_generate_report_success() -> None:
-    """generate_report: ReportAgent success → InterviewReport READY."""
+    """generate_report: delegates to synthesis and roadmap agents."""
     from app.services.report import generate_report
 
-    output = ReportAgentOutput(
-        executive_summary="Strong candidate",
-        strengths=["Python", "DSA"],
-        areas_for_improvement=["System design"],
-        knowledge_gaps=["Distributed systems"],
-        recommendations=[
-            RecommendationItem(
-                competency_name="System Design",
-                recommendation_text="Study distributed systems",
-                rationale="Weak area",
-            )
-        ],
-    )
-
     db = _make_db()
-    mock_attempt = MagicMock()
-    mock_attempt.student_profile_id = str(uuid.uuid4())
-    db.get = AsyncMock(return_value=mock_attempt)
 
-    with patch("app.services.report.create_llm_adapter"), \
-         patch("app.services.report.get_or_create_template", new_callable=AsyncMock) as mock_tmpl, \
-         patch("app.services.report.AgentRunner") as MockRunner:
-
-        mock_tmpl.return_value = MagicMock(id=str(uuid.uuid4()))
-        instance = AsyncMock()
-        instance.run = AsyncMock(return_value=output)
-        MockRunner.return_value = instance
+    with patch("app.services.agents.synthesis.run_synthesis_step", new_callable=AsyncMock) as mock_synth, \
+         patch("app.services.agents.roadmap_feedback.run_roadmap_feedback", new_callable=AsyncMock) as mock_roadmap:
 
         await generate_report(db, str(uuid.uuid4()))
 
-    assert db.add.called
-    assert db.commit.called
+        mock_synth.assert_awaited_once()
+        mock_roadmap.assert_awaited_once()
 
 
 @pytest.mark.asyncio
 async def test_generate_report_llm_failure_marks_failed() -> None:
-    """generate_report: LLMError → report FAILED, commits."""
+    """generate_report: LLMError from synthesis propagates to caller."""
     from app.services.report import generate_report
 
     db = _make_db()
-    mock_attempt = MagicMock()
-    mock_attempt.student_profile_id = str(uuid.uuid4())
-    db.get = AsyncMock(return_value=mock_attempt)
 
-    with patch("app.services.report.create_llm_adapter"), \
-         patch("app.services.report.get_or_create_template", new_callable=AsyncMock) as mock_tmpl, \
-         patch("app.services.report.AgentRunner") as MockRunner:
+    with patch("app.services.agents.synthesis.run_synthesis_step",
+               new_callable=AsyncMock, side_effect=LLMError("fail")) as mock_synth, \
+         patch("app.services.agents.roadmap_feedback.run_roadmap_feedback", new_callable=AsyncMock):
 
-        mock_tmpl.return_value = MagicMock(id=str(uuid.uuid4()))
-        instance = AsyncMock()
-        instance.run = AsyncMock(side_effect=LLMError("fail"))
-        MockRunner.return_value = instance
+        with pytest.raises(LLMError, match="fail"):
+            await generate_report(db, str(uuid.uuid4()))
 
-        await generate_report(db, str(uuid.uuid4()))
-
-    assert db.commit.called
+        mock_synth.assert_awaited_once()
 
 
 # ---------------------------------------------------------------------------
@@ -499,7 +444,7 @@ async def test_get_responses_empty() -> None:
 
 @pytest.mark.asyncio
 async def test_arq_pipeline_job_calls_both() -> None:
-    """arq_worker.run_post_interview_pipeline calls run_evaluation then generate_report."""
+    """arq_worker.run_post_interview_pipeline calls all 5 agent functions."""
     import uuid as _uuid
 
     from app.workers.arq_worker import run_post_interview_pipeline
@@ -507,6 +452,7 @@ async def test_arq_pipeline_job_calls_both() -> None:
     mock_db_session = AsyncMock()
     mock_report = MagicMock()
     mock_report.report_status = "PENDING"
+    mock_report.report_payload = {}
     mock_result = MagicMock()
     mock_result.scalar_one_or_none.return_value = mock_report
     mock_db_session.execute = AsyncMock(return_value=mock_result)
@@ -518,12 +464,18 @@ async def test_arq_pipeline_job_calls_both() -> None:
     mock_ctx_mgr.__aexit__ = AsyncMock(return_value=False)
 
     with patch("app.database.async_session_factory", return_value=mock_ctx_mgr), \
-         patch("app.services.evaluation.run_evaluation", new_callable=AsyncMock) as mock_eval, \
-         patch("app.services.report.generate_report", new_callable=AsyncMock) as mock_report_fn:
+         patch("app.services.agents.technical_analysis.run_technical_analysis", new_callable=AsyncMock) as mock_tech, \
+         patch("app.services.agents.experience_analysis.run_experience_analysis", new_callable=AsyncMock) as mock_exp, \
+         patch("app.services.agents.communication_analysis.run_communication_analysis", new_callable=AsyncMock) as mock_comm, \
+         patch("app.services.agents.synthesis.run_synthesis_step", new_callable=AsyncMock) as mock_synth, \
+         patch("app.services.agents.roadmap_feedback.run_roadmap_feedback", new_callable=AsyncMock) as mock_roadmap:
         ctx: dict[str, int] = {"job_try": 1}
         await run_post_interview_pipeline(ctx, str(_uuid.uuid4()))
-        mock_eval.assert_awaited_once()
-        mock_report_fn.assert_awaited_once()
+        mock_tech.assert_awaited_once()
+        mock_exp.assert_awaited_once()
+        mock_comm.assert_awaited_once()
+        mock_synth.assert_awaited_once()
+        mock_roadmap.assert_awaited_once()
 
 
 @pytest.mark.asyncio
@@ -557,76 +509,64 @@ async def test_pipeline_not_enqueued_when_already_completed() -> None:
 
 @pytest.mark.asyncio
 async def test_weighted_score_stored_in_report_payload() -> None:
-    """generate_report stores overall_weighted_score = tech*0.98 + comm*0.02 in payload."""
-    from app.services.report import generate_report
+    """synthesis_step stores overall_weighted_score = tech*0.98 + comm*0.02 in candidate_profile."""
+    import json
 
-    output = ReportAgentOutput(
-        executive_summary="Good",
-        strengths=["Python"],
-        areas_for_improvement=["System design"],
-        knowledge_gaps=["Distributed"],
-    )
+    from app.services.agents.synthesis import run_synthesis_step
 
-    # Mock eval results with known scores
-    mock_tech_eval = MagicMock()
-    mock_tech_eval.id = str(uuid.uuid4())
-    mock_tech_eval.score = 80.0
+    tech_score = 80.0
+    comm_score = 50.0
+    behav_score = 65.0
+    expected = tech_score * 0.98 + comm_score * 0.02
 
-    mock_comm_eval = MagicMock()
-    mock_comm_eval.id = str(uuid.uuid4())
-    mock_comm_eval.score = 50.0
+    # LLM returns qualitative synthesis
+    llm_response = json.dumps({
+        "primary_strengths": ["Python"],
+        "primary_gaps": ["System design"],
+        "overall_assessment": "Strong candidate overall.",
+    })
 
-    db = _make_db()
-    mock_attempt = MagicMock()
-    mock_attempt.student_profile_id = str(uuid.uuid4())
-    db.get = AsyncMock(return_value=mock_attempt)
+    mock_report = MagicMock()
+    mock_report.report_payload = {
+        "technical_analysis": {
+            "overall_score": tech_score, "insufficient_evidence": False,
+            "notes": "", "dimensions": [],
+        },
+        "experience_analysis": {
+            "overall_score": behav_score, "insufficient_evidence": False,
+            "notes": "", "dimensions": [],
+        },
+        "communication_analysis": {
+            "overall_score": comm_score, "insufficient_evidence": False,
+            "speech_feedback_summary": "", "dimensions": [],
+        },
+    }
 
-    # execute calls: first → upsert existence check (None), second → tech eval, third → comm eval
-    call_count = 0
-    async def mock_execute(stmt: Any, *args: Any, **kwargs: Any) -> Any:
-        nonlocal call_count
-        call_count += 1
-        result = MagicMock()
-        if call_count == 1:
-            # upsert check: no existing report
-            result.scalar_one_or_none.return_value = None
-            result.scalars.return_value.all.return_value = []
-        elif call_count == 2:
-            result.scalar_one_or_none.return_value = mock_tech_eval
-            result.scalars.return_value.all.return_value = []
-        elif call_count == 3:
-            result.scalar_one_or_none.return_value = mock_comm_eval
-            result.scalars.return_value.all.return_value = []
-        else:
-            result.scalar_one_or_none.return_value = None
-            result.scalars.return_value.all.return_value = []
-        return result
+    mock_result = MagicMock()
+    mock_result.scalar_one_or_none.return_value = mock_report
 
-    db.execute = mock_execute
+    mock_db = _make_db()
+    mock_db.execute = AsyncMock(return_value=mock_result)
 
-    report_rows: list[Any] = []
+    mock_ctx_mgr = AsyncMock()
+    mock_ctx_mgr.__aenter__ = AsyncMock(return_value=mock_db)
+    mock_ctx_mgr.__aexit__ = AsyncMock(return_value=False)
 
-    def capture_add(obj: Any) -> None:
-        report_rows.append(obj)
-
-    db.add = capture_add
-
-    with patch("app.services.report.create_llm_adapter"), \
-         patch("app.services.report.get_or_create_template", new_callable=AsyncMock) as mock_tmpl, \
-         patch("app.services.report.AgentRunner") as MockRunner:
+    with patch("app.services.agents.synthesis.async_session_factory", return_value=mock_ctx_mgr), \
+         patch("app.services.agents.synthesis.create_llm_adapter") as mock_adapter_factory, \
+         patch("app.services.agents.synthesis.get_or_create_template",
+               new_callable=AsyncMock) as mock_tmpl:
 
         mock_tmpl.return_value = MagicMock(id=str(uuid.uuid4()))
-        instance = AsyncMock()
-        instance.run = AsyncMock(return_value=output)
-        MockRunner.return_value = instance
+        mock_adapter = MagicMock()
+        mock_adapter.complete = AsyncMock(return_value=(llm_response, {}))
+        mock_adapter_factory.return_value = mock_adapter
 
-        await generate_report(db, str(uuid.uuid4()))
+        await run_synthesis_step(str(uuid.uuid4()))
 
-    # Find the InterviewReport among added rows
-    from app.models.report import InterviewReport
-    report_obj = next((r for r in report_rows if isinstance(r, InterviewReport)), None)
-    assert report_obj is not None
-    assert report_obj.report_payload is not None
-    assert "overall_weighted_score" in report_obj.report_payload
-    expected = 80.0 * 0.98 + 50.0 * 0.02
-    assert abs(report_obj.report_payload["overall_weighted_score"] - expected) < 0.001
+    # After the call, mock_report.report_payload should have candidate_profile
+    new_payload = mock_report.report_payload
+    assert isinstance(new_payload, dict), "report_payload must be a dict after synthesis"
+    assert "candidate_profile" in new_payload, "candidate_profile must be in payload"
+    profile = new_payload["candidate_profile"]
+    assert abs(profile["overall_weighted_score"] - expected) < 0.001

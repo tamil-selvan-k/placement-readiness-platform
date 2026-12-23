@@ -1,6 +1,6 @@
 # Progress
  
-> **Last updated:** 2026-12-23T11:00:00Z
+> **Last updated:** 2026-12-23T14:00:00Z
 > **Updated by:** claude
 > **Platform version:** 0.15.8 | **SRS:** 1.3 | **Schema:** 1.3.2 | **Phase:** 15
 
@@ -15,9 +15,9 @@
 **Pending:**
 - Move transcription audio path through platform server (architecture compliance)
 
-### server — `0.15.8` — ARQ post-interview pipeline + resilience fixes
+### server — `0.15.8` — 4-agent post-interview pipeline (Phase A/B/C)
 **Tech:** Python FastAPI + SQLAlchemy 2.0 + Alembic + PyJWT + Redis + ARQ + httpx + boto3
-**Last change:** Migrated post-interview report pipeline to ARQ (async Redis job queue). interview_report stub now created synchronously before INTERVIEW_COMPLETE WS send so client never 404s. Added report_pipeline_worker as DB-poll recovery safety net for orphaned attempts. Fixed GC issue (task reference dropped), pipeline FAILED marking, duplicate guard (SELECT FOR UPDATE), recovery worker uuid/text type mismatch in JOIN. ARQ worker guards against FK violations from stale Redis jobs. report.py system prompt rewritten for real mentor-feel feedback anchored to specific interview moments. Docs: SRS §8/14/15/17, CLAUDE.md, schema_v1_3.dbml updated for 5-agent architecture + new learning_resource columns. 428 tests passing.
+**Last change:** Replaced 2-agent design with 4-agent pipeline: Phase A (parallel asyncio.gather) — TechnicalAnalysisAgent (max 8 turns, tools: get_technical_responses/get_coding_results/get_question_bank_items), ExperienceAnalysisAgent (max 6 turns, tools: get_behavioural_responses/get_resume_data), CommunicationAnalysisAgent (max 5 turns, tool: get_transcripts); Phase B — SynthesisStep (single LLM call, scoring formula hardcoded in Python: Overall=Tech×0.98+Comm×0.02, writes candidate_profile); Phase C — RoadmapAndFeedbackAgent (max 12 turns, tools: search_learning_resources/fetch_web_resources/store_fetched_resource/get_candidate_responses, finalizes report to READY). Each agent opens its own DB session. Idempotent via report_payload JSONB keys. EvaluationResult/EvaluationDimensionResult writes preserved. AgentRunner gains per-agent max_turns parameter. arq_worker rewritten for new pipeline. evaluation.py/report.py delegate to new agents, backward compat preserved. 428 tests passing, ruff+mypy clean.
 
 **Pending:**
 - GPU deployment config for transcription-service
@@ -102,3 +102,4 @@ Mon Dec 14 13:56:35 UTC 2026
 | 2026-12-21 | feat(client): skeleton loading screens — Skeleton.tsx component library + inline skeleton functions on all 29 data-fetching pages (student×8, trainer×9, admin×12). Uses React Query isLoading, respects blue/dark theme. 0 TS/ESLint errors. |
 | 2026-12-23 | feat(server): ARQ post-interview pipeline + resilience fixes — migrate asyncio.create_task to ARQ (Redis-backed job queue); report stub created synchronously before INTERVIEW_COMPLETE WS send (client never 404s); report_pipeline_worker DB-poll recovery safety net re-enqueues orphaned COMPLETED attempts every 15 min; fix duplicate guard swallowing retries (reset to PENDING on non-final retry); fix INTERVAL SQL param string-replace; fix ARQ worker FK guard for stale Redis jobs; fix uuid/text JOIN mismatch in recovery worker; rewrite report.py system prompt for real mentor-feel feedback anchored to candidate's exact words; update SRS §8/14/15/17, CLAUDE.md, schema_v1_3.dbml. 428 tests passing, ruff+mypy clean. |
 | 2026-12-21 | fix(e2e): strict mode violation in .or() locator chains — added .first() to compound locators in student-interview and trainer-groups specs so toBeVisible() doesn't fail when multiple elements match. |
+| 2026-12-23 | feat(server): 4-agent post-interview pipeline (Phase A/B/C) — TechnicalAnalysisAgent + ExperienceAnalysisAgent + CommunicationAnalysisAgent run in parallel (Phase A); SynthesisStep single LLM call with Python-computed scoring formula (Phase B); RoadmapAndFeedbackAgent with learning resource tools + report finalization (Phase C). AgentRunner gains per-agent max_turns. arq_worker rewritten. evaluation.py/report.py delegate to new agents (backward compat preserved). 428 tests passing, ruff+mypy clean on 126 files. |

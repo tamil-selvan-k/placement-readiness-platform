@@ -51,6 +51,7 @@ class AgentRunner:
         model: str,
         max_tokens: int,
         temperature: float,
+        max_turns: int = _MAX_AGENT_TURNS,
     ) -> None:
         self._db = db
         self._adapter = adapter
@@ -60,13 +61,14 @@ class AgentRunner:
         self._model = model
         self._max_tokens = max_tokens
         self._temperature = temperature
+        self._max_turns = max_turns
 
     async def run[T: BaseModel](self, messages: list[dict[str, Any]], output_model: type[T]) -> T:
         """Run the agent loop until a final answer or max turns exceeded."""
         messages = list(messages)
         all_messages = list(messages)
 
-        for turn in range(_MAX_AGENT_TURNS):
+        for turn in range(self._max_turns):
             agent_turn: AgentTurn = await self._adapter.complete_with_tools(
                 messages, self._tool_defs, self._model, self._max_tokens, self._temperature
             )
@@ -150,10 +152,10 @@ class AgentRunner:
             .values(
                 messages_history={
                     "messages": all_messages,
-                    "turns": _MAX_AGENT_TURNS,
+                    "turns": self._max_turns,
                     "aborted": True,
                 }
             )
         )
         await self._db.flush()
-        raise LLMError(f"Agent exceeded maximum turns ({_MAX_AGENT_TURNS})")
+        raise LLMError(f"Agent exceeded maximum turns ({self._max_turns})")
