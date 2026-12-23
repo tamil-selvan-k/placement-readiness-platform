@@ -648,7 +648,7 @@ async def _handle_response_submit(
     section_map = {s["section_code"]: s for s in plan.get("sections", [])}
     section_plan = section_map.get(question.section_code, {})
     max_per_q: int = section_plan.get("max_followups_per_question", 5)
-    max_per_s: int = section_plan.get("max_followups_per_section", 10)
+    max_per_s: int = section_plan.get("max_followups_per_section", 15)
     used_q = fu_per_q.get(str(root_question_id), 0)
     used_s = fu_per_s.get(question.section_code, 0)
 
@@ -662,12 +662,19 @@ async def _handle_response_submit(
                 delivered_question_text=question.question_text_snapshot,
             )
         except Exception as exc:
-            logger.exception("Follow-up generation failed for attempt %s", attempt_id)
-            from app.config import get_settings as _get_settings
-            _fu_detail = str(exc) if _get_settings().ENVIRONMENT in ("development", "test") else "Failed to generate follow-up"
-            await _send_error(ws, "FOLLOW_UP_FAILED", _fu_detail)
-            # IMPORTANT-2: do NOT return here — fall through to advance the interview so it
-            # is never left permanently stuck with no question in flight.
+            # "No planned questions remaining" is a natural end-of-interview event,
+            # not a system error — don't send FOLLOW_UP_FAILED to the client for it.
+            from app.exceptions import ValidationError as _AppValidationError
+            if not isinstance(exc, _AppValidationError):
+                logger.exception("Follow-up generation failed for attempt %s", attempt_id)
+                from app.config import get_settings as _get_settings
+                _fu_detail = str(exc) if _get_settings().ENVIRONMENT in ("development", "test") else "Failed to generate follow-up"
+                await _send_error(ws, "FOLLOW_UP_FAILED", _fu_detail)
+            else:
+                logger.info(
+                    "No planned questions remaining for attempt %s — advancing/completing", attempt_id
+                )
+            # do NOT return here — fall through to advance/complete the interview
         else:
             # Follow-up generated successfully — deliver it and return.
             if delivered.parent_interview_question_id is not None:
@@ -764,6 +771,9 @@ async def _handle_repeat_question(
 
 
 # Phrases that indicate the candidate wants the question repeated, not an actual answer.
+# These are anchored to the START of the message and only trigger for short messages
+# (≤ 120 chars) to avoid false-positives on real answers like
+# "I didn't understand why the algorithm is O(n log n)..."
 _REPEAT_PATTERNS: tuple[str, ...] = (
     "can you repeat",
     "could you repeat",
@@ -772,22 +782,26 @@ _REPEAT_PATTERNS: tuple[str, ...] = (
     "repeat the question",
     "say that again",
     "say it again",
-    "pardon",
-    "come again",
-    "didn't catch",
-    "didn't hear",
+    "can you say that again",
     "can't hear",
-    "i didn't understand",
     "can you rephrase",
     "could you rephrase",
     "what was the question",
+    "what is the question",
 )
 
 
 def _is_repeat_intent(text: str) -> bool:
-    """Return True when the response text is clearly a repeat/clarify request."""
-    normalised = text.strip().lower()
-    return any(pat in normalised for pat in _REPEAT_PATTERNS)
+    """Return True when the response text is clearly a repeat/clarify request.
+
+    Only fires for short messages (≤ 120 chars) that START with a repeat phrase,
+    so real answers that happen to contain these words are not misclassified.
+    """
+    stripped = text.strip()
+    if len(stripped) > 120:
+        return False
+    normalised = stripped.lower()
+    return any(normalised.startswith(pat) for pat in _REPEAT_PATTERNS)
 
 
 async def _handle_clarification_request(
