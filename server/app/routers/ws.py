@@ -27,11 +27,15 @@ from app.models.enums import (
     InterviewEventCategory,
     InterviewQuestionSource,
     InterviewQuestionStatus,
+    ReportSnapshotStatus,
+    ReportStatus,
 )
 from app.models.identity import AppUser, StudentProfile
 from app.models.interview import InterviewAttempt, InterviewQuestion
+from app.models.report import InterviewReport
 from app.services import interviews as svc
 from app.services.interview_state import InterviewStateManager
+from app.workers.arq_pool import get_arq_pool
 
 logger = logging.getLogger(__name__)
 
@@ -46,6 +50,7 @@ _active_ws: dict[uuid.UUID, tuple[WebSocket, str]] = {}
 
 # Maps (attempt_id, question_id_str) → asyncio.Task  — per-question timers (§8.3)
 _question_timers: dict[tuple[uuid.UUID, str], "asyncio.Task[None]"] = {}
+
 
 _WS_LOCK_KEY_PREFIX = "ws:lock:"
 _WS_LOCK_TTL = 7200    # 2 hours
@@ -405,6 +410,38 @@ async def _complete_interview(
             )
             return
 
+    # Bug 2 fix: create report stub BEFORE sending INTERVIEW_COMPLETE so the
+    # client never hits a 404 on /reports/{attempt_id}.  Uses the same DB
+    # session; transition_attempt already committed, so this is a fresh tx.
+    if transitioned:
+        try:
+            existing_report = (
+                await db.execute(
+                    select(InterviewReport).where(
+                        InterviewReport.interview_attempt_id == str(attempt_id)
+                    )
+                )
+            ).scalar_one_or_none()
+            if existing_report is None:
+                db.add(
+                    InterviewReport(
+                        id=str(uuid.uuid4()),
+                        interview_attempt_id=str(attempt_id),
+                        report_status=ReportStatus.PENDING,
+                        snapshot_status=ReportSnapshotStatus.DRAFT,
+                        version_number=1,
+                    )
+                )
+                await db.commit()
+        except Exception as _stub_exc:  # noqa: BLE001
+            # Fail-open: INTERVIEW_COMPLETE must still be delivered.
+            # The recovery worker will create the stub within 15 minutes.
+            logger.error(
+                "ws: failed to create report stub for attempt %s: %s — "
+                "recovery worker will retry within 15 minutes",
+                attempt_id, _stub_exc,
+            )
+
     now = datetime.now(UTC)
     await _send_json(
         ws,
@@ -426,50 +463,26 @@ async def _complete_interview(
             idempotency_key=f"ic-{attempt_id}",
         )
 
-    # Only fire the pipeline once — when this call actually performed the transition.
+    # Enqueue the pipeline job via ARQ. ARQ persists the job in Redis so it
+    # survives a server restart; the recovery worker (report_pipeline_worker.py)
+    # re-enqueues if Redis drops it before the ARQ worker picks it up.
     if transitioned:
-        asyncio.create_task(_run_post_interview_pipeline(str(attempt_id)))
-
-
-async def _run_post_interview_pipeline(attempt_id: str) -> None:
-    """Run EvaluationAgent then ReportAgent after interview COMPLETED."""
-    import uuid as _uuid
-
-    from sqlalchemy import select as _select
-
-    from app.database import async_session_factory
-    from app.models.enums import ReportSnapshotStatus, ReportStatus
-    from app.models.report import InterviewReport
-    from app.services.evaluation import run_evaluation
-    from app.services.report import generate_report
-
-    try:
-        # Create stub report immediately so the page shows "GENERATING" instead of 404
-        async with async_session_factory() as db:
-            existing = (await db.execute(
-                _select(InterviewReport).where(
-                    InterviewReport.interview_attempt_id == attempt_id
-                )
-            )).scalar_one_or_none()
-            if existing is None:
-                db.add(InterviewReport(
-                    id=str(_uuid.uuid4()),
-                    interview_attempt_id=attempt_id,
-                    report_status=ReportStatus.GENERATING,
-                    snapshot_status=ReportSnapshotStatus.DRAFT,
-                    version_number=1,
-                ))
-                await db.commit()
-
-        async with async_session_factory() as db:
-            await run_evaluation(db, attempt_id)
-        async with async_session_factory() as db:
-            await generate_report(db, attempt_id)
-    except Exception as exc:
-        logger.error(
-            "Post-interview pipeline failed for attempt %s: %s",
-            attempt_id, exc, exc_info=True,
-        )
+        try:
+            pool = await get_arq_pool()
+            # job_id = attempt_id deduplicates: re-enqueuing the same attempt
+            # is a no-op if the job is already queued or running.
+            await pool.enqueue_job(
+                "run_post_interview_pipeline",
+                str(attempt_id),
+                _job_id=f"pipeline:{attempt_id}",
+            )
+            logger.info("Pipeline job enqueued for attempt %s", attempt_id)
+        except Exception as exc:
+            logger.error(
+                "Failed to enqueue pipeline job for attempt %s: %s — "
+                "recovery worker will retry within 15 minutes",
+                attempt_id, exc,
+            )
 
 
 # ---------------------------------------------------------------------------
@@ -894,7 +907,7 @@ async def _listen_for_kick(
     finally:
         with contextlib.suppress(Exception):
             await pubsub.unsubscribe(channel)
-            await pubsub.aclose()
+            await pubsub.aclose()  # type: ignore[no-untyped-call]
 
 
 # ---------------------------------------------------------------------------

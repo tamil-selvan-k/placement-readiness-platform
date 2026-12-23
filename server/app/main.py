@@ -27,23 +27,37 @@ _VERSION = "0.5.0"
 async def lifespan(application: FastAPI) -> AsyncGenerator[None, None]:
     """Application lifespan: start background tasks on startup, cancel on shutdown."""
     from app.services.memory_lifecycle import ensure_memory_tables
+    from app.workers.arq_pool import close_arq_pool, get_arq_pool
     from app.workers.outbox_worker import run_outbox_worker
+    from app.workers.report_pipeline_worker import run_report_pipeline_worker
     from app.workers.scan_worker import run_scan_worker
 
     # Ensure interview memory tables exist (fail-open — does not block startup).
     await ensure_memory_tables()
 
+    # Initialise ARQ pool early so ws.py can enqueue jobs immediately.
+    # Fails open — if Redis is unavailable the pool creation is retried lazily
+    # on first enqueue; the recovery worker acts as a safety net in that case.
+    with suppress(Exception):
+        await get_arq_pool()
+
     outbox_task = asyncio.create_task(run_outbox_worker(), name="outbox-worker")
     scan_task = asyncio.create_task(run_scan_worker(), name="scan-worker")
+    pipeline_task = asyncio.create_task(run_report_pipeline_worker(), name="report-pipeline-worker")
 
     yield  # --- application is running ---
 
     outbox_task.cancel()
     scan_task.cancel()
+    pipeline_task.cancel()
     with suppress(asyncio.CancelledError):
         await outbox_task
     with suppress(asyncio.CancelledError):
         await scan_task
+    with suppress(asyncio.CancelledError):
+        await pipeline_task
+
+    await close_arq_pool()
 
     # Close any persistent LLM adapter HTTP clients
     from app.services.llm import _adapter_registry

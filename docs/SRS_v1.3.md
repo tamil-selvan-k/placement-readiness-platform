@@ -414,23 +414,76 @@ Example — Database systems: explain indexing; unnecessary indexes; diagnosing 
 
 Each question associated with: question ID, technology, core concept, difficulty, expected answer criteria, evaluation rubric, common misconceptions, competency mapping.
 
-## 8.5 Coding assessment
+## 8.5 Post-interview agentic pipeline
+
+After the interview reaches COMPLETED status, a five-agent pipeline runs asynchronously to produce the report. Agentic behaviour is **only used post-interview** — never during an active session.
+
+**Three phases:**
+
+**Phase A — Parallel analysis (three agents run concurrently):**
+
+- **TechnicalAnalysisAgent** — calls tools to retrieve technical responses, coding results, and expected-answer criteria from the question bank. Performs multi-turn reasoning to identify per-topic knowledge gaps, surface specific response excerpts that reveal each gap, and assign evidence-backed depth scores. Does not assign a final numeric score — analysis only. Max 8 turns.
+- **ExperienceAnalysisAgent** — retrieves project, internship, and behavioural responses alongside resume data. Evaluates quality of ownership claimed versus demonstrated, specificity of contributions, and flags inconsistencies between stated experience and interview answers. Max 6 turns.
+- **CommunicationAnalysisAgent** — retrieves transcripts and raw speech feedback. Assesses clarity, structured thinking, filler-word rate, confidence versus hedging, and identifies specific sentence examples of each finding. Max 5 turns.
+
+Each Phase A agent writes its structured output into `interview_report.report_payload` JSONB under its analysis key.
+
+**Phase B — Synthesis (single LLM call, no tool loop):**
+
+**SynthesisAgent** reads all three Phase A outputs from `report_payload` and constructs a holistic `CandidateProfile` — a unified picture of where knowledge is strong and weak, how experience quality relates to technical gaps, and whether communication masks or amplifies technical issues. Writes the profile back to `report_payload["candidate_profile"]`. Runs as a single LLM completion, not an agent loop, since no tool calls are needed.
+
+**Phase C — Roadmap and feedback (one agent):**
+
+**RoadmapAndFeedbackAgent** reads the `CandidateProfile` and the role's competency framework. It performs DB-first resource lookup (`search_learning_resources`); if fewer than two results exist for a knowledge gap it calls `fetch_web_resources`; internet-fetched results are written back to the `learning_resource` table (tagged `source=WEB_FETCHED`, institution-scoped) so future students benefit. It produces:
+
+- An ordered roadmap of improvement steps with resources per step
+- Human mentor feedback — written as a senior engineer who conducted this specific interview, not a generic summary
+
+**Mentor feedback contract:** Every feedback item must reference a specific moment from the interview using the candidate's exact words. The pattern is: *"When you answered [question], you said '[exact quote]' — this revealed [gap]. Here is how to think about it differently: [correction]. This matters because [consequence]."* Generic observations, unanchored to a specific interview exchange, are not permitted. The feedback must tell the candidate precisely where they failed, why it matters, and what to do next.
+
+The pipeline produces the following `report_payload` structure:
+
+```json
+{
+  "candidate_profile": { ... },
+  "mentor_feedback": [
+    {
+      "gap_title": "Event loop understanding",
+      "moment": "When asked about async execution you said 'it runs in background threads'",
+      "why_wrong": "...",
+      "correct_mental_model": "...",
+      "how_to_fix": "...",
+      "resources": [{ "title": "...", "url": "..." }]
+    }
+  ],
+  "roadmap": [ ... ],
+  "executive_summary": "...",
+  "strengths": [ ... ],
+  "areas_for_improvement": [ ... ]
+}
+```
+
+**Report status lifecycle:** A stub `interview_report` row is created synchronously in the same database transaction that transitions the attempt to COMPLETED, **before** the `INTERVIEW_COMPLETE` WebSocket message is sent to the client. This guarantees the client never receives a 404 when it navigates to the report page. Status progresses: `PENDING` (stub created) → `GENERATING` (worker picks it up) → `READY` or `FAILED`.
+
+**Worker model:** The pipeline runs inside an in-process `report_pipeline_worker` background asyncio task, registered in the FastAPI lifespan alongside `scan_worker` and `outbox_worker`. It polls the database every 10 seconds with `SELECT FOR UPDATE SKIP LOCKED` to pick up PENDING reports. On startup and every 15 minutes it also runs a recovery query to re-queue any COMPLETED attempts that have no report row or are stuck in PENDING/GENERATING — this covers reports dropped by a previous server restart.
+
+## 8.6 Coding assessment
 
 Provided through the company's internal coding platform. Requirements: retrieve role-appropriate questions, display problem statements and constraints, provide supported languages, provide integrated coding editor, submit code through external API, execute code, evaluate test cases, return execution results, record coding performance, include coding evidence in final report. The coding platform remains independent.
 
-## 8.6 System design
+## 8.7 System design
 
 Initial release: ask predefined or controlled AI-generated system-design questions; evaluate architectural understanding, database selection, caching and scalability, API design, fault tolerance, trade-offs and reasoning.
 
 Phase 2: introduce interactive system-design canvas for drawing and designing systems; allow components and connections; evaluate architecture diagrams; allow candidates to explain design decisions.
 
-## 8.7 Behavioural evaluation
+## 8.8 Behavioural evaluation
 
 Evaluate: ownership, collaboration, conflict resolution, decision-making, problem handling, situational reasoning, STAR response structure, lessons learned.
 
 Reported separately. Contribution to overall score must be explicitly defined in the scoring rubric.
 
-## 8.8 Final evaluation
+## 8.9 Final evaluation
 
 Consolidate: technical fundamentals, core concepts, practical technical knowledge, coding results, projects and internships, system design, behavioural assessment, communication. Generate final evidence-backed report.
 
@@ -579,7 +632,9 @@ Phase 2 or later: optional webcam monitoring, optional screen monitoring, explic
 
 ## 14.1 Individual student report
 
-Include: student information, institution and session references, interview information, target job role, overall readiness score, technical readiness score, communication score, technology-wise breakdown, core-concept evaluation, coding performance, project and internship evaluation, system-design evaluation where applicable, behavioural assessment, strengths, weaknesses, knowledge gaps, evidence references, improvement recommendations, recommended learning resources, speech feedback, interview date and duration.
+Report generation is asynchronous. When an interview ends, a stub report row is created immediately (status `PENDING`) before the platform notifies the client. A background worker then runs the five-agent analysis pipeline and transitions the status through `GENERATING` to `READY` (or `FAILED` after three unsuccessful attempts). The platform displays a "Your report is being prepared" screen while status is `PENDING` or `GENERATING`, and loads the full report once status is `READY`. If generation fails, the platform shows a failure message and advises the student to contact support.
+
+Include: student information, institution and session references, interview information, target job role, overall readiness score, technical readiness score, communication score, technology-wise breakdown, core-concept evaluation, coding performance, project and internship evaluation, system-design evaluation where applicable, behavioural assessment, strengths, weaknesses, knowledge gaps, evidence references, improvement recommendations, recommended learning resources, mentor feedback (anchored to specific interview moments — see §8.5), speech feedback, interview date and duration.
 
 ## 14.2 Downloadable reports
 
@@ -623,7 +678,7 @@ Must not contain institution-wide management or institution-wide reports.
 
 ## 15.3 Student dashboard
 
-Display: profile completion, institution association, resume status, target job role, available self-service credits, upcoming assigned interviews, self-service interview creation, interview history, latest report, technical readiness trends, communication progress, knowledge gaps, recommended learning resources, credit requests and their status.
+Display: profile completion, institution association, resume status, target job role, available self-service credits, upcoming assigned interviews, self-service interview creation, interview history, latest report (if status is `PENDING` or `GENERATING` show "Report being prepared" with the interview date; link to the report page once status is `READY`), technical readiness trends, communication progress, knowledge gaps, recommended learning resources, credit requests and their status.
 
 ---
 
@@ -647,11 +702,13 @@ Assigned interviews must be institution-funded and must not consume student self
 
 # 17. Personalised learning and improvement
 
-After each interview, identify specific areas requiring improvement.
+After each interview, the post-interview pipeline (§8.5) identifies specific areas requiring improvement and constructs a personalised roadmap.
 
-For every identified gap: identify the weak concept, explain why it was marked weak, reference the candidate's answer, recommend learning material, recommend relevant practice questions, suggest a suitable next assessment.
+For every identified gap: identify the weak concept, explain precisely why it was marked weak by referencing the candidate's exact words from the interview, recommend learning material, recommend relevant practice questions, suggest a suitable next assessment.
 
-Track whether the student improves in previously weak areas. Recommendations must be relevant to the target role and actual assessment evidence.
+**Resource selection:** The platform first searches its curated `learning_resource` library filtered by the relevant competency IDs and difficulty level. If fewer than two suitable resources exist for a gap, the `RoadmapAndFeedbackAgent` fetches resources from the internet, validates each URL is reachable, and stores valid results back into the `learning_resource` table tagged as `WEB_FETCHED` and scoped to the student's institution (or platform-wide if institution-agnostic). This means the resource library grows automatically over time and future students benefit from resources found for earlier cohorts.
+
+Track whether the student improves in previously weak areas across multiple interview attempts. Recommendations must be relevant to the target role and grounded in actual assessment evidence from the specific interview — generic advice not tied to an observed answer is not permitted.
 
 ---
 

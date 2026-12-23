@@ -1,8 +1,8 @@
 # Progress
  
-> **Last updated:** 2026-12-21T23:00:00Z
+> **Last updated:** 2026-12-23T11:00:00Z
 > **Updated by:** claude
-> **Platform version:** 0.15.7 | **SRS:** 1.3 | **Schema:** 1.3.1 | **Phase:** 15
+> **Platform version:** 0.15.8 | **SRS:** 1.3 | **Schema:** 1.3.2 | **Phase:** 15
 
 ---
 
@@ -15,12 +15,13 @@
 **Pending:**
 - Move transcription audio path through platform server (architecture compliance)
 
-### server — `0.15.7` — file upload + AV scan fixes + resume profile linkage
-**Tech:** Python FastAPI + SQLAlchemy 2.0 + Alembic + PyJWT + Redis + httpx + boto3
-**Last change:** Three file-system fixes: (1) get_download_url returns None for PENDING/FAILED files instead of raising — prevents 422 on file list when any file has pending scan; (2) upload_file (legacy POST /files/upload) now publishes outbox event so AV scan worker picks up files uploaded via multipart path; (3) confirm_upload and upload_file both now set student_profile.resume_file_asset_id when a resume-looking file is confirmed. StudentProfileResponse schema gained resume_file_asset_id field. scan_worker: after max retries scan_processed_at is now set to properly close the outbox row. 347 tests passing, ruff+mypy clean.
+### server — `0.15.8` — ARQ post-interview pipeline + resilience fixes
+**Tech:** Python FastAPI + SQLAlchemy 2.0 + Alembic + PyJWT + Redis + ARQ + httpx + boto3
+**Last change:** Migrated post-interview report pipeline to ARQ (async Redis job queue). interview_report stub now created synchronously before INTERVIEW_COMPLETE WS send so client never 404s. Added report_pipeline_worker as DB-poll recovery safety net for orphaned attempts. Fixed GC issue (task reference dropped), pipeline FAILED marking, duplicate guard (SELECT FOR UPDATE), recovery worker uuid/text type mismatch in JOIN. ARQ worker guards against FK violations from stale Redis jobs. report.py system prompt rewritten for real mentor-feel feedback anchored to specific interview moments. Docs: SRS §8/14/15/17, CLAUDE.md, schema_v1_3.dbml updated for 5-agent architecture + new learning_resource columns. 428 tests passing.
 
 **Pending:**
 - GPU deployment config for transcription-service
+- Redis AOF persistence configuration for production
 
 ### transcription-service — `0.3.1` — lint fixes
 **Tech:** Python FastAPI + faster-whisper (CTranslate2)
@@ -99,4 +100,5 @@ Mon Dec 14 13:56:35 UTC 2026
 | 2026-12-21 | fix(files): get_download_url returns None for PENDING/FAILED instead of raising — prevents 422 on file list when any file has pending/failed scan. upload_file now publishes outbox event so AV scanner picks up legacy-path uploads. confirm_upload + upload_file both set student_profile.resume_file_asset_id on resume files. scan_worker: scan_processed_at set after max retries to properly close outbox row. StudentProfileResponse gains resume_file_asset_id. 347 tests passing, ruff+mypy clean. |
 | 2026-12-21 | feat(client): toast notification system — sonner installed, Toast.tsx rewritten as sonner wrapper; success/error toasts across useFiles, useProfile, useAuth, useInterviews, useAdmin, useTrainer, useCredits, useGroupMemberships, useJobTarget. Resume file card on StudentProfile (latest clean resume + download link). NewInterviewPage: optional resume upload step (skippable). 0 TS/ESLint errors. |
 | 2026-12-21 | feat(client): skeleton loading screens — Skeleton.tsx component library + inline skeleton functions on all 29 data-fetching pages (student×8, trainer×9, admin×12). Uses React Query isLoading, respects blue/dark theme. 0 TS/ESLint errors. |
+| 2026-12-23 | feat(server): ARQ post-interview pipeline + resilience fixes — migrate asyncio.create_task to ARQ (Redis-backed job queue); report stub created synchronously before INTERVIEW_COMPLETE WS send (client never 404s); report_pipeline_worker DB-poll recovery safety net re-enqueues orphaned COMPLETED attempts every 15 min; fix duplicate guard swallowing retries (reset to PENDING on non-final retry); fix INTERVAL SQL param string-replace; fix ARQ worker FK guard for stale Redis jobs; fix uuid/text JOIN mismatch in recovery worker; rewrite report.py system prompt for real mentor-feel feedback anchored to candidate's exact words; update SRS §8/14/15/17, CLAUDE.md, schema_v1_3.dbml. 428 tests passing, ruff+mypy clean. |
 | 2026-12-21 | fix(e2e): strict mode violation in .or() locator chains — added .first() to compound locators in student-interview and trainer-groups specs so toBeVisible() doesn't fail when multiple elements match. |

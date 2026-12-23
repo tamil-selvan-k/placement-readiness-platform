@@ -18,7 +18,7 @@ from app.exceptions import ForbiddenError, UnauthorizedError
 @lru_cache
 def _get_redis_pool() -> aioredis.Redis:
     settings = get_settings()
-    return aioredis.from_url(settings.REDIS_URL, decode_responses=True)
+    return aioredis.from_url(settings.REDIS_URL, decode_responses=True)  # type: ignore[no-untyped-call, no-any-return]
 
 
 async def get_redis() -> aioredis.Redis:

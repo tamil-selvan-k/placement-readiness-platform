@@ -353,6 +353,11 @@ Enum resource_type {
   OTHER
 }
 
+Enum learning_resource_source {
+  CURATED
+  WEB_FETCHED
+}
+
 Enum report_status {
   PENDING
   GENERATING
@@ -1473,6 +1478,9 @@ Table learning_resource {
   difficulty_level difficulty_level
   estimated_minutes int
   is_active boolean [not null, default: true]
+  source learning_resource_source [not null, default: 'CURATED']
+  institution_id uuid [ref: > institution.id]
+  fetched_at timestamptz
   embedding vector
   embedding_model varchar(120)
   created_at timestamptz [not null, default: `now()`]
@@ -1480,6 +1488,7 @@ Table learning_resource {
 
   indexes {
     (resource_type, difficulty_level, is_active)
+    (source, institution_id)
   }
 }
 

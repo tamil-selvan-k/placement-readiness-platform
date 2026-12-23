@@ -494,54 +494,57 @@ async def test_get_responses_empty() -> None:
 
 
 # ---------------------------------------------------------------------------
-# _run_post_interview_pipeline smoke test
+# ARQ pipeline job smoke test
 # ---------------------------------------------------------------------------
 
 @pytest.mark.asyncio
-async def test_run_post_interview_pipeline_calls_both() -> None:
-    """_run_post_interview_pipeline calls run_evaluation then generate_report."""
+async def test_arq_pipeline_job_calls_both() -> None:
+    """arq_worker.run_post_interview_pipeline calls run_evaluation then generate_report."""
+    import uuid as _uuid
 
-    with patch("app.services.evaluation.run_evaluation", new_callable=AsyncMock) as mock_eval, \
-         patch("app.services.report.generate_report", new_callable=AsyncMock) as mock_report, \
-         patch("app.database.async_session_factory") as mock_factory:
+    from app.workers.arq_worker import run_post_interview_pipeline
 
-        mock_ctx = AsyncMock()
-        mock_ctx.__aenter__ = AsyncMock(return_value=AsyncMock())
-        mock_ctx.__aexit__ = AsyncMock(return_value=False)
-        mock_factory.return_value = mock_ctx
+    mock_db_session = AsyncMock()
+    mock_report = MagicMock()
+    mock_report.report_status = "PENDING"
+    mock_result = MagicMock()
+    mock_result.scalar_one_or_none.return_value = mock_report
+    mock_db_session.execute = AsyncMock(return_value=mock_result)
+    mock_db_session.commit = AsyncMock()
+    mock_db_session.add = MagicMock()
 
-        # Import actual functions to patch properly at the right module level
-        with patch("app.routers.ws.run_evaluation", mock_eval, create=True), \
-             patch("app.routers.ws.generate_report", mock_report, create=True):
-            pass  # pipeline imports locally, so we just ensure no crash
+    mock_ctx_mgr = AsyncMock()
+    mock_ctx_mgr.__aenter__ = AsyncMock(return_value=mock_db_session)
+    mock_ctx_mgr.__aexit__ = AsyncMock(return_value=False)
+
+    with patch("app.database.async_session_factory", return_value=mock_ctx_mgr), \
+         patch("app.services.evaluation.run_evaluation", new_callable=AsyncMock) as mock_eval, \
+         patch("app.services.report.generate_report", new_callable=AsyncMock) as mock_report_fn:
+        ctx: dict[str, int] = {"job_try": 1}
+        await run_post_interview_pipeline(ctx, str(_uuid.uuid4()))
+        mock_eval.assert_awaited_once()
+        mock_report_fn.assert_awaited_once()
 
 
 @pytest.mark.asyncio
-async def test_pipeline_not_fired_when_already_completed() -> None:
-    """_complete_interview must NOT spawn a second pipeline task if the attempt
-    is already COMPLETED (i.e. _transitioned is False)."""
-    import asyncio
+async def test_pipeline_not_enqueued_when_already_completed() -> None:
+    """_complete_interview must NOT enqueue a pipeline job if the attempt
+    is already COMPLETED (i.e. transitioned is False)."""
     from unittest.mock import AsyncMock, MagicMock, patch
 
-    tasks_created: list[Any] = []
-    original_create_task = asyncio.create_task
+    enqueue_calls: list[Any] = []
 
-    def capture_create_task(coro: Any, **kwargs: Any) -> Any:
-        tasks_created.append(coro)
-        # Cancel immediately so we don't actually run the pipeline
-        t = original_create_task(coro, **kwargs)
-        t.cancel()
-        return t
+    mock_pool = AsyncMock()
+    mock_pool.enqueue_job = AsyncMock(side_effect=lambda *a, **kw: enqueue_calls.append(a))
 
-    # Build enough mock infrastructure for _complete_interview to run
     mock_ws = AsyncMock()
     mock_db = AsyncMock()
     mock_state_manager = MagicMock()
     mock_attempt_id = uuid.uuid4()
 
     with patch("app.routers.ws.svc") as mock_svc, \
-         patch("asyncio.create_task", side_effect=capture_create_task):
-        # Simulate attempt already COMPLETED → transition is skipped
+         patch("app.routers.ws.get_arq_pool", new_callable=AsyncMock, return_value=mock_pool):
+        # Simulate attempt already COMPLETED → transition is skipped → no enqueue
         mock_svc.get_attempt = AsyncMock(return_value=MagicMock(attempt_status="COMPLETED"))
         mock_svc.transition_attempt = AsyncMock()
         mock_svc.record_event = AsyncMock()
@@ -549,7 +552,7 @@ async def test_pipeline_not_fired_when_already_completed() -> None:
         from app.routers.ws import _complete_interview
         await _complete_interview(mock_ws, mock_db, mock_state_manager, mock_attempt_id)
 
-    assert len(tasks_created) == 0, "Pipeline must not fire when attempt was already COMPLETED"
+    assert len(enqueue_calls) == 0, "Pipeline must not be enqueued when attempt was already COMPLETED"
 
 
 @pytest.mark.asyncio

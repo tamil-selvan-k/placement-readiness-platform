@@ -32,14 +32,17 @@ pnpm exec eslint src/                                   # lint (config via react
 ```bash
 cd server
 source .venv/bin/activate
-uvicorn main:app --reload --port 8000   # dev server
-python -m pytest tests/ -v              # run all tests
-python -m pytest tests/test_main.py -v  # single file
-ruff check .                            # lint
-ruff check . --fix                      # lint + auto-fix
-mypy .                                  # type-check
+uvicorn main:app --reload --port 8000              # dev server (requires PostgreSQL + Redis)
+arq app.workers.arq_worker.WorkerSettings          # ARQ job worker — must run alongside uvicorn
+python -m pytest tests/ -v                         # run all tests
+python -m pytest tests/test_main.py -v             # single file
+ruff check .                                       # lint
+ruff check . --fix                                 # lint + auto-fix
+mypy .                                             # type-check
 ```
 Dev dependencies: `pip install -r dev-requirements.txt`
+
+> **Note:** The ARQ worker is a separate process from the web server. Both must be running for post-interview report generation to work. The ARQ worker requires Redis — set `REDIS_URL` in `server/.env` before starting.
 
 ### transcription-service/
 ```bash
@@ -122,18 +125,78 @@ Runtime targets **Python 3.12**. Use `datetime.now(UTC)` (`from datetime import 
 
 Agentic LLM behaviour is **only used post-interview** — never during an active interview session.
 
-**Two agents, sequential:**
+**Five agents in three phases:**
 
 ```
 attempt COMPLETED
-  → EvaluationAgent   (tools: get_responses, get_coding_results, get_transcripts)
-  → Python formula    ((Tech × 0.98) + (Comm × 0.02)) — never delegated to LLM
-  → ReportAgent       (tools: get_evaluation_summary, search_learning_resources)
-  → InterviewReport READY
+  │
+  [sync, in _complete_interview() BEFORE INTERVIEW_COMPLETE WS send]
+  └─ create interview_report stub (report_status=PENDING) — INSERT ON CONFLICT DO NOTHING
+  │
+  INTERVIEW_COMPLETE → client
+  │
+  [report_pipeline_worker picks up PENDING report, sets GENERATING]
+  │
+  Phase A — parallel (asyncio.gather):
+  ├─ TechnicalAnalysisAgent   (tools: get_candidate_responses, get_coding_results,
+  │                             get_question_bank_items — max 8 turns)
+  ├─ ExperienceAnalysisAgent  (tools: get_candidate_responses, get_resume_data
+  │                             — max 6 turns)
+  └─ CommunicationAnalysisAgent (tools: get_transcripts, get_speech_feedback_raw
+                                  — max 5 turns)
+  │  each writes output into report_payload JSONB under its analysis key
+  │
+  Phase B — single LLM call (no tool loop):
+  └─ SynthesisAgent  reads 3 Phase A outputs → writes report_payload["candidate_profile"]
+  │
+  Python formula: Overall = (Technical × 0.98) + (Communication × 0.02)
+  — never delegated to LLM
+  │
+  Phase C:
+  └─ RoadmapAndFeedbackAgent  (tools: search_learning_resources [DB-first],
+                                fetch_web_resources [fallback if < 2 DB hits],
+                                store_fetched_resource [caches web → learning_resource]
+                                — max 12 turns)
+  │  writes report_payload["mentor_feedback"], roadmap, strengths, areas_for_improvement
+  │
+  report_status → READY  (or FAILED after 3 attempts)
+```
+
+**Stub creation timing (critical):** The `interview_report` stub row is created **synchronously** inside `_complete_interview()`, in the same DB session that transitions the attempt to COMPLETED, **before** the `INTERVIEW_COMPLETE` WebSocket message is sent. This guarantees the client never receives a 404 when it navigates to the report page. Uses `INSERT ON CONFLICT (interview_attempt_id) DO NOTHING` for idempotency.
+
+**Worker model — `report_pipeline_worker` (`app/workers/report_pipeline_worker.py`):**
+- In-process asyncio background task, registered in FastAPI lifespan alongside `scan_worker` and `outbox_worker`
+- Polls DB every 10 s with `SELECT FOR UPDATE SKIP LOCKED` for PENDING reports
+- Recovery query runs at startup and every 15 min: finds COMPLETED attempts with no report row or stuck PENDING/GENERATING for > 10 min; re-queues them
+- Phase A agents dispatched with `asyncio.gather` for concurrency; Phase B and C run sequentially after Phase A completes
+- On unrecoverable failure (attempt_count ≥ 3): sets `report_status=FAILED`
+
+**No new tables.** Stage progress and analysis outputs live in `report_payload` JSONB on `interview_report`. No `pipeline_stage` or `analysis_result` tables.
+
+**Mentor feedback contract:** Every `mentor_feedback` entry must anchor to a specific interview exchange using the candidate's exact words: *"When you answered [question], you said '[exact quote]' — this revealed [gap]. Here is how to think about it differently: [correction]."* Generic observations not tied to a specific interview moment are not permitted.
+
+```json
+{
+  "candidate_profile": { ... },
+  "mentor_feedback": [
+    {
+      "gap_title": "Event loop understanding",
+      "moment": "When asked about async execution you said 'it runs in background threads'",
+      "why_wrong": "...",
+      "correct_mental_model": "...",
+      "how_to_fix": "...",
+      "resources": [{ "title": "...", "url": "..." }]
+    }
+  ],
+  "roadmap": [ ... ],
+  "executive_summary": "...",
+  "strengths": [ ... ],
+  "areas_for_improvement": [ ... ]
+}
 ```
 
 **`AgentRunner` (`services/agent.py`)** — shared loop:
-- Multi-turn tool execution (max 12 turns)
+- Multi-turn tool execution (per-agent turn budget enforced)
 - Each tool call logged in `agent_tool_call` table
 - Full `messages_history` stored on `llm_run` row
 - Uses `BaseLLMAdapter.complete_with_tools()` (OpenAI-compatible + Gemini)
@@ -143,15 +206,16 @@ attempt COMPLETED
 - New table: `agent_tool_call` — `(llm_run_id, turn_number, tool_name, input_json, output_json, status, latency_ms)`
 - `evaluation_result.evaluation_rubric_id` is **nullable** — allows `INSUFFICIENT_EVIDENCE` rows when no rubric is configured
 
-**Rubric resolution order in `EvaluationAgent`:**
+**Rubric resolution order in `TechnicalAnalysisAgent` / scoring:**
 1. `config_snapshot.rubric_id` from the attempt
 2. Latest published `EvaluationRubric` (DB fallback)
 3. `None` → all evaluation types written as `INSUFFICIENT_EVIDENCE`
 
 **Security invariants:**
 - Scoring formula hardcoded in Python — LLM cannot change weights
-- Tool functions are read-only except `EvaluationResult` writes after agent finishes
+- Tool functions are read-only except `EvaluationResult` writes after agents finish
 - Every tool call scoped to the specific `attempt_id`
+- `store_fetched_resource` scopes web-fetched resources to the attempt's `institution_id`; never crosses tenant boundaries
 
 ### Scoring formula (non-negotiable)
 `Overall = (Technical × 0.98) + (Communication × 0.02)`  
@@ -175,12 +239,34 @@ Expiring or revoking one must not cascade to the others unless an explicit, audi
 ### Schema reference
 `docs/schema_v1_3.dbml` is the canonical 61-table schema. The DBML composite `Ref:` lines at the bottom encode cross-table same-parent integrity rules that cannot be expressed as simple foreign keys; enforce them in application transactions. See the migration rules comment block at the end of the DBML for partial-index and trigger requirements.
 
+**`learning_resource` additions (post-interview pipeline):**
+- `source learning_resource_source` — `CURATED` (admin-added) | `WEB_FETCHED` (auto-fetched by pipeline)
+- `institution_id uuid` nullable FK → `institution.id` — tenant scope for web-fetched resources; NULL = platform-wide
+- `fetched_at timestamptz` nullable — when a WEB_FETCHED resource was retrieved; used for cache invalidation
+
 ### Ports
 | Service | Default port |
 |---|---|
 | client (dev) | 3000 |
 | server | 8000 |
 | transcription-service | 8001 |
+
+### Infrastructure requirements
+
+The server depends on **PostgreSQL** and **Redis** — both must be running before starting `uvicorn`.
+
+| Service | Purpose |
+|---|---|
+| PostgreSQL | Primary database — all models, interview state, reports |
+| Redis | Active-session cache, WS connection locks, rate limiting, **ARQ job queue** |
+
+**Redis is a hard runtime dependency for the report pipeline.** The ARQ worker (`arq app.workers.arq_worker.WorkerSettings`) enqueues and executes post-interview pipeline jobs via Redis. If Redis is unavailable, pipeline jobs will not be dispatched. The DB-poll recovery worker (`report_pipeline_worker`) runs as a safety net inside the server process and re-enqueues orphaned jobs via ARQ once Redis is back — but it cannot process jobs without Redis either.
+
+Configure both via environment variables (see `server/.env.example`):
+```
+DATABASE_URL=postgresql+asyncpg://user:pass@localhost:5432/placement
+REDIS_URL=redis://localhost:6379/0
+```
 
 ---
 
