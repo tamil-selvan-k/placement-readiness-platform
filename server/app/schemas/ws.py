@@ -6,7 +6,7 @@ Server → Client:
 
 Client → Server:
   QUESTION_DELIVERED_ACK, RESPONSE_SUBMIT, CODE_SUBMIT,
-  INTERVIEW_COMPLETE_REQUEST, PROCTORING_EVENT, PING
+  INTERVIEW_COMPLETE_REQUEST, PROCTORING_EVENT, PING, REPEAT_QUESTION
 """
 
 from typing import Any, Literal
@@ -118,6 +118,11 @@ class ProctoringEventMessage(WsClientMessage):
         "tab_switch", "visibility_change", "fullscreen_exit", "copy_paste"
     ]
     metadata: dict[str, Any] | None = None
+
+
+class RepeatQuestionMessage(WsClientMessage):
+    type: Literal["REPEAT_QUESTION"]
+    question_id: str
 
 
 class PingMessage(WsClientMessage):

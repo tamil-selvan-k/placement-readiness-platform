@@ -272,7 +272,8 @@ async def generate_interview_plan(
     duration_minutes = config_snapshot.get("default_duration_minutes", 30)
     total_seconds = duration_minutes * 60
     max_fu_q = config_snapshot.get("max_followups_per_question", 5)
-    max_fu_s = config_snapshot.get("max_followups_per_section", 10)
+    max_fu_s = config_snapshot.get("max_followups_per_section", 15)
+    ai_generated_slots = config_snapshot.get("ai_generated_slots_per_section", 3)
     job_role_id: str | None = config_snapshot.get("job_role_id")
 
     section_flags = {
@@ -337,7 +338,7 @@ async def generate_interview_plan(
             {
                 "section_code": section_code,
                 "mandatory_question_ids": bank_items_by_section[section_code],
-                "ai_generated_slots": 2,
+                "ai_generated_slots": ai_generated_slots,
                 "max_followups_per_question": max_fu_q,
                 "max_followups_per_section": max_fu_s,
                 "time_allocation_seconds": per_section_time,

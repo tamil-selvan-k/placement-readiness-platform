@@ -559,6 +559,12 @@ async def _handle_response_submit(
         await _send_error(ws, "INVALID_QUESTION_ID", "Invalid question_id format")
         return
 
+    # Intercept repeat/clarify requests before recording — re-deliver the question
+    # without consuming a response slot or triggering follow-up logic.
+    if _is_repeat_intent(response_text):
+        await _handle_repeat_question(ws, db, attempt_id, state_manager, question_id_str)
+        return
+
     input_mode = "TEXT" if response_type == "text" else "VOICE"
     idem_key = f"resp-{attempt_id}-{question_id}-ws"
 
@@ -727,6 +733,61 @@ async def _handle_code_submit(
     should_continue = await _deliver_next_or_transition(ws, db, state_manager, attempt_id)
     if not should_continue:
         await _complete_interview(ws, db, state_manager, attempt_id)
+
+
+async def _handle_repeat_question(
+    ws: WebSocket,
+    db: AsyncSession,
+    attempt_id: uuid.UUID,
+    state_manager: "InterviewStateManager",
+    question_id_str: str,
+) -> None:
+    """Re-deliver the current question verbatim without recording a response."""
+    try:
+        q_id = uuid.UUID(question_id_str)
+    except (ValueError, AttributeError):
+        await _send_error(ws, "INVALID_QUESTION_ID", "Invalid question_id format")
+        return
+
+    q_result = await db.execute(
+        select(InterviewQuestion).where(
+            InterviewQuestion.id == q_id,
+            InterviewQuestion.interview_attempt_id == attempt_id,
+        )
+    )
+    question = q_result.scalar_one_or_none()
+    if question is None:
+        await _send_error(ws, "QUESTION_NOT_FOUND", f"Question {q_id} not found")
+        return
+
+    await _send_question_deliver(ws, question, state_manager, db)
+
+
+# Phrases that indicate the candidate wants the question repeated, not an actual answer.
+_REPEAT_PATTERNS: tuple[str, ...] = (
+    "can you repeat",
+    "could you repeat",
+    "please repeat",
+    "repeat that",
+    "repeat the question",
+    "say that again",
+    "say it again",
+    "pardon",
+    "come again",
+    "didn't catch",
+    "didn't hear",
+    "can't hear",
+    "i didn't understand",
+    "can you rephrase",
+    "could you rephrase",
+    "what was the question",
+)
+
+
+def _is_repeat_intent(text: str) -> bool:
+    """Return True when the response text is clearly a repeat/clarify request."""
+    normalised = text.strip().lower()
+    return any(pat in normalised for pat in _REPEAT_PATTERNS)
 
 
 async def _handle_clarification_request(
@@ -1195,6 +1256,12 @@ async def interview_ws(
             elif msg_type == "CLARIFICATION_REQUEST":
                 await _handle_clarification_request(
                     websocket, db, attempt_id, msg
+                )
+
+            elif msg_type == "REPEAT_QUESTION":
+                await _handle_repeat_question(
+                    websocket, db, attempt_id, state_manager,
+                    msg.get("question_id", ""),
                 )
 
             elif msg_type == "PROCTORING_EVENT":
