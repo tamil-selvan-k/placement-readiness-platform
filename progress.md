@@ -1,6 +1,6 @@
 # Progress
  
-> **Last updated:** 2026-12-23T15:30:00Z
+> **Last updated:** 2026-12-23T16:00:00Z
 > **Updated by:** claude
 > **Platform version:** 0.15.8 | **SRS:** 1.3 | **Schema:** 1.3.2 | **Phase:** 15
 
@@ -23,9 +23,9 @@
 - GPU deployment config for transcription-service
 - Redis AOF persistence configuration for production
 
-### transcription-service — `0.3.1` — lint fixes
+### transcription-service — `0.3.2` — fix av.open metadata_errors incompatibility
 **Tech:** Python FastAPI + faster-whisper (CTranslate2)
-**Last change:** Ruff fixes: sort inline imports in audio.py, remove unused local vars in test_transcriber.py. 95 tests passing.
+**Last change:** Fixed TypeError: open() got an unexpected keyword argument 'metadata_errors'. Root cause: faster_whisper 1.2.1 calls av.open(..., metadata_errors="ignore") but PyAV 19.1.0 removed that kwarg. Fix: replaced faster_whisper.decode_audio call with inline av decoding (replicates same logic without the unsupported kwarg). 95 tests passing.
 
 **Pending:**
 - GPU deployment config
@@ -104,3 +104,4 @@ Mon Dec 14 13:56:35 UTC 2026
 | 2026-12-21 | fix(e2e): strict mode violation in .or() locator chains — added .first() to compound locators in student-interview and trainer-groups specs so toBeVisible() doesn't fail when multiple elements match. |
 | 2026-12-23 | feat(server): 4-agent post-interview pipeline (Phase A/B/C) — TechnicalAnalysisAgent + ExperienceAnalysisAgent + CommunicationAnalysisAgent run in parallel (Phase A); SynthesisStep single LLM call with Python-computed scoring formula (Phase B); RoadmapAndFeedbackAgent with learning resource tools + report finalization (Phase C). AgentRunner gains per-agent max_turns. arq_worker rewritten. evaluation.py/report.py delegate to new agents (backward compat preserved). 428 tests passing, ruff+mypy clean on 126 files. |
 | 2026-12-23 | fix(server): code-review fixes on 4-agent pipeline — add GENERATING back to arq_worker skip set (prevent concurrent duplicate StudentRecommendation rows); recovery worker resets stuck GENERATING → PENDING before re-enqueueing; synthesis.py raises instead of silently returning on missing report; roadmap_feedback.py imports moved to module level; IntegrityError guard on EvaluationResult inserts in all 3 Phase A agents (concurrent-safe); evaluation.py backward-compat wrapper uses asyncio.gather (not sequential). Add proprietary LICENSE. Add docs/report_pipeline_architecture.md Mermaid diagram. 428 tests passing. |
+| 2026-12-23 | fix(transcription-service): decode WebM audio without metadata_errors kwarg — faster_whisper 1.2.1 calls av.open(..., metadata_errors="ignore") but PyAV 19.1.0 removed that parameter; replaced faster_whisper.decode_audio with inline av decoding replicating same logic without unsupported kwarg. 95 tests passing. |

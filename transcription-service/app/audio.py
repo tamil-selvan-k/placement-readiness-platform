@@ -56,21 +56,51 @@ class Audio:
         try:
             data, file_sr = sf.read(buf, dtype="float32")
         except RuntimeError:
+            import gc
+            import itertools
             import os
             import tempfile
 
-            from faster_whisper.audio import decode_audio
+            import av
+            import av.audio.resampler
 
             # av cannot open BytesIO reliably on all platforms — write to a
             # named temp file so FFmpeg gets a seekable file descriptor.
-            # Always use .webm: the browser sends audio/webm regardless of magic
-            # bytes (mid-stream chunks don't start with the EBML 0x1a header).
             suffix = ".webm"
             with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
                 tmp.write(file_bytes)
                 tmp_path = tmp.name
             try:
-                data = decode_audio(tmp_path, sampling_rate=sample_rate)
+                # Replicate faster_whisper.decode_audio without the
+                # metadata_errors kwarg — PyAV ≥13 removed that parameter.
+                resampler = av.audio.resampler.AudioResampler(
+                    format="s16", layout="mono", rate=sample_rate
+                )
+                raw_buf = io.BytesIO()
+                dtype = None
+                with av.open(tmp_path, mode="r") as container:
+                    frames = container.decode(audio=0)
+                    # skip invalid frames
+                    def _safe(it):  # type: ignore[no-untyped-def]
+                        while True:
+                            try:
+                                yield next(it)
+                            except StopIteration:
+                                break
+                            except av.error.InvalidDataError:
+                                continue
+                    for frame in itertools.chain.from_iterable(
+                        resampler.resample(f) for f in itertools.chain(_safe(frames), [None])  # type: ignore[no-untyped-call]
+                    ):
+                        arr = frame.to_ndarray()
+                        dtype = arr.dtype
+                        raw_buf.write(arr)
+                del resampler
+                gc.collect()
+                if dtype is None:
+                    raise ValueError("No audio frames decoded")
+                audio_arr = np.frombuffer(raw_buf.getbuffer(), dtype=dtype)
+                data = audio_arr.astype(np.float32) / 32768.0
             except Exception as exc:
                 raise ValueError(
                     f"Failed to decode audio ({len(file_bytes)} bytes, "
