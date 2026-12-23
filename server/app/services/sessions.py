@@ -64,6 +64,8 @@ async def list_sessions(
 async def list_sessions_for_trainer(
     db: AsyncSession,
     trainer_profile_id: uuid.UUID,
+    limit: int = 50,
+    offset: int = 0,
 ) -> list[TrainingSession]:
     """List sessions accessible via trainer scope grants."""
     # Sessions directly granted
@@ -100,7 +102,12 @@ async def list_sessions_for_trainer(
 
     from sqlalchemy import or_
 
-    result = await db.execute(stmt.where(or_(*conditions)).order_by(TrainingSession.created_at.desc()))
+    result = await db.execute(
+        stmt.where(or_(*conditions))
+        .order_by(TrainingSession.created_at.desc())
+        .offset(offset)
+        .limit(limit)
+    )
     return list(result.scalars().all())
 
 

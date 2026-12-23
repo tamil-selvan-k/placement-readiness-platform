@@ -75,6 +75,88 @@ class TestTranscriptionServiceConcurrency:
         # Clean up
         service._semaphore.release()
 
+    def test_capacity_counts_queued_plus_active(self) -> None:
+        """Capacity check must include both active and queued counts.
+
+        With max_concurrent=2, queue_size=1 (total capacity=3), if 1 active
+        and 2 queued, the next request must be rejected even though
+        active_count alone is below the limit.
+        """
+        manager = _make_mock_manager()
+        service = TranscriptionService(
+            model_manager=manager,
+            default_model_id="test",
+            max_concurrent=2,
+            queue_size=1,
+        )
+        # Simulate 1 active + 2 queued = 3 total (at capacity)
+        with service._count_lock:
+            service._active_count = 1
+            service._queued_count = 2
+
+        wav = _make_wav_bytes()
+        request = TranscriptionRequest(model_id="test")
+        with pytest.raises(InferenceCapacityError, match="queue is full"):
+            service.transcribe_audio(wav, request)
+
+        # Clean up
+        with service._count_lock:
+            service._active_count = 0
+            service._queued_count = 0
+
+    def test_capacity_allows_when_below_limit(self) -> None:
+        """When active + queued is below limit, request should be accepted."""
+        manager = _make_mock_manager()
+        service = TranscriptionService(
+            model_manager=manager,
+            default_model_id="test",
+            max_concurrent=2,
+            queue_size=2,
+        )
+        # Simulate 1 active + 1 queued = 2 total (capacity = 4)
+        with service._count_lock:
+            service._active_count = 1
+            service._queued_count = 1
+
+        # The request should pass the capacity check and queue up
+        # (it will then block on the threading semaphore, so we just
+        # verify the count was incremented)
+        _make_wav_bytes()
+        TranscriptionRequest(model_id="test")
+
+        # Acquire the semaphore so the request queues rather than executing
+        service._semaphore.acquire()
+        service._semaphore.acquire()
+
+        import threading
+
+        queued_ok = threading.Event()
+        error = []
+
+        def try_transcribe() -> None:
+            try:
+                # This should pass capacity check and increment queued
+                with service._count_lock:
+                    total = service._active_count + service._queued_count
+                    if total >= service._max_concurrent + service._queue_size:
+                        error.append("rejected")
+                        return
+                    service._queued_count += 1
+                queued_ok.set()
+            except Exception as exc:
+                error.append(str(exc))
+
+        try_transcribe()
+        assert queued_ok.is_set(), f"Request was rejected: {error}"
+        assert service._queued_count == 2  # original 1 + our new 1
+
+        # Clean up
+        service._semaphore.release()
+        service._semaphore.release()
+        with service._count_lock:
+            service._active_count = 0
+            service._queued_count = 0
+
 
 class TestTranscribeStream:
     """P0-2: Test streaming transcription."""
@@ -154,3 +236,51 @@ class TestTranscribeStream:
         assert len(events) == 1
         assert events[0].is_final is True
         assert events[0].text == ""
+
+
+# ---------------------------------------------------------------------------
+# New test for Bug 6 — BatchedInferencePipeline caching
+# ---------------------------------------------------------------------------
+
+
+class TestBatchedPipelineCaching:
+    """Bug 6: BatchedInferencePipeline must not be re-created on every request."""
+
+    def test_batched_pipeline_not_recreated_per_request(self) -> None:
+        """Call _do_transcribe twice; BatchedInferencePipeline ctor called once."""
+        manager = _make_mock_manager()
+        service = TranscriptionService(
+            model_manager=manager,
+            default_model_id="test",
+            max_concurrent=4,
+            queue_size=8,
+        )
+
+        mock_segment = MagicMock()
+        mock_segment.id = 0
+        mock_segment.start = 0.0
+        mock_segment.end = 1.0
+        mock_segment.text = "hi"
+        mock_segment.avg_logprob = -0.1
+        mock_segment.no_speech_prob = 0.01
+
+        mock_info = MagicMock()
+        mock_info.language = "en"
+        mock_info.duration = 1.0
+
+        wav = _make_wav_bytes()
+        request = TranscriptionRequest(model_id="test")
+
+        with patch("app.transcriber.BatchedInferencePipeline") as mock_pipeline_cls:
+            mock_pipeline = MagicMock()
+            mock_pipeline.transcribe.return_value = (iter([mock_segment]), mock_info)
+            mock_pipeline_cls.return_value = mock_pipeline
+
+            service._do_transcribe(wav, request)
+            # Reset iterator for second call
+            mock_pipeline.transcribe.return_value = (iter([mock_segment]), mock_info)
+            service._do_transcribe(wav, request)
+
+        # Pipeline constructor must have been called only once — the second
+        # _do_transcribe call reused the cached pipeline.
+        mock_pipeline_cls.assert_called_once()

@@ -23,6 +23,12 @@ class TestAudio:
         assert audio.is_empty
         assert audio.duration == 0.0
 
+    def test_from_file_empty_bytes(self) -> None:
+        """from_file with empty bytes returns empty Audio instead of crashing."""
+        audio = Audio.from_file(b"")
+        assert audio.is_empty
+        assert audio.duration == 0.0
+
     def test_from_file_wav(self) -> None:
         sample_rate = 16000
         n_samples = 800
@@ -257,3 +263,83 @@ class TestAudioEndToEnd:
         expected_samples = int(16000 * 0.1)
         # Allow some tolerance due to interpolation
         assert abs(len(audio.data) - expected_samples) <= 2
+
+
+# ---------------------------------------------------------------------------
+# New tests for Bug 2 (validate_format raw PCM) and Bug 4 (resample linspace)
+# ---------------------------------------------------------------------------
+
+
+class TestValidateFormatRawPCM:
+    """Bug 2: validate_format must return 'raw' when accepted_formats includes it."""
+
+    def test_raw_pcm_accepted_when_raw_in_config(self) -> None:
+        """Binary data with no magic bytes → 'raw' when 'raw' is in accepted_formats."""
+        featureless = b"\x00\x01\x02\x03" * 50  # 200 bytes, no recognised magic
+        result = AudioValidator.validate_format(featureless, ["wav", "flac", "raw"])
+        assert result == "raw"
+
+    def test_raw_pcm_rejected_when_raw_not_in_config(self) -> None:
+        """Binary data with no magic bytes → ValueError when 'raw' not in accepted_formats."""
+        featureless = b"\x00\x01\x02\x03" * 50
+        with pytest.raises(ValueError, match="Unsupported audio format"):
+            AudioValidator.validate_format(featureless, ["wav", "flac"])
+
+    def test_raw_pcm_rejected_when_accepted_formats_none(self) -> None:
+        """When accepted_formats is None (default), unknown data → ValueError."""
+        featureless = b"\x00\x01\x02\x03" * 50
+        with pytest.raises(ValueError, match="Unsupported audio format"):
+            AudioValidator.validate_format(featureless)
+
+    def test_known_format_takes_precedence_over_raw(self) -> None:
+        """WAV magic bytes still return 'wav' even when 'raw' is in accepted_formats."""
+        wav = _make_wav_bytes()
+        result = AudioValidator.validate_format(wav, ["wav", "raw"])
+        assert result == "wav"
+
+
+class TestResampleLinspaceOffByOne:
+    """Bug 4: np.linspace upper-bound fix for resampling."""
+
+    def test_last_sample_interpolated_not_clamped(self) -> None:
+        """After resampling a known ramp signal the last output sample must be
+        correctly interpolated (not a clamp-duplicate of the second-to-last)."""
+        # Build a 44100 Hz WAV with a linear ramp 0 → 32767 (ascending int16)
+        sr_in = 44100
+        n_in = sr_in  # 1 second → 44100 samples
+        ramp_int16 = np.linspace(0, 32767, n_in, dtype=np.int16)
+
+        buf = io.BytesIO()
+        data_size = n_in * 2
+        buf.write(b"RIFF")
+        buf.write(struct.pack("<I", 36 + data_size))
+        buf.write(b"WAVE")
+        buf.write(b"fmt ")
+        buf.write(
+            struct.pack("<IHHIIHH", 16, 1, 1, sr_in, sr_in * 2, 2, 16)
+        )
+        buf.write(b"data")
+        buf.write(struct.pack("<I", data_size))
+        buf.write(ramp_int16.tobytes())
+        wav = buf.getvalue()
+
+        sr_out = 16000
+        audio = Audio.from_file(wav, sample_rate=sr_out)
+
+        # The resampled output should also be a ramp.  For a perfect ramp the
+        # last output sample should be close to 1.0 (normalised from 32767).
+        # With the off-by-one bug, np.interp clamps the out-of-range query to
+        # the second-to-last input sample, so the last two outputs are equal.
+        last = float(audio.data[-1])
+        second_to_last = float(audio.data[-2])
+
+        # Correctly interpolated: last sample is very close to 1.0
+        assert last > 0.99, f"last sample {last} should be near 1.0"
+        # With a strictly ascending ramp the last resampled sample must be
+        # strictly greater than the second-to-last.  The old off-by-one bug
+        # clamped the query to len(audio)-1, making the last two output samples
+        # identical (or virtually so).
+        assert last > second_to_last, (
+            f"last ({last}) <= second-to-last ({second_to_last}), "
+            "suggesting off-by-one clamping bug in resampling"
+        )

@@ -70,7 +70,8 @@ def register_exception_handlers(app: FastAPI) -> None:
     """Register custom exception handlers on the FastAPI app."""
 
     @app.exception_handler(AppException)
-    async def app_exception_handler(_request: Request, exc: AppException) -> JSONResponse:
+    async def app_exception_handler(request: Request, exc: AppException) -> JSONResponse:
+        request_id: str = getattr(request.state, "request_id", "unknown")
         return JSONResponse(
             status_code=exc.status_code,
             content={
@@ -78,6 +79,43 @@ def register_exception_handlers(app: FastAPI) -> None:
                     "code": exc.code,
                     "message": exc.message,
                     "details": exc.details,
+                    "request_id": request_id,
+                }
+            },
+        )
+
+    @app.exception_handler(Exception)
+    async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+        """Catch-all handler for unexpected exceptions not covered by AppException."""
+        import logging
+        import traceback
+
+        from app.config import get_settings
+
+        log = logging.getLogger(__name__)
+        request_id: str = getattr(request.state, "request_id", "unknown")
+        log.exception(
+            "Unhandled exception on %s %s request_id=%s",
+            request.method,
+            request.url.path,
+            request_id,
+        )
+
+        settings = get_settings()
+        if settings.ENVIRONMENT not in ("development", "test"):
+            message = "An unexpected error occurred."
+        else:
+            message = f"{type(exc).__name__}: {exc}"
+            tb = traceback.format_exc(limit=5)
+            message = f"{message}\n\n{tb}"
+
+        return JSONResponse(
+            status_code=500,
+            content={
+                "error": {
+                    "code": "INTERNAL_ERROR",
+                    "message": message,
+                    "request_id": request_id,
                 }
             },
         )

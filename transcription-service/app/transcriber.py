@@ -6,7 +6,8 @@ import threading
 import time
 from typing import TYPE_CHECKING
 
-from faster_whisper import BatchedInferencePipeline
+import numpy as np
+from faster_whisper import BatchedInferencePipeline, WhisperModel
 
 from app.audio import Audio
 from app.protocol import PartialTranscriptEvent, SegmentResult, TranscriptionResult
@@ -47,6 +48,28 @@ class TranscriptionService:
         self._active_count = 0
         self._queued_count = 0
         self._count_lock = threading.Lock()
+        # Pipeline cache: model_id → (id(whisper_instance), pipeline)
+        # Re-created whenever the underlying WhisperModel instance changes
+        # (i.e. after an unload/reload cycle).
+        self._pipeline_cache: dict[str, tuple[int, BatchedInferencePipeline]] = {}
+        self._pipeline_lock = threading.Lock()
+
+    def _get_pipeline(self, model_id: str, model: WhisperModel) -> BatchedInferencePipeline:
+        """Return a cached ``BatchedInferencePipeline`` for *model*.
+
+        The pipeline is a lightweight stateless wrapper; creating a new one on
+        every request is wasteful.  We cache per ``(model_id, id(model))`` so
+        that a reload (new ``WhisperModel`` instance) automatically invalidates
+        the stale entry.
+        """
+        model_key = id(model)
+        with self._pipeline_lock:
+            cached = self._pipeline_cache.get(model_id)
+            if cached is not None and cached[0] == model_key:
+                return cached[1]
+            pipeline = BatchedInferencePipeline(model=model)
+            self._pipeline_cache[model_id] = (model_key, pipeline)
+            return pipeline
 
     def _get_async_semaphore(self) -> asyncio.Semaphore:
         if self._async_semaphore is None:
@@ -69,7 +92,7 @@ class TranscriptionService:
         request: TranscriptionRequest,
     ) -> TranscriptionResult:
         with self._count_lock:
-            if self._active_count >= self._max_concurrent + self._queue_size:
+            if self._active_count + self._queued_count >= self._max_concurrent + self._queue_size:
                 raise InferenceCapacityError("Inference queue is full")
             self._queued_count += 1
 
@@ -96,10 +119,19 @@ class TranscriptionService:
         if audio.is_empty:
             return TranscriptionResult(text="", language=request.language)
 
+        # Pad with 1.5 s silence so Whisper's VAD closes the last speech segment.
+        # faster-whisper default min_silence_duration_ms=2000 — without padding
+        # the final words are clipped because the browser sends no trailing silence.
+        silence = np.zeros(int(audio.sample_rate * 1.5), dtype=np.float32)
+        audio = Audio(
+            np.concatenate([audio.data, silence]),
+            sample_rate=audio.sample_rate,
+        )
+
         start = time.perf_counter()
 
         with self._manager.get_model(model_id) as whisper:
-            pipeline = BatchedInferencePipeline(model=whisper)
+            pipeline = self._get_pipeline(model_id, whisper)
             segments_iter, info = pipeline.transcribe(
                 audio.data,
                 language=request.language,
@@ -107,6 +139,7 @@ class TranscriptionService:
                 temperature=request.temperature,
                 word_timestamps=request.word_timestamps,
                 vad_filter=request.vad_filter,
+                vad_parameters={"min_silence_duration_ms": 500, "speech_pad_ms": 400},
                 without_timestamps=False,
             )
             segments = list(segments_iter)
@@ -150,7 +183,7 @@ class TranscriptionService:
         The last event has is_final=True.
         """
         with self._count_lock:
-            if self._active_count >= self._max_concurrent + self._queue_size:
+            if self._active_count + self._queued_count >= self._max_concurrent + self._queue_size:
                 raise InferenceCapacityError("Inference queue is full")
             self._queued_count += 1
 
@@ -178,9 +211,15 @@ class TranscriptionService:
             yield PartialTranscriptEvent(text="", is_final=True, segment_id=None)
             return
 
+        silence = np.zeros(int(audio.sample_rate * 1.5), dtype=np.float32)
+        audio = Audio(
+            np.concatenate([audio.data, silence]),
+            sample_rate=audio.sample_rate,
+        )
+
         try:
             with self._manager.get_model(model_id) as whisper:
-                pipeline = BatchedInferencePipeline(model=whisper)
+                pipeline = self._get_pipeline(model_id, whisper)
                 segments_iter, _info = pipeline.transcribe(
                     audio.data,
                     language=request.language,
@@ -188,6 +227,7 @@ class TranscriptionService:
                     temperature=request.temperature,
                     word_timestamps=request.word_timestamps,
                     vad_filter=request.vad_filter,
+                    vad_parameters={"min_silence_duration_ms": 500, "speech_pad_ms": 400},
                     without_timestamps=False,
                 )
                 last_segment = None

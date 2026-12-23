@@ -101,6 +101,13 @@ class LLMRun(Base):
     result_summary: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
     error_code: Mapped[str | None] = mapped_column(String(80), nullable=True)
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    parent_llm_run_id: Mapped[str | None] = mapped_column(
+        sa.Uuid,
+        sa.ForeignKey("llm_run.id", use_alter=True, name="fk_llm_run_parent"),
+        nullable=True,
+    )
+    agent_type: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    messages_history: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
 
     __table_args__ = (
         Index("ix_llm_run_attempt_op_requested", "interview_attempt_id", "operation_type", "requested_at"),
@@ -173,6 +180,35 @@ class LLMCallAttempt(Base):
     __table_args__ = (
         UniqueConstraint("llm_run_id", "attempt_number", name="uq_llm_call_attempt_run_number"),
         UniqueConstraint("provider", "provider_request_id", name="uq_llm_call_attempt_provider_request"),
+    )
+
+
+class AgentToolCall(Base):
+    __tablename__ = "agent_tool_call"
+
+    id: Mapped[str] = mapped_column(
+        sa.Uuid, primary_key=True, server_default=text("gen_random_uuid()")
+    )
+    llm_run_id: Mapped[str] = mapped_column(
+        sa.Uuid, ForeignKey("llm_run.id"), nullable=False
+    )
+    turn_number: Mapped[int] = mapped_column(sa.Integer, nullable=False)
+    tool_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    input_json: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    output_json: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    status: Mapped[AsyncStatus] = mapped_column(
+        sa.Enum(AsyncStatus, name="async_status", create_constraint=False, native_enum=False),
+        nullable=False,
+        server_default="RUNNING",
+    )
+    latency_ms: Mapped[int | None] = mapped_column(sa.Integer, nullable=True)
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP(timezone=True), nullable=False, server_default=text("now()")
+    )
+
+    __table_args__ = (
+        Index("ix_agent_tool_call_run_turn", "llm_run_id", "turn_number"),
     )
 
 

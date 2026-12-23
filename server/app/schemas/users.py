@@ -12,6 +12,7 @@ class UserMeResponse(BaseModel):
     display_name: str
     account_status: str
     roles: list[str]
+    institution_id: uuid.UUID | None = None
     created_at: datetime
 
     model_config = {"from_attributes": True}
@@ -41,6 +42,7 @@ class StudentProfileResponse(BaseModel):
     user_id: uuid.UUID
     phone_number: str | None
     profile_status: str
+    resume_file_asset_id: uuid.UUID | None = None
     resume_extraction_status: str | None
     created_at: datetime
     updated_at: datetime

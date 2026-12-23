@@ -107,10 +107,10 @@ class InterviewConfiguration(Base):
         sa.Boolean, nullable=False, server_default=sa.text("true")
     )
     max_followups_per_question: Mapped[int] = mapped_column(
-        sa.Integer, nullable=False, server_default=text("2")
+        sa.Integer, nullable=False, server_default=text("5")
     )
     max_followups_per_section: Mapped[int] = mapped_column(
-        sa.Integer, nullable=False, server_default=text("4")
+        sa.Integer, nullable=False, server_default=text("15")
     )
     evaluation_rubric_id: Mapped[uuid.UUID] = mapped_column(
         sa.Uuid, ForeignKey("evaluation_rubric.id"), nullable=False

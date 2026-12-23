@@ -17,12 +17,12 @@ def test_all_models_import_without_errors() -> None:
 
 
 def test_table_count() -> None:
-    """The schema defines exactly 61 tables."""
+    """The schema defines exactly 64 tables (61 from SRS + agent_tool_call from Phase 10 + 2 memory tables)."""
     # Force model registration
     import app.models  # noqa: F401
 
     tables = Base.metadata.tables
-    assert len(tables) == 61, f"Expected 61 tables, got {len(tables)}: {sorted(tables.keys())}"
+    assert len(tables) == 64, f"Expected 64 tables, got {len(tables)}: {sorted(tables.keys())}"
 
 
 def test_expected_tables_present() -> None:
@@ -97,18 +97,19 @@ def test_expected_tables_present() -> None:
 
 
 def test_enum_count() -> None:
-    """The schema defines 65 enum types."""
+    """The schema defines 65 enum types (plus FileUploadStatus added in v1.3.1)."""
     import enum
     import inspect
 
     from app.models import enums
 
+    _base_names = {"StrEnum", "Enum", "IntEnum", "Flag", "IntFlag"}
     enum_classes = [
         name
         for name, obj in inspect.getmembers(enums)
-        if inspect.isclass(obj) and issubclass(obj, enum.Enum) and obj is not enum.Enum
+        if inspect.isclass(obj) and issubclass(obj, enum.Enum) and name not in _base_names
     ]
-    assert len(enum_classes) == 65, f"Expected 65 enums, got {len(enum_classes)}"
+    assert len(enum_classes) == 66, f"Expected 66 enums, got {len(enum_classes)}"
 
 
 # --- Alembic offline SQL generation test (Gap 7.2) ---

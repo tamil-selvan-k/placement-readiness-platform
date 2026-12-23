@@ -55,8 +55,17 @@ async def create_institution(
     return institution
 
 
-async def list_institutions(db: AsyncSession) -> list[Institution]:
-    result = await db.execute(select(Institution).order_by(Institution.created_at.desc()))
+async def list_institutions(
+    db: AsyncSession,
+    limit: int = 50,
+    offset: int = 0,
+) -> list[Institution]:
+    result = await db.execute(
+        select(Institution)
+        .order_by(Institution.created_at.desc())
+        .offset(offset)
+        .limit(limit)
+    )
     return list(result.scalars().all())
 
 
@@ -81,6 +90,8 @@ async def patch_institution(
             inst.institution_status = InstitutionStatus(data.institution_status)
         except ValueError as err:
             raise ValidationError(f"Invalid institution_status: {data.institution_status}") from err
+    if data.institution_type is not None:
+        inst.institution_type = data.institution_type
     inst.updated_at = datetime.now(UTC)
     await db.commit()
     await db.refresh(inst)
@@ -171,7 +182,7 @@ async def list_transfer_requests(
     stmt = select(InstitutionTransferRequest)
     if status is not None:
         stmt = stmt.where(InstitutionTransferRequest.transfer_status == status)
-    stmt = stmt.order_by(InstitutionTransferRequest.submitted_at.desc())
+    stmt = stmt.order_by(InstitutionTransferRequest.submitted_at.desc()).limit(500)
     result = await db.execute(stmt)
     return list(result.scalars().all())
 

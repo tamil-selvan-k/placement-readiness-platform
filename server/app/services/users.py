@@ -59,8 +59,14 @@ async def patch_user_me(
     return user
 
 
-async def list_users(db: AsyncSession) -> list[AppUser]:
-    result = await db.execute(select(AppUser).order_by(AppUser.created_at.desc()))
+async def list_users(
+    db: AsyncSession,
+    limit: int = 50,
+    offset: int = 0,
+) -> list[AppUser]:
+    result = await db.execute(
+        select(AppUser).order_by(AppUser.created_at.desc()).offset(offset).limit(limit)
+    )
     return list(result.scalars().all())
 
 

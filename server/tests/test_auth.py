@@ -373,16 +373,31 @@ async def test_full_auth_flow() -> None:
             db.execute = AsyncMock(side_effect=[no_user_result, no_user_result, no_user_result, _roles_result()])
         elif current_request == 1:
             # Login: execute(find user by email) -> execute(get roles)
-            db.execute = AsyncMock(side_effect=[user_found_result, _roles_result()])
+            # -> execute(StudentProfile for institution_id) -> execute(TrainerProfile fallback)
+            db.execute = AsyncMock(side_effect=[user_found_result, _roles_result(), no_user_result, no_user_result])
         elif current_request == 2:
             # Refresh: execute(find user by id) -> execute(get roles)
-            db.execute = AsyncMock(side_effect=[user_found_result, _roles_result()])
+            # -> execute(StudentProfile for institution_id) -> execute(TrainerProfile fallback)
+            db.execute = AsyncMock(side_effect=[user_found_result, _roles_result(), no_user_result, no_user_result])
         else:
             db.execute = AsyncMock(return_value=no_user_result)
 
         yield db
 
     app.dependency_overrides[get_db] = _mock_get_db
+
+    # Mock Redis so the refresh endpoint can consume JTI without a live Redis.
+    from app.dependencies import get_redis
+
+    mock_redis = AsyncMock()
+    # SET NX EX returns True (token not yet consumed) for the first call,
+    # then None to simulate the token already being consumed on subsequent uses.
+    mock_redis.set = AsyncMock(side_effect=[True, None])
+
+    async def _mock_get_redis() -> AsyncMock:
+        return mock_redis
+
+    app.dependency_overrides[get_redis] = _mock_get_redis
 
     try:
         async with AsyncClient(
@@ -409,9 +424,13 @@ async def test_full_auth_flow() -> None:
             assert resp.status_code == 200, f"Login failed: {resp.text}"
             tokens = resp.json()
             assert "access_token" in tokens
-            assert "refresh_token" in tokens
+            # refresh_token must NOT be in the response body — it's in an HTTP-only cookie
+            assert "refresh_token" not in tokens
             access_token = tokens["access_token"]
-            refresh_token_value = tokens["refresh_token"]
+
+            # Verify the refresh_token cookie was set as HTTP-only
+            login_cookies = resp.cookies
+            assert "refresh_token" in login_cookies, "refresh_token must be set as cookie"
 
             # 3. Access a protected endpoint: verify the token is valid
             payload = decode_token(access_token)
@@ -424,15 +443,12 @@ async def test_full_auth_flow() -> None:
             assert resp.status_code == 200
             assert "x-request-id" in resp.headers
 
-            # 4. Refresh the token
-            resp = await client.post(
-                "/auth/refresh",
-                json={"refresh_token": refresh_token_value},
-            )
+            # 4. Refresh the token using the cookie (httpx AsyncClient forwards cookies automatically)
+            resp = await client.post("/auth/refresh")
             assert resp.status_code == 200, f"Refresh failed: {resp.text}"
             new_tokens = resp.json()
             assert "access_token" in new_tokens
-            assert "refresh_token" in new_tokens
+            assert "refresh_token" not in new_tokens
             # Verify the new access token is valid and contains the right claims
             new_payload = decode_token(new_tokens["access_token"])
             assert new_payload["sub"] == str(stored_user_id)
@@ -443,16 +459,12 @@ async def test_full_auth_flow() -> None:
             assert resp.status_code == 200
             assert resp.json()["message"] == "Logged out successfully"
 
-            # 6. Confirm the refresh token no longer works.
-            #    (Current implementation has no server-side revocation,
-            #    so we verify a tampered refresh token is rejected.)
-            resp = await client.post(
-                "/auth/refresh",
-                json={"refresh_token": refresh_token_value + "tampered"},
-            )
+            # 6. Confirm refresh with no cookie fails (cookies cleared by logout)
+            resp = await client.post("/auth/refresh")
             assert resp.status_code == 401
     finally:
-        app.dependency_overrides.clear()
+        app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(get_redis, None)
 
 
 # --- Role enforcement test (Gap 7.1) ---
@@ -463,7 +475,7 @@ async def test_student_cannot_access_admin_endpoint() -> None:
     """A student token should be rejected by an admin-only endpoint (403)."""
     from fastapi import APIRouter, Depends
 
-    from app.dependencies import get_db, require_role
+    from app.dependencies import get_db, get_redis, require_role
     from app.main import app
 
     # Create a temporary admin-only router
@@ -499,7 +511,14 @@ async def test_student_cannot_access_admin_endpoint() -> None:
         db.execute = AsyncMock(side_effect=[user_result, roles_result])
         yield db
 
+    mock_redis = AsyncMock()
+    mock_redis.exists = AsyncMock(return_value=0)  # JTI not revoked
+
+    async def _mock_get_redis() -> AsyncMock:
+        return mock_redis
+
     app.dependency_overrides[get_db] = _mock_get_db
+    app.dependency_overrides[get_redis] = _mock_get_redis
 
     try:
         # Create a valid access token for the student
@@ -517,3 +536,128 @@ async def test_student_cannot_access_admin_endpoint() -> None:
         app.dependency_overrides.clear()
         # Clean up the test route
         app.routes[:] = [r for r in app.routes if getattr(r, "path", None) != "/test-admin-only"]
+
+
+# ---------------------------------------------------------------------------
+# Cookie-based authentication tests
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_access_token_cookie_set_on_login() -> None:
+    """Login must set both access_token and refresh_token as HTTP-only cookies."""
+    import uuid
+    from unittest.mock import AsyncMock, MagicMock
+
+    from httpx import ASGITransport, AsyncClient
+
+    from app.dependencies import get_db
+    from app.main import app
+    from app.models.enums import AccountStatus, UserRoleCode
+    from app.services.auth import hash_password
+
+    user_id = uuid.uuid4()
+    password = "SecurePass123"
+    password_hash = hash_password(password)
+
+    mock_user = MagicMock()
+    mock_user.id = user_id
+    mock_user.email = "cookietest@example.com"
+    mock_user.password_hash = password_hash
+    mock_user.account_status = AccountStatus.ACTIVE
+    mock_user.last_login_at = None
+
+    mock_role = MagicMock()
+    mock_role.role_code = UserRoleCode.STUDENT
+    mock_role.revoked_at = None
+
+    async def _mock_get_db():  # type: ignore[no-untyped-def]
+        db = AsyncMock()
+        db.commit = AsyncMock()
+        user_result = MagicMock()
+        user_result.scalar_one_or_none.return_value = mock_user
+        roles_result = MagicMock()
+        roles_result.scalars.return_value.all.return_value = [mock_role]
+        no_result = MagicMock()
+        no_result.scalar_one_or_none.return_value = None
+        # Login: find user -> get roles -> StudentProfile (institution_id) -> TrainerProfile fallback
+        db.execute = AsyncMock(side_effect=[user_result, roles_result, no_result, no_result])
+        yield db
+
+    app.dependency_overrides[get_db] = _mock_get_db
+
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            resp = await client.post(
+                "/auth/login",
+                json={"email": "cookietest@example.com", "password": password},
+            )
+        assert resp.status_code == 200
+        # access_token in body
+        assert "access_token" in resp.json()
+        # refresh_token NOT in body
+        assert "refresh_token" not in resp.json()
+        # Both cookies must be set
+        assert "access_token" in resp.cookies, "access_token cookie missing"
+        assert "refresh_token" in resp.cookies, "refresh_token cookie missing"
+    finally:
+        app.dependency_overrides.clear()
+
+
+@pytest.mark.asyncio
+async def test_cookie_auth_works_without_bearer_header() -> None:
+    """get_current_user must accept the access_token cookie without an Authorization header."""
+    import uuid
+    from unittest.mock import AsyncMock, MagicMock
+
+    from fastapi import APIRouter, Depends
+    from httpx import ASGITransport, AsyncClient
+
+    from app.dependencies import get_current_user, get_db, get_redis
+    from app.main import app
+    from app.models.enums import AccountStatus
+    from app.services.auth import create_access_token
+
+    user_id = uuid.uuid4()
+    mock_user = MagicMock()
+    mock_user.id = user_id
+    mock_user.account_status = AccountStatus.ACTIVE
+
+    _cookie_router = APIRouter()
+
+    @_cookie_router.get("/test-cookie-auth")
+    async def _cookie_protected(user: MagicMock = Depends(get_current_user)) -> dict[str, str]:
+        return {"user_id": str(user.id)}
+
+    app.include_router(_cookie_router)
+
+    async def _mock_get_db():  # type: ignore[no-untyped-def]
+        db = AsyncMock()
+        user_result = MagicMock()
+        user_result.scalar_one_or_none.return_value = mock_user
+        db.execute = AsyncMock(return_value=user_result)
+        yield db
+
+    mock_redis = AsyncMock()
+    mock_redis.exists = AsyncMock(return_value=0)  # JTI not revoked
+
+    async def _mock_get_redis() -> AsyncMock:
+        return mock_redis
+
+    app.dependency_overrides[get_db] = _mock_get_db
+    app.dependency_overrides[get_redis] = _mock_get_redis
+
+    try:
+        token = create_access_token(user_id, ["STUDENT"])
+
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            # Send token as cookie only — no Authorization header
+            client.cookies.set("access_token", token)
+            resp = await client.get("/test-cookie-auth")
+        assert resp.status_code == 200, f"Cookie auth failed: {resp.text}"
+        assert resp.json()["user_id"] == str(user_id)
+    finally:
+        app.dependency_overrides.clear()
+        app.routes[:] = [r for r in app.routes if getattr(r, "path", None) != "/test-cookie-auth"]
+
+

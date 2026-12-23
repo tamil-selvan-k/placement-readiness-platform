@@ -2,14 +2,28 @@
 
 import uuid
 from collections.abc import AsyncGenerator, Callable
+from functools import lru_cache
 from typing import Any
 
-from fastapi import Depends, Header
+import redis.asyncio as aioredis
+from fastapi import Cookie, Depends, Header
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import get_settings
 from app.database import get_async_session
 from app.exceptions import ForbiddenError, UnauthorizedError
+
+
+@lru_cache
+def _get_redis_pool() -> aioredis.Redis:
+    settings = get_settings()
+    return aioredis.from_url(settings.REDIS_URL, decode_responses=True)  # type: ignore[no-untyped-call, no-any-return]
+
+
+async def get_redis() -> aioredis.Redis:
+    """Return the shared async Redis client."""
+    return _get_redis_pool()
 
 
 async def get_db() -> AsyncGenerator[AsyncSession, None]:
@@ -20,13 +34,23 @@ async def get_db() -> AsyncGenerator[AsyncSession, None]:
 
 async def get_current_user(
     authorization: str | None = Header(default=None),
+    access_token: str | None = Cookie(default=None),
     db: AsyncSession = Depends(get_db),
+    redis: aioredis.Redis = Depends(get_redis),
 ) -> Any:
-    """Extract and validate JWT from Authorization header, return user."""
-    if not authorization or not authorization.startswith("Bearer "):
-        raise UnauthorizedError("Missing or invalid Authorization header")
+    """Extract and validate JWT from HTTP-only cookie or Authorization header.
 
-    token = authorization.removeprefix("Bearer ")
+    Cookie takes precedence (browsers send it automatically); the Bearer header
+    is accepted as a fallback for API clients (mobile apps, CLI tools).
+    After signature/expiry validation the token's JTI is checked against the
+    Redis revocation list so that logged-out tokens are immediately rejected.
+    """
+    if access_token:
+        token = access_token
+    elif authorization and authorization.startswith("Bearer "):
+        token = authorization.removeprefix("Bearer ")
+    else:
+        raise UnauthorizedError("Missing or invalid authentication credentials")
 
     from app.services.auth import decode_token
 
@@ -35,13 +59,34 @@ async def get_current_user(
     except Exception as exc:
         raise UnauthorizedError("Invalid or expired token") from exc
 
+    if payload.get("type") != "access":
+        raise UnauthorizedError("Invalid token type")
+
     user_id = payload.get("sub")
     if not user_id:
         raise UnauthorizedError("Invalid token payload")
 
+    try:
+        user_uuid = uuid.UUID(str(user_id))
+    except (ValueError, AttributeError) as exc:
+        raise UnauthorizedError("Invalid token payload: sub is not a valid UUID") from exc
+
+    # V-05: Reject tokens whose JTI has been added to the revocation list (e.g. on logout).
+    # Fail open when Redis is unavailable — the token is still signature-validated.
+    jti = payload.get("jti")
+    if jti:
+        try:
+            revoked = await redis.exists(f"access:revoked:{jti}")
+            if revoked:
+                raise UnauthorizedError("Token has been revoked")
+        except UnauthorizedError:
+            raise
+        except Exception:  # noqa: BLE001
+            pass
+
     from app.models.identity import AppUser
 
-    result = await db.execute(select(AppUser).where(AppUser.id == user_id))
+    result = await db.execute(select(AppUser).where(AppUser.id == user_uuid))
     user = result.scalar_one_or_none()
 
     if user is None:
@@ -89,13 +134,21 @@ async def require_active_user(
 
 async def get_optional_user(
     authorization: str | None = Header(default=None),
+    access_token: str | None = Cookie(default=None),
     db: AsyncSession = Depends(get_db),
+    redis: aioredis.Redis = Depends(get_redis),
 ) -> Any | None:
-    """Return current user if Authorization header is present, else None."""
-    if not authorization or not authorization.startswith("Bearer "):
-        return None
+    """Return current user if cookie or Authorization header is present, else None.
 
-    token = authorization.removeprefix("Bearer ")
+    Applies the same JTI revocation check as :func:`get_current_user` so that
+    a logged-out token cannot be replayed through optional-auth routes.
+    """
+    if access_token:
+        token = access_token
+    elif authorization and authorization.startswith("Bearer "):
+        token = authorization.removeprefix("Bearer ")
+    else:
+        return None
 
     from app.services.auth import decode_token
 
@@ -104,13 +157,31 @@ async def get_optional_user(
     except Exception:
         return None
 
+    if payload.get("type") != "access":
+        return None
+
     user_id = payload.get("sub")
     if not user_id:
         return None
 
+    try:
+        user_uuid = uuid.UUID(str(user_id))
+    except (ValueError, AttributeError):
+        return None
+
+    # Reject tokens whose JTI has been added to the revocation list (e.g. on logout).
+    jti = payload.get("jti")
+    if jti:
+        try:
+            revoked = await redis.exists(f"access:revoked:{jti}")
+            if revoked:
+                return None
+        except Exception:  # noqa: BLE001
+            pass  # Redis unavailable — fail open (same as get_current_user path)
+
     from app.models.identity import AppUser
 
-    result = await db.execute(select(AppUser).where(AppUser.id == user_id))
+    result = await db.execute(select(AppUser).where(AppUser.id == user_uuid))
     return result.scalar_one_or_none()
 
 
