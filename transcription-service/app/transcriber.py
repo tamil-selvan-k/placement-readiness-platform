@@ -6,6 +6,7 @@ import threading
 import time
 from typing import TYPE_CHECKING
 
+import numpy as np
 from faster_whisper import BatchedInferencePipeline, WhisperModel
 
 from app.audio import Audio
@@ -118,6 +119,15 @@ class TranscriptionService:
         if audio.is_empty:
             return TranscriptionResult(text="", language=request.language)
 
+        # Pad with 0.5 s silence so Whisper's VAD closes the last speech
+        # segment cleanly. Without this, the final spoken words are often
+        # clipped because the VAD never sees trailing silence from the browser.
+        silence = np.zeros(int(audio.sample_rate * 0.5), dtype=np.float32)
+        audio = Audio(
+            np.concatenate([audio.data, silence]),
+            sample_rate=audio.sample_rate,
+        )
+
         start = time.perf_counter()
 
         with self._manager.get_model(model_id) as whisper:
@@ -199,6 +209,12 @@ class TranscriptionService:
         if audio.is_empty:
             yield PartialTranscriptEvent(text="", is_final=True, segment_id=None)
             return
+
+        silence = np.zeros(int(audio.sample_rate * 0.5), dtype=np.float32)
+        audio = Audio(
+            np.concatenate([audio.data, silence]),
+            sample_rate=audio.sample_rate,
+        )
 
         try:
             with self._manager.get_model(model_id) as whisper:

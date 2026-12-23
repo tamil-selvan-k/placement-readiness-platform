@@ -84,6 +84,8 @@ DEFAULT_TEMPLATES: dict[LLMOperationType, dict[str, str]] = {
             "Topics already covered: {covered_topics} "
             "Avoid asking about covered topics unless the candidate's answer reveals a gap "
             "worth probing. "
+            "Keep follow-up questions short and focused — one sentence, maximum 20 words. "
+            "The candidate should speak far more than the interviewer. "
             "Always return valid JSON."
         ),
         "user": (
@@ -91,7 +93,8 @@ DEFAULT_TEMPLATES: dict[LLMOperationType, dict[str, str]] = {
             "Candidate's answer: {current_response}\n\n"
             "Recent conversation history:\n{recent_qa}\n\n"
             "Remaining follow-up budget: {remaining_followups}\n\n"
-            "Decide whether to follow up. Return JSON:\n"
+            "Decide whether to follow up. If you do, the follow_up_text must be a single "
+            "focused question under 20 words — no preamble, no explanation. Return JSON:\n"
             "{{\n"
             '  "should_follow_up": bool,\n'
             '  "follow_up_text": str | null,\n'

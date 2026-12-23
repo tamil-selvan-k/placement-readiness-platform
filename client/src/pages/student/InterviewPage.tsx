@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useCallback } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
-import { CheckCircle, Mic, MicOff, Send, Wifi, WifiOff, Loader, AlertTriangle, HelpCircle } from 'lucide-react'
+import { CheckCircle, Mic, MicOff, Send, Wifi, WifiOff, Loader, AlertTriangle, HelpCircle, Volume2 } from 'lucide-react'
 import { interviewWsClient } from '../../lib/wsClient'
 import { useWsStore } from '../../stores/wsStore'
 import { Button } from '../../components/ui/Button'
@@ -156,6 +156,7 @@ export default function InterviewPage() {
   const [response, setResponse] = useState('')
   const [codeResponse, setCodeResponse] = useState('')
   const [isRecording, setIsRecording] = useState(false)
+  const [isSpeaking, setIsSpeaking] = useState(false)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [clarification, setClarification] = useState<string | null>(null)
   const [clarificationPending, setClarificationPending] = useState(false)
@@ -185,7 +186,16 @@ export default function InterviewPage() {
     const utt = new SpeechSynthesisUtterance(text)
     utt.rate = 0.95
     utt.pitch = 1
+    utt.onstart = () => setIsSpeaking(true)
+    utt.onend = () => setIsSpeaking(false)
+    utt.onerror = () => setIsSpeaking(false)
     window.speechSynthesis.speak(utt)
+  }
+
+  const stopSpeaking = () => {
+    if (!window.speechSynthesis) return
+    window.speechSynthesis.cancel()
+    setIsSpeaking(false)
   }
 
   const isLowTime = overallRemaining > 0 && overallRemaining < 60
@@ -380,9 +390,9 @@ export default function InterviewPage() {
       mr.onstop = () => {
         const tws = transcriptionWsRef.current
         if (tws && tws.readyState === WebSocket.OPEN) {
-          // 400ms silence at 48kHz mono 16-bit = 38400 bytes of zeros
-          tws.send(new Uint8Array(38400).buffer)
-          setTimeout(() => tws.send('END'), 50)
+          // Small delay to ensure the final WebM cluster is delivered before END.
+          // Trailing silence padding is handled server-side (transcriber.py).
+          setTimeout(() => tws.send('END'), 80)
         }
         mediaStreamRef.current?.getTracks().forEach((t) => t.stop())
         mediaStreamRef.current = null
@@ -398,6 +408,8 @@ export default function InterviewPage() {
       stopRecording()
       return
     }
+    // Cancel AI speech before recording — candidate interrupts the interviewer.
+    stopSpeaking()
     if (!navigator.mediaDevices) return
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
@@ -760,7 +772,7 @@ export default function InterviewPage() {
                   <textarea
                     id="text-response"
                     value={response}
-                    onChange={(e) => setResponse(e.target.value)}
+                    onChange={(e) => { stopSpeaking(); setResponse(e.target.value) }}
                     rows={6}
                     className="w-full text-sm border border-blue-200 rounded-xl px-4 py-3 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 resize-y text-blue-900 dark:text-blue-200 bg-white placeholder:text-gray-400"
                     placeholder="Type your answer here…"
@@ -779,6 +791,11 @@ export default function InterviewPage() {
 
               {/* Voice recording */}
               <div className="flex items-center gap-3">
+                {isSpeaking && (
+                  <span className="text-xs text-blue-500 flex items-center gap-1 animate-pulse" aria-live="polite">
+                    <Volume2 className="w-3 h-3" aria-hidden="true" /> AI speaking — click mic to interrupt
+                  </span>
+                )}
                 <button
                   type="button"
                   onClick={handleToggleRecording}
@@ -786,7 +803,7 @@ export default function InterviewPage() {
                     isRecording ? 'bg-red-600 text-white hover:bg-red-700' : 'bg-blue-100 text-blue-700 hover:bg-blue-200'
                   }`}
                   aria-pressed={isRecording}
-                  aria-label={isRecording ? 'Stop recording' : 'Start voice recording'}
+                  aria-label={isRecording ? 'Stop recording' : isSpeaking ? 'Interrupt AI and record' : 'Start voice recording'}
                 >
                   {isRecording ? <MicOff className="w-4 h-4" aria-hidden="true" /> : <Mic className="w-4 h-4" aria-hidden="true" />}
                   {isRecording ? 'Stop recording' : 'Record answer'}
