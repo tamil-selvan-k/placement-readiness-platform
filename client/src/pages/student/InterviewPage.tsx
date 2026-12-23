@@ -433,6 +433,7 @@ export default function InterviewPage() {
       }
 
       tws.onmessage = (evt) => {
+        clearTimeout(transcriptionTimeout)
         setIsTranscribing(false)
         try {
           const msg = JSON.parse(evt.data as string) as { type: string; text?: string; detail?: string }
@@ -455,9 +456,26 @@ export default function InterviewPage() {
         }
       }
       tws.onerror = () => {
+        clearTimeout(transcriptionTimeout)
         setIsTranscribing(false)
         setErrorMsg('Voice transcription unavailable.')
       }
+      tws.onclose = (evt) => {
+        // If we're still waiting for a transcript when the WS closes unexpectedly
+        // (server drop, ngrok timeout, clean close without a message), reset the
+        // spinner so the user isn't stuck forever.
+        if (evt.code !== 1000) {
+          setIsTranscribing(false)
+          setErrorMsg('Transcription connection lost. Please try again.')
+        }
+      }
+      // Safety timeout: if transcription takes >15s, unblock the UI
+      const transcriptionTimeout = setTimeout(() => {
+        setIsTranscribing((cur) => {
+          if (cur) setErrorMsg('Transcription timed out. Please try again.')
+          return false
+        })
+      }, 15_000)
 
       mr.ondataavailable = (evt) => {
         if (evt.data.size > 0) {

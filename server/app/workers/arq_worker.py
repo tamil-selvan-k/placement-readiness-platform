@@ -35,6 +35,8 @@ import logging
 import uuid as _uuid
 from typing import Any
 
+import arq
+
 logger = logging.getLogger(__name__)
 
 
@@ -185,7 +187,8 @@ async def run_post_interview_pipeline(ctx: dict[str, Any], attempt_id: str) -> s
         )
         job_try: int = ctx.get("job_try", 1)
         if job_try >= WorkerSettings.max_tries:
-            # Last retry: mark FAILED so the client stops polling.
+            # Last retry: mark FAILED so the client stops polling, then re-raise
+            # so ARQ stores the exception as the job result for debugging.
             try:
                 async with async_session_factory() as db:
                     failed_report = (
@@ -210,6 +213,7 @@ async def run_post_interview_pipeline(ctx: dict[str, Any], attempt_id: str) -> s
                     "arq_worker: could not mark report FAILED for attempt %s: %s",
                     attempt_id, inner_exc,
                 )
+            raise  # store the original exception as the ARQ job result
         else:
             # Non-final retry: reset to PENDING so the duplicate guard lets the
             # next try through.  Without this, the guard would see GENERATING and
@@ -231,7 +235,11 @@ async def run_post_interview_pipeline(ctx: dict[str, Any], attempt_id: str) -> s
                     "arq_worker: could not reset report to PENDING for attempt %s: %s",
                     attempt_id, inner_exc,
                 )
-        raise  # let ARQ retry
+            # ARQ only schedules a retry for arq.Retry — a bare `raise` of any
+            # other exception type is treated as a permanent failure regardless of
+            # max_tries/retry_jobs settings.  Use exponential backoff: 30s, 60s.
+            defer = 30 * (2 ** (job_try - 1))
+            raise arq.Retry(defer=defer) from None
 
 
 def _get_redis_settings():  # type: ignore[no-untyped-def]

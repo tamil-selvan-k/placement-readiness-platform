@@ -35,6 +35,8 @@ export type AttemptStatus =
   | 'EXPIRED'
   | 'CANCELLED'
 
+export type ReportStatus = 'PENDING' | 'GENERATING' | 'READY' | 'FAILED'
+
 /** Matches server AttemptResponse (Phase 7). */
 export interface AttemptDetail {
   id: string
@@ -51,6 +53,7 @@ export interface AttemptDetail {
   failure_category: string | null
   plan_generated_at: string | null
   created_at: string
+  report_status: ReportStatus | null
 }
 
 /** Matches server InterviewStartResponse (Phase 7). */

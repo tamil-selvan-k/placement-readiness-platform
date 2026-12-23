@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { UseMutationResult, UseQueryResult } from '@tanstack/react-query'
 import api from '../lib/api'
 
@@ -102,7 +102,10 @@ export function useReport(id: string): UseQueryResult<Report, Error> {
     queryFn: () =>
       api.get<RawReportResponse>(`/reports/${id}`).then((r) => transformReport(r.data)),
     enabled: !!id,
-    // Poll every 5 seconds while the report is still generating
+    // Keep showing the previous data while re-fetching so the UI only updates
+    // when the status actually changes (PENDING → READY), not on every poll tick.
+    placeholderData: keepPreviousData,
+    // Poll every 5 s while the report is still being generated.
     refetchInterval: (query) => {
       const status = query.state.data?.status
       return status === 'GENERATING' || status === 'PENDING' ? 5000 : false

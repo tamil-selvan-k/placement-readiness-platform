@@ -147,7 +147,16 @@ export default function ReportPage() {
   if (!report) {
     return (
       <PageContainer className="bg-blue-50 min-h-screen">
-        <p className="text-red-600">Report not found.</p>
+        <PageHero
+          badge="Interview Report"
+          title="Preparing Your Report"
+          subtitle="Your interview is being evaluated. This takes about a minute."
+        />
+        <div className="flex flex-col items-center gap-4 py-16">
+          <Spinner />
+          <p className="text-sm text-blue-600 font-medium">Report is being prepared, please wait…</p>
+          <p className="text-xs text-gray-400">This page will update automatically.</p>
+        </div>
       </PageContainer>
     )
   }

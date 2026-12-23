@@ -35,7 +35,7 @@ _BATCH_SIZE: int = 20
 
 
 async def _find_orphaned_attempt_ids(db: AsyncSession) -> list[str]:
-    """Return attempt IDs that are COMPLETED but have no READY/FAILED report."""
+    """Return attempt IDs that are COMPLETED but have no READY report yet."""
     result = await db.execute(
         text(
             """
@@ -45,10 +45,17 @@ async def _find_orphaned_attempt_ids(db: AsyncSession) -> list[str]:
                    ON ir.interview_attempt_id = ia.id
             WHERE ia.attempt_status = 'COMPLETED'
               AND (
+                    -- No stub at all
                     ir.id IS NULL
+                    -- Stuck PENDING/GENERATING for more than the threshold
                     OR (
                         ir.report_status IN ('PENDING', 'GENERATING')
                         AND ir.created_at < NOW() - (:stuck_minutes * INTERVAL '1 minute')
+                    )
+                    -- FAILED within the last 24 hours — eligible for one more attempt
+                    OR (
+                        ir.report_status = 'FAILED'
+                        AND ir.created_at > NOW() - INTERVAL '24 hours'
                     )
               )
             LIMIT :limit
@@ -84,18 +91,22 @@ async def _ensure_stub_and_enqueue(attempt_id: str) -> None:
             )
             await db.commit()
             log.info("report_pipeline_worker: created stub for orphaned attempt %s", attempt_id)
-        elif existing.report_status == ReportStatus.GENERATING:
-            # Stuck GENERATING — the ARQ worker skip guard would see GENERATING and
-            # do nothing. Reset to PENDING so the re-enqueued job can proceed.
+        elif existing.report_status in (ReportStatus.GENERATING, ReportStatus.FAILED):
+            # Stuck GENERATING or recoverable FAILED — the ARQ worker skip guard
+            # would see these statuses and do nothing.  Reset to PENDING so the
+            # re-enqueued job can proceed.
             existing.report_status = ReportStatus.PENDING
             await db.commit()
             log.info(
-                "report_pipeline_worker: reset stuck GENERATING → PENDING for attempt %s",
-                attempt_id,
+                "report_pipeline_worker: reset %s → PENDING for attempt %s",
+                existing.report_status, attempt_id,
             )
 
     pool = await get_arq_pool()
-    # job_id deduplicates — no-op if already queued or running
+    # ARQ treats any existing result key as "job already done" and silently
+    # drops enqueue calls for the same job_id — even failure results.
+    # Delete the stale result so the recovery re-enqueue actually lands.
+    await pool.delete(f"arq:result:pipeline:{attempt_id}")
     await pool.enqueue_job(
         "run_post_interview_pipeline",
         attempt_id,

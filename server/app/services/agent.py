@@ -1,5 +1,6 @@
 """AgentRunner — agentic LLM loop with tool execution and DB tracking (Phase 10)."""
 
+import asyncio
 import json
 import logging
 import time
@@ -8,6 +9,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
 
+import httpx
 import sqlalchemy as sa
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -63,13 +65,51 @@ class AgentRunner:
         self._temperature = temperature
         self._max_turns = max_turns
 
+    async def _complete_with_tools_retry(
+        self,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]],
+        model: str,
+        max_tokens: int,
+        temperature: float,
+    ) -> AgentTurn:
+        """Wraps adapter.complete_with_tools with 429 / 5xx backoff (8 attempts)."""
+        _MAX_TRIES = 8
+        _BASE_DELAY = 5.0
+        _MIN_DELAY = 2.0
+        for attempt in range(1, _MAX_TRIES + 1):
+            try:
+                return await self._adapter.complete_with_tools(
+                    messages, tools, model, max_tokens, temperature
+                )
+            except httpx.HTTPStatusError as exc:
+                status = exc.response.status_code
+                if status in (429, 503, 529) and attempt < _MAX_TRIES:
+                    retry_after = exc.response.headers.get("Retry-After")
+                    delay = max(
+                        float(retry_after) if retry_after else _BASE_DELAY * (2.0 ** (attempt - 1)),
+                        _MIN_DELAY,
+                    )
+                    logger.warning(
+                        "AgentRunner: HTTP %d on tool call attempt %d/%d, retrying in %.1fs",
+                        status, attempt, _MAX_TRIES, delay,
+                    )
+                    await asyncio.sleep(delay)
+                    continue
+                logger.error(
+                    "AgentRunner: HTTP %d error body: %s",
+                    status, exc.response.text[:500],
+                )
+                raise
+        raise LLMError("unreachable")
+
     async def run[T: BaseModel](self, messages: list[dict[str, Any]], output_model: type[T]) -> T:
         """Run the agent loop until a final answer or max turns exceeded."""
         messages = list(messages)
         all_messages = list(messages)
 
         for turn in range(self._max_turns):
-            agent_turn: AgentTurn = await self._adapter.complete_with_tools(
+            agent_turn: AgentTurn = await self._complete_with_tools_retry(
                 messages, self._tool_defs, self._model, self._max_tokens, self._temperature
             )
 

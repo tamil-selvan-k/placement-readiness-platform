@@ -44,7 +44,7 @@ from app.services.prompts import get_or_create_template
 
 logger = logging.getLogger(__name__)
 
-_MAX_TURNS = 12
+_MAX_TURNS = 20
 
 
 # ---------------------------------------------------------------------------

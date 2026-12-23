@@ -1,6 +1,6 @@
 # Progress
  
-> **Last updated:** 2026-12-24T02:30:00Z
+> **Last updated:** 2026-12-23T14:00:00Z
 > **Updated by:** claude
 > **Platform version:** 0.15.8 | **SRS:** 1.3 | **Schema:** 1.3.2 | **Phase:** 15
 
@@ -8,16 +8,16 @@
 
 ## Services
 
-### client — `0.15.7` — skeleton loading screens across all pages
+### client — `0.15.8` — report pipeline UI + transcription timeout fix
 **Tech:** React 19 + TypeScript + Vite + Tailwind v4 + React Router v6 + TanStack Query v5 + Zustand
-**Last change:** Skeleton loading screens: added Skeleton.tsx component library (Skeleton, SkeletonText, SkeletonCard, SkeletonTable, SkeletonAvatar, SkeletonBadge, SkeletonButton, SkeletonHero, SkeletonStatRow); applied to all 29 data-fetching pages (student: 8, trainer: 9, admin: 12). Each page has a local skeleton function + `if (isLoading) return <XyzSkeleton />` guard using React Query isLoading. 0 TS/ESLint errors.
+**Last change:** Report pipeline UI: StudentInterviews shows EVALUATING badge (blue pill with hover tooltip "Your report will be ready shortly") for PENDING/GENERATING reports; hides View Report button until READY. ReportPage shows preparation spinner instead of "Report not found" for PENDING/GENERATING. useReports adds placeholderData: keepPreviousData to prevent UI flicker on each poll. Transcription fix: added onclose handler + 15s safety timeout to InterviewPage so "Transcribing…" spinner never hangs if the WS drops silently. 59 client tests passing, 0 TS errors.
 
 **Pending:**
 - Move transcription audio path through platform server (architecture compliance)
 
-### server — `0.15.8` — 4-agent post-interview pipeline (Phase A/B/C)
+### server — `0.15.9` — pipeline reliability: ARQ retry, rate-limit backoff, recovery worker
 **Tech:** Python FastAPI + SQLAlchemy 2.0 + Alembic + PyJWT + Redis + ARQ + httpx + boto3
-**Last change:** Replaced 2-agent design with 4-agent pipeline: Phase A (parallel asyncio.gather) — TechnicalAnalysisAgent (max 8 turns, tools: get_technical_responses/get_coding_results/get_question_bank_items), ExperienceAnalysisAgent (max 6 turns, tools: get_behavioural_responses/get_resume_data), CommunicationAnalysisAgent (max 5 turns, tool: get_transcripts); Phase B — SynthesisStep (single LLM call, scoring formula hardcoded in Python: Overall=Tech×0.98+Comm×0.02, writes candidate_profile); Phase C — RoadmapAndFeedbackAgent (max 12 turns, tools: search_learning_resources/fetch_web_resources/store_fetched_resource/get_candidate_responses, finalizes report to READY). Each agent opens its own DB session. Idempotent via report_payload JSONB keys. EvaluationResult/EvaluationDimensionResult writes preserved. AgentRunner gains per-agent max_turns parameter. arq_worker rewritten for new pipeline. evaluation.py/report.py delegate to new agents, backward compat preserved. 428 tests passing, ruff+mypy clean.
+**Last change:** Pipeline reliability fixes: (1) PAUSED→COMPLETED state machine transition added to _VALID_TRANSITIONS; (2) ARQ retry fixed — bare raise replaced with arq.Retry(defer=30s/60s) so non-final failures actually retry instead of permanent failure; (3) AgentRunner._complete_with_tools_retry increased to 8 attempts with Retry-After header compliance and 2s floor, handling Groq 429 rate limits gracefully; (4) RoadmapAndFeedbackAgent max_turns raised to 20; (5) Recovery worker resets FAILED reports within 24h and deletes stale arq:result key before re-enqueue; (6) GET /reports/{attempt_id} lazily creates PENDING stub and enqueues pipeline for old COMPLETED attempts with no report row; (7) GET /interviews/ returns report_status per attempt in a single IN query; AttemptResponse gains report_status field. 428 tests passing, ruff+mypy clean.
 
 **Pending:**
 - GPU deployment config for transcription-service

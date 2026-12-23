@@ -90,6 +90,7 @@ class AttemptResponse(BaseModel):
     failure_category: str | None = None
     plan_generated_at: datetime | None = None
     created_at: datetime
+    report_status: str | None = None
 
     model_config = {"from_attributes": True}
 

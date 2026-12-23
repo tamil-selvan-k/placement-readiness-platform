@@ -7,7 +7,7 @@ import { Button } from '../../components/ui/Button'
 import { Badge } from '../../components/ui/Badge'
 import { EmptyState } from '../../components/ui/EmptyState'
 import { ErrorState } from '../../components/ui/ErrorState'
-import { useInterviewList, type AttemptDetail, type AttemptStatus } from '../../hooks/useInterviews'
+import { useInterviewList, type AttemptDetail, type AttemptStatus, type ReportStatus } from '../../hooks/useInterviews'
 import { Skeleton, SkeletonHero, SkeletonBadge } from '../../components/ui/Skeleton'
 
 function StudentInterviewsSkeleton() {
@@ -85,6 +85,14 @@ const ALL_STATUSES: AttemptStatus[] = [
   'CANCELLED',
 ]
 
+function reportIsReady(reportStatus: ReportStatus | null): boolean {
+  return reportStatus === 'READY'
+}
+
+function reportIsGenerating(reportStatus: ReportStatus | null): boolean {
+  return reportStatus === 'PENDING' || reportStatus === 'GENERATING'
+}
+
 function AttemptRow({ attempt }: { attempt: AttemptDetail }) {
   const navigate = useNavigate()
 
@@ -99,9 +107,11 @@ function AttemptRow({ attempt }: { attempt: AttemptDetail }) {
     }
   }
 
-  const isClickable = ['READY', 'IN_PROGRESS', 'PAUSED', 'COMPLETED'].includes(
-    attempt.attempt_status,
-  )
+  const isCompletedAndGenerating =
+    attempt.attempt_status === 'COMPLETED' && reportIsGenerating(attempt.report_status)
+  const isClickable =
+    ['READY', 'IN_PROGRESS', 'PAUSED', 'COMPLETED'].includes(attempt.attempt_status) &&
+    !isCompletedAndGenerating
 
   return (
     <tr
@@ -143,7 +153,7 @@ function AttemptRow({ attempt }: { attempt: AttemptDetail }) {
         </span>
       </td>
       <td className="py-4 px-5 text-right">
-        {attempt.attempt_status === 'COMPLETED' && (
+        {attempt.attempt_status === 'COMPLETED' && reportIsReady(attempt.report_status) && (
           <Button
             size="sm"
             variant="ghost"
@@ -155,6 +165,16 @@ function AttemptRow({ attempt }: { attempt: AttemptDetail }) {
           >
             View report
           </Button>
+        )}
+        {attempt.attempt_status === 'COMPLETED' && reportIsGenerating(attempt.report_status) && (
+          <div className="relative group inline-flex justify-end">
+            <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-50 text-blue-600 border border-blue-200 cursor-default select-none">
+              EVALUATING
+            </span>
+            <span className="absolute bottom-full right-0 mb-1.5 px-3 py-1.5 rounded-lg bg-white text-gray-800 text-xs font-medium whitespace-nowrap shadow-lg border border-gray-200 opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none z-10">
+              Your report will be ready shortly
+            </span>
+          </div>
         )}
         {(attempt.attempt_status === 'IN_PROGRESS' || attempt.attempt_status === 'PAUSED') && (
           <Button

@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.dependencies import get_db, require_active_user
 from app.exceptions import ForbiddenError, NotFoundError
-from app.models.enums import ConsentStatus
+from app.models.enums import AttemptStatus, ConsentStatus, ReportStatus
 from app.models.evaluation import EvaluationDimensionResult, EvaluationResult
 from app.models.identity import AppUser, StudentProfile, TrainerProfile
 from app.models.interview import InterviewAttempt
@@ -57,13 +57,39 @@ async def get_report(
     db: AsyncSession = Depends(get_db),
     current_user: AppUser = Depends(require_active_user),
 ) -> ReportResponse:
-    await _assert_owns_attempt(db, str(attempt_id), current_user)
+    attempt = await _assert_owns_attempt(db, str(attempt_id), current_user)
     result = await db.execute(
         select(InterviewReport).where(
             InterviewReport.interview_attempt_id == str(attempt_id)
         )
     )
     report = result.scalar_one_or_none()
+
+    # Old COMPLETED attempts that pre-date stub creation: lazily create the stub
+    # and kick off the pipeline so the report page shows "generating" rather than
+    # "not found".
+    if report is None and attempt.attempt_status == AttemptStatus.COMPLETED:
+        import logging
+        log = logging.getLogger(__name__)
+        report = InterviewReport(
+            interview_attempt_id=str(attempt_id),
+            report_status=ReportStatus.PENDING,
+        )
+        db.add(report)
+        await db.commit()
+        await db.refresh(report)
+        log.info("get_report: lazily created stub for legacy attempt %s", attempt_id)
+        try:
+            from app.workers.arq_pool import get_arq_pool
+            pool = await get_arq_pool()
+            await pool.enqueue_job(
+                "run_post_interview_pipeline",
+                str(attempt_id),
+                _job_id=f"pipeline:{attempt_id}",
+            )
+        except Exception:
+            log.warning("get_report: failed to enqueue pipeline for %s", attempt_id, exc_info=True)
+
     if report is None:
         raise NotFoundError("InterviewReport", str(attempt_id))
     return ReportResponse.model_validate(report)

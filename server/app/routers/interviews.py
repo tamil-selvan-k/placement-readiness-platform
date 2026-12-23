@@ -18,6 +18,7 @@ from app.models.enums import (
 )
 from app.models.identity import StudentProfile, TrainerProfile, UserRole
 from app.models.interview import InterviewAttempt
+from app.models.report import InterviewReport
 from app.schemas.interviews import (
     AssignmentCreate,
     AssignmentResponse,
@@ -250,7 +251,24 @@ async def list_my_attempts(
 ) -> list[AttemptResponse]:
     sp = await _get_student_profile(db, current_user.id)
     attempts = await svc.list_attempts(db, student_profile_id=sp.id, offset=offset, limit=limit)
-    return [AttemptResponse.model_validate(a) for a in attempts]
+
+    # Fetch report statuses in a single IN query so the list can show report readiness.
+    attempt_ids = [a.id for a in attempts]
+    report_statuses: dict[str, str] = {}
+    if attempt_ids:
+        rows = await db.execute(
+            select(InterviewReport.interview_attempt_id, InterviewReport.report_status).where(
+                InterviewReport.interview_attempt_id.in_(attempt_ids)
+            )
+        )
+        report_statuses = {str(r.interview_attempt_id): str(r.report_status) for r in rows}
+
+    result: list[AttemptResponse] = []
+    for a in attempts:
+        resp = AttemptResponse.model_validate(a)
+        resp.report_status = report_statuses.get(str(a.id))
+        result.append(resp)
+    return result
 
 
 @router.get("/interviews/{attempt_id}", response_model=AttemptResponse)
