@@ -30,10 +30,10 @@ jobs:
 
       - name: Validate commit metadata history
         env:
-          EVENT_NAME: \${{ github.event_name }}
-          BEFORE_SHA: \${{ github.event.before || '' }}
-          BASE_SHA: \${{ github.event.pull_request.base.sha || '' }}
-          HEAD_SHA: \${{ github.event.pull_request.head.sha || github.sha }}
+          EVENT_NAME: ${{ github.event_name }}
+          BEFORE_SHA: ${{ github.event.before || '' }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || '' }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           set -euo pipefail
           if [ "$EVENT_NAME" = "pull_request" ]; then
@@ -46,7 +46,7 @@ jobs:
             RANGE="$HEAD_SHA^..$HEAD_SHA"
             PATCH_JUMP_ARGS=(--allow-patch-jump)
           fi
-          python3 scripts/check_commit_metadata.py --range "$RANGE" "\${PATCH_JUMP_ARGS[@]}"
+          python3 scripts/check_commit_metadata.py --range "$RANGE" "${PATCH_JUMP_ARGS[@]}"
 
   client:
     name: Client - type check, lint, test, build
