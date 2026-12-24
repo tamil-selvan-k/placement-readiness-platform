@@ -31,8 +31,9 @@ Read `CLAUDE.md` and `progress.md` before starting any task.
 - **Requirements**: `docs/SRS_v1.3.md`
 - **Schema**: `docs/schema_v1_3.dbml` (61 tables — canonical, do not deviate)
 - **Versioning**: `VERSION`, `version.json`, per-service `pyproject.toml` / `package.json`
-- **Commit metadata (mandatory on every commit)**: `progress.md`, `VERSION`, and `version.json`
-- **Versioning**: increment the platform patch version in both version files on every commit; their values must match.
+- **Commit metadata (mandatory on every non-merge commit)**: `progress.md`, `VERSION`, and `version.json`
+- **Version source of truth**: `VERSION`; `version.json` and the Platform version field in `progress.md` must match it.
+- **Version increment**: advance the platform patch version exactly once from the parent commit; do not hard-code a second platform version in service code.
 
 ## Non-Negotiable Rules
 
@@ -95,13 +96,13 @@ Extensions: new model types extend `BaseModelManager[T]`; new endpoints in `app/
 4. Run quality gate for affected services:
    - **Python**: `ruff check .` → `mypy .` → `pytest tests/ -v`
    - **TypeScript**: `npx tsc --noEmit` → `npx eslint src/` → `npm test -- --watchAll=false`
-5. Update `progress.md`, increment `VERSION`, and update the matching top-level version in `version.json`
-6. Stage all three metadata files with the implementation changes
+5. Update `progress.md`, increment `VERSION` by exactly one patch, and update the matching top-level version in `version.json`
+6. Run `python3 scripts/check_commit_metadata.py --staged` after staging all three metadata files with the implementation changes
 7. Report what changed and what's next
 
 ## Pre-Commit Hook
 
-`.git/hooks/pre-commit` runs lint/typecheck/tests per staged service and enforces `progress.md`, `VERSION`, and `version.json` are all staged with matching overall versions. All checks must pass. GitHub Actions independently checks every non-merge commit in a push or pull request.
+`.git/hooks/pre-commit` runs `scripts/check_commit_metadata.py --staged` and then the affected services' lint/typecheck/tests. The validator checks all three files, their version equality (including `progress.md`), and an exact patch increment from the parent commit. GitHub Actions runs the same validator and its regression tests across PR/push history. Merge commits are skipped locally; CI validates their non-merge commits.
 
 ## When Unsure
 

@@ -300,7 +300,7 @@ The hook lives at `scripts/pre-commit` (tracked). Install once after cloning:
 bash scripts/install-hooks.sh
 ```
 
-This copies `scripts/pre-commit` → `.git/hooks/pre-commit` and makes it executable.
+This creates or refreshes a symlink from `scripts/pre-commit` to Git's active hooks directory and makes the target executable.
 
 The hook runs quality gates per staged service:
 
@@ -310,14 +310,11 @@ The hook runs quality gates per staged service:
 
 No staged service files → hook passes silently. Any failure blocks the commit.
 
-Also enforces that all three commit-metadata files are staged with every commit:
-- `progress.md`
-- `VERSION`
-- `version.json`
+Also runs `scripts/check_commit_metadata.py` for every normal commit. The validator requires all three metadata files to be staged, checks that `VERSION`, `version.json`'s top-level `version`, and `progress.md`'s Platform version agree, and requires exactly one patch-version increment from the parent commit. Merge commits skip the local metadata check; CI checks each non-merge commit in the pull-request or push range.
 
-The overall platform version must be incremented by one patch version in both version files for every commit. `VERSION` and `version.json`'s top-level `version` must always match. Service-specific versions change only when that service's version changes. CI independently verifies the required files on every non-merge commit in a push or pull request.
+`VERSION` is the canonical platform version at runtime; the API loads it for FastAPI/OpenAPI and `/health`. `version.json` mirrors it. Service-specific versions change only when that service's own version changes.
 
-Emergency bypass: `git commit --no-verify` (strongly discouraged).
+Emergency bypass: `git commit --no-verify` skips the local hook only. The CI job named `Commit metadata` must also be configured as a required status check in the `main` branch ruleset to block merges that fail validation; without that ruleset requirement, the workflow reports failures but does not itself prevent merging.
 
 ---
 
@@ -328,13 +325,14 @@ Emergency bypass: `git commit --no-verify` (strongly discouraged).
 - `server/pyproject.toml` and `transcription-service/pyproject.toml` — `[project].version`.
 - `client/package.json` — `version` field.
 
-Commit-level requirement (mandatory):
-1. Increment the overall platform patch version for every commit (for example, `0.5.0` → `0.5.1`).
-2. Set `VERSION` and `version.json`'s top-level `version` to exactly the same value.
-3. Include both version files in every commit, even when service-specific versions do not change.
+Commit-level requirement (mandatory for every non-merge commit):
+1. Increment the platform patch version exactly once from the parent commit (for example, `0.5.6` → `0.5.7`).
+2. Set `VERSION`, `version.json`'s top-level `version`, and the `progress.md` Platform version field to exactly the same value.
+3. Include `progress.md`, `VERSION`, and `version.json` in every commit, even when service-specific versions do not change.
 4. Update a service's `pyproject.toml` or `client/package.json` only when that service's own version changes.
+5. Keep `VERSION` as the sole runtime source of truth; the API must not duplicate a hard-coded platform version.
 
-The local pre-commit hook and GitHub Actions CI both enforce the required commit metadata. Do not bypass these checks.
+`scripts/check_commit_metadata.py --staged` enforces this before local commits. CI runs the same validator across each PR/push commit. The `Commit metadata` check must be selected as a required status check in the `main` ruleset for GitHub to block merges when it fails. GitHub's squash-merge commit is allowed to move the patch by more than one, while still requiring all three files and matching metadata.
 
 ---
 
