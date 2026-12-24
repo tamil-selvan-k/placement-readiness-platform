@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import ast
 import json
 import re
 import subprocess
@@ -71,6 +72,169 @@ def read_pyproject_version(content: str, path: str) -> str:
     version = require_string(project, "version", path)
     parse_version(version, f"{path} project version")
     return version
+
+
+def validate_server_runtime_version(
+    content: str,
+    label: str,
+    platform_version: str,
+) -> None:
+    """Validate legacy API version mirrors and the canonical runtime version reader."""
+    try:
+        module = ast.parse(content, filename="server/app/main.py")
+    except SyntaxError as exc:
+        fail(f"{label}: server/app/main.py is invalid Python: {exc}.")
+
+    version_imports = [
+        node
+        for node in module.body
+        if isinstance(node, ast.ImportFrom)
+        and node.module == "app.version"
+        and any(alias.name == "get_platform_version" for alias in node.names)
+    ]
+    platform_assignments = [
+        node
+        for node in module.body
+        if isinstance(node, ast.Assign)
+        and any(
+            isinstance(target, ast.Name) and target.id == "PLATFORM_VERSION"
+            for target in node.targets
+        )
+    ]
+
+    # Older commits used a literal _VERSION. Validate those historical snapshots
+    # against their own VERSION file while newer commits use the runtime reader.
+    if not version_imports and not platform_assignments:
+        legacy_assignments = [
+            node
+            for node in module.body
+            if isinstance(node, ast.Assign)
+            and any(
+                isinstance(target, ast.Name) and target.id == "_VERSION"
+                for target in node.targets
+            )
+        ]
+        if len(legacy_assignments) != 1:
+            fail(
+                f"{label}: server/app/main.py must define exactly one legacy _VERSION "
+                "or use the canonical get_platform_version() reader."
+            )
+        legacy_value = legacy_assignments[0].value
+        if not isinstance(legacy_value, ast.Constant) or not isinstance(legacy_value.value, str):
+            fail(f"{label}: legacy server _VERSION must be a string literal.")
+        parse_version(legacy_value.value, "server/app/main.py _VERSION")
+        if legacy_value.value != platform_version:
+            fail(
+                f"{label}: server/app/main.py _VERSION ({legacy_value.value}) "
+                f"does not match platform VERSION ({platform_version})."
+            )
+
+        legacy_openapi = any(
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id == "FastAPI"
+            and any(
+                keyword.arg == "version"
+                and isinstance(keyword.value, ast.Name)
+                and keyword.value.id == "_VERSION"
+                for keyword in node.keywords
+            )
+            for node in ast.walk(module)
+        )
+        if not legacy_openapi:
+            fail(f"{label}: legacy FastAPI/OpenAPI version must use _VERSION.")
+
+        health_functions = [
+            node
+            for node in module.body
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+            and node.name == "health"
+        ]
+        health_uses_legacy = len(health_functions) == 1 and any(
+            isinstance(node, ast.Return)
+            and isinstance(node.value, ast.Dict)
+            and any(
+                isinstance(key, ast.Constant)
+                and key.value == "version"
+                and isinstance(value, ast.Name)
+                and value.id == "_VERSION"
+                for key, value in zip(node.value.keys, node.value.values)
+            )
+            for node in ast.walk(health_functions[0])
+        )
+        if not health_uses_legacy:
+            fail(f"{label}: legacy /health version must use _VERSION.")
+        return
+
+    if len(version_imports) != 1:
+        fail(
+            f"{label}: server/app/main.py must import get_platform_version "
+            "from app.version exactly once."
+        )
+    if len(platform_assignments) != 1:
+        fail(f"{label}: server/app/main.py must define PLATFORM_VERSION exactly once.")
+
+    assignment_value = platform_assignments[0].value
+    if not (
+        isinstance(assignment_value, ast.Call)
+        and isinstance(assignment_value.func, ast.Name)
+        and assignment_value.func.id == "get_platform_version"
+        and not assignment_value.args
+        and not assignment_value.keywords
+    ):
+        fail(
+            f"{label}: PLATFORM_VERSION must be loaded by calling "
+            "get_platform_version(), not hard-coded."
+        )
+
+    if any(
+        isinstance(node, ast.Assign)
+        and any(
+            isinstance(target, ast.Name) and target.id == "_VERSION"
+            for target in node.targets
+        )
+        for node in ast.walk(module)
+    ):
+        fail(f"{label}: server/app/main.py must not define a second hard-coded _VERSION.")
+
+    openapi_uses_platform = any(
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "FastAPI"
+        and any(
+            keyword.arg == "version"
+            and isinstance(keyword.value, ast.Name)
+            and keyword.value.id == "PLATFORM_VERSION"
+            for keyword in node.keywords
+        )
+        for node in ast.walk(module)
+    )
+    if not openapi_uses_platform:
+        fail(f"{label}: FastAPI/OpenAPI version must use PLATFORM_VERSION.")
+
+    health_functions = [
+        node
+        for node in module.body
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        and node.name == "health"
+    ]
+    if len(health_functions) != 1:
+        fail(f"{label}: server/app/main.py must define exactly one health endpoint.")
+
+    health_uses_platform = any(
+        isinstance(node, ast.Return)
+        and isinstance(node.value, ast.Dict)
+        and any(
+            isinstance(key, ast.Constant)
+            and key.value == "version"
+            and isinstance(value, ast.Name)
+            and value.id == "PLATFORM_VERSION"
+            for key, value in zip(node.value.keys, node.value.values)
+        )
+        for node in ast.walk(health_functions[0])
+    )
+    if not health_uses_platform:
+        fail(f"{label}: /health version must use PLATFORM_VERSION.")
 
 
 def validate_snapshot(read_file: Callable[[str], str], label: str) -> str:
@@ -156,18 +320,7 @@ def validate_snapshot(read_file: Callable[[str], str], label: str) -> str:
             read_file("transcription-service/pyproject.toml"),
             "transcription-service/pyproject.toml",
         )
-        app_main = read_file("server/app/main.py")
-        app_versions = re.findall(
-            r'^_VERSION\s*=\s*["\x27]([^"\x27]+)["\x27]\s*$',
-            app_main,
-            re.MULTILINE,
-        )
-        if len(app_versions) != 1:
-            fail(
-                f"{label}: server/app/main.py must define exactly one _VERSION "
-                f"constant; found {len(app_versions)}."
-            )
-        parse_version(app_versions[0], "server/app/main.py _VERSION")
+        validate_server_runtime_version(read_file("server/app/main.py"), label, version)
 
         transcription_main = read_file("transcription-service/app/main.py")
         transcription_app_versions = re.findall(
@@ -199,12 +352,6 @@ def validate_snapshot(read_file: Callable[[str], str], label: str) -> str:
                 )
 
 
-        if app_versions[0] != version:
-            fail(
-                f"{label}: server/app/main.py _VERSION ({app_versions[0]}) "
-                f"does not match platform VERSION ({version})."
-            )
-
         if transcription_app_versions[0] != services["transcription-service"]:
             fail(
                 f"{label}: transcription-service/app/main.py FastAPI version "
@@ -217,15 +364,29 @@ def validate_snapshot(read_file: Callable[[str], str], label: str) -> str:
         fail(f"{label}: invalid metadata: {exc}")
 
 
-def validate_patch_increment(previous: str, current: str, label: str) -> None:
+def validate_patch_increment(
+    previous: str,
+    current: str,
+    label: str,
+    allow_patch_jump: bool = False,
+) -> None:
     previous_parts = parse_version(previous, f"{label}: parent VERSION")
     current_parts = parse_version(current, f"{label}: commit VERSION")
     expected = (previous_parts[0], previous_parts[1], previous_parts[2] + 1)
-    if current_parts != expected:
-        fail(
-            f"{label}: platform version must increment the patch by exactly one; "
-            f"expected {'.'.join(map(str, expected))}, got {current}."
-        )
+    if allow_patch_jump:
+        if (
+            current_parts[0] == previous_parts[0]
+            and current_parts[1] == previous_parts[1]
+            and current_parts[2] > previous_parts[2]
+        ):
+            return
+    elif current_parts == expected:
+        return
+    fail(
+        f"{label}: platform version must "
+        f"{'advance the patch without changing major/minor' if allow_patch_jump else 'increment the patch by exactly one'}; "
+        f"expected {'.'.join(map(str, expected))}, got {current}."
+    )
 
 
 def git_text(*args: str, allow_failure: bool = False) -> str:
@@ -261,7 +422,7 @@ def check_staged() -> None:
     print(f"Commit metadata valid: platform {current}.")
 
 
-def check_commit_range(commit_range: str) -> None:
+def check_commit_range(commit_range: str, allow_patch_jump: bool = False) -> None:
     commits = git_text(
         "rev-list", "--reverse", "--no-merges", commit_range
     ).splitlines()
@@ -289,7 +450,10 @@ def check_commit_range(commit_range: str) -> None:
         parents = git_text("rev-list", "--parents", "-n", "1", commit).split()
         if len(parents) > 1:
             previous = git_text("show", f"{parents[1]}:VERSION").strip()
-            validate_patch_increment(previous, current, label)
+            validate_patch_increment(
+                previous, current, label,
+                allow_patch_jump=allow_patch_jump and len(commits) == 1,
+            )
 
     head = git_text("rev-parse", "HEAD").strip()
     validate_snapshot(
@@ -307,13 +471,20 @@ def main() -> int:
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--staged", action="store_true", help="validate the Git index before commit")
     group.add_argument("--commits", metavar="RANGE", help="validate each non-merge commit in a Git range")
+    parser.add_argument(
+        "--allow-patch-jump",
+        action="store_true",
+        help="Allow a greater patch increase only for a single-commit squash-merge push.",
+    )
     args = parser.parse_args()
 
     try:
         if args.staged:
+            if args.allow_patch_jump:
+                parser.error("--allow-patch-jump can only be used with --commits.")
             check_staged()
         else:
-            check_commit_range(args.commits)
+            check_commit_range(args.commits, allow_patch_jump=args.allow_patch_jump)
     except MetadataError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1

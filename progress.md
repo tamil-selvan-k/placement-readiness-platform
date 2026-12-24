@@ -1,8 +1,8 @@
 # Progress
  
-> **Last updated:** 2026-12-24T15:27:00+05:30
+> **Last updated:** 2026-12-24T15:34:00+05:30
 > **Updated by:** repository-maintenance
-> **Platform version:** 0.5.5 | **SRS:** 1.3 | **Schema:** 1.3.2 | **Phase:** 15
+> **Platform version:** 0.5.6 | **SRS:** 1.3 | **Schema:** 1.3.2 | **Phase:** 15
 
 ---
 
@@ -17,7 +17,7 @@
 
 ### server — `0.5.0` — pipeline reliability: ARQ retry, rate-limit backoff, recovery worker
 **Tech:** Python FastAPI + SQLAlchemy 2.0 + Alembic + PyJWT + Redis + ARQ + httpx + boto3
-**Last change:** Pipeline reliability fixes: (1) PAUSED→COMPLETED state machine transition added to _VALID_TRANSITIONS; (2) ARQ retry fixed — bare raise replaced with arq.Retry(defer=30s/60s) so non-final failures actually retry instead of permanent failure; (3) AgentRunner._complete_with_tools_retry increased to 8 attempts with Retry-After header compliance and 2s floor, handling Groq 429 rate limits gracefully; (4) RoadmapAndFeedbackAgent max_turns raised to 20; (5) Recovery worker resets FAILED reports within 24h and deletes stale arq:result key before re-enqueue; (6) GET /reports/{attempt_id} lazily creates PENDING stub and enqueues pipeline for old COMPLETED attempts with no report row; (7) GET /interviews/ returns report_status per attempt in a single IN query; AttemptResponse gains report_status field. 428 tests passing, ruff+mypy clean.
+**Last change:** Pipeline reliability fixes: (1) PAUSED→COMPLETED state machine transition added to _VALID_TRANSITIONS; (2) ARQ retry fixed — bare raise replaced with arq.Retry(defer=30s/60s) so non-final failures actually retry instead of permanent failure; (3) AgentRunner._complete_with_tools_retry increased to 8 attempts with Retry-After header compliance and 2s floor, handling Groq 429 rate limits gracefully; (4) RoadmapAndFeedbackAgent max_turns raised to 20; (5) Recovery worker resets FAILED reports within 24h and deletes stale arq:result key before re-enqueue; (6) GET /reports/{attempt_id} lazily creates PENDING stub and enqueues pipeline for old COMPLETED attempts with no report row; (7) GET /interviews/ returns report_status per attempt in a single IN query; AttemptResponse gains report_status field. 428 tests passing, ruff+mypy clean. FastAPI/OpenAPI and `/health` now load the canonical platform version from root `VERSION`.
 
 **Pending:**
 - GPU deployment config for transcription-service
@@ -118,3 +118,5 @@ Mon Dec 14 13:56:35 UTC 2026
 | 2026-12-24 | Clarified hook documentation: service quality gates may be skipped when no service files are staged, but metadata validation always runs. |
 | 2026-12-24 | Confirmed API version ownership: server OpenAPI and `/health` expose the platform version; transcription API exposes its service version. |
 | 2026-12-24 | Hook installation now writes a stable worktree-aware launcher; regression coverage verifies the main checkout remains usable after a linked worktree is removed. Merge commits skip the local metadata gate while CI continues validating non-merge commits. |
+| 2026-12-24 | Removed the duplicate hard-coded server API version: FastAPI/OpenAPI and `/health` now use the canonical root `VERSION`; metadata validation checks the source binding and CI permits a patch jump only for a single-commit squash-merge push. |
+| 2026-12-24 | Consolidated hook documentation and clarified the required GitHub status-check gate plus the single-commit squash-merge patch-version exception. |

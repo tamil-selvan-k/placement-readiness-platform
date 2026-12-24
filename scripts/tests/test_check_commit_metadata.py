@@ -41,9 +41,26 @@ def valid_snapshot() -> dict[str, str]:
         "transcription-service/pyproject.toml": (
             '[project]\nname = "transcription"\nversion = "0.3.0"\n'
         ),
-        "server/app/main.py": '_VERSION = "0.5.3"\n',
+        "server/app/main.py": (
+            "from fastapi import FastAPI\n"
+            '_VERSION = "0.5.3"\n'
+            "app = FastAPI(version=_VERSION)\n"
+            "async def health():\n"
+            '    return {"version": _VERSION}\n'
+        ),
         "transcription-service/app/main.py": 'version = "0.3.0",\n',
     }
+
+
+def dynamic_server_main() -> str:
+    return (
+        "from fastapi import FastAPI\n"
+        "from app.version import get_platform_version\n"
+        "PLATFORM_VERSION = get_platform_version()\n"
+        "app = FastAPI(version=PLATFORM_VERSION)\n"
+        "async def health():\n"
+        '    return {"version": PLATFORM_VERSION}\n'
+    )
 
 
 class SnapshotValidationTests(unittest.TestCase):
@@ -92,8 +109,40 @@ class SnapshotValidationTests(unittest.TestCase):
 
     def test_api_version_must_match_platform_version(self) -> None:
         snapshot = valid_snapshot()
-        snapshot["server/app/main.py"] = '_VERSION = "0.5.2"\n'
+        snapshot["server/app/main.py"] = snapshot["server/app/main.py"].replace(
+            '_VERSION = "0.5.3"', '_VERSION = "0.5.2"'
+        )
         self.assert_snapshot_invalid(snapshot, "does not match platform VERSION")
+
+    def test_dynamic_server_version_source_passes(self) -> None:
+        snapshot = valid_snapshot()
+        snapshot["server/app/main.py"] = dynamic_server_main()
+        self.assertEqual(
+            checker.validate_snapshot(snapshot.__getitem__, "dynamic snapshot"),
+            "0.5.3",
+        )
+
+    def test_server_version_must_load_from_canonical_version_file(self) -> None:
+        snapshot = valid_snapshot()
+        snapshot["server/app/main.py"] = dynamic_server_main().replace(
+            "PLATFORM_VERSION = get_platform_version()",
+            'PLATFORM_VERSION = "0.5.3"',
+        )
+        self.assert_snapshot_invalid(snapshot, "must be loaded by calling get_platform_version")
+
+    def test_openapi_must_use_platform_version(self) -> None:
+        snapshot = valid_snapshot()
+        snapshot["server/app/main.py"] = dynamic_server_main().replace(
+            "FastAPI(version=PLATFORM_VERSION)", "FastAPI()"
+        )
+        self.assert_snapshot_invalid(snapshot, "FastAPI/OpenAPI version")
+
+    def test_health_must_use_platform_version(self) -> None:
+        snapshot = valid_snapshot()
+        snapshot["server/app/main.py"] = dynamic_server_main().replace(
+            '"version": PLATFORM_VERSION', '"version": "0.5.3"'
+        )
+        self.assert_snapshot_invalid(snapshot, "/health version")
 
     def test_transcription_api_version_must_match_service_version(self) -> None:
         snapshot = valid_snapshot()
@@ -120,6 +169,17 @@ class PatchIncrementTests(unittest.TestCase):
     def test_invalid_semver_is_rejected(self) -> None:
         with self.assertRaisesRegex(checker.MetadataError, "MAJOR.MINOR.PATCH"):
             checker.validate_patch_increment("0.5", "0.5.3", "test commit")
+
+    def test_single_squash_push_can_advance_multiple_patch_versions(self) -> None:
+        checker.validate_patch_increment("0.5.4", "0.5.7", "squash", allow_patch_jump=True)
+
+    def test_patch_jump_cannot_change_major_or_minor(self) -> None:
+        for current in ("0.6.0", "1.0.0", "0.5.2"):
+            with self.subTest(current=current):
+                with self.assertRaises(checker.MetadataError):
+                    checker.validate_patch_increment(
+                        "0.5.3", current, "squash", allow_patch_jump=True
+                    )
 
 
 

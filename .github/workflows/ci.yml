@@ -42,14 +42,21 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           set -euo pipefail
+          PATCH_JUMP_ARGS=()
           if [ "$EVENT_NAME" = "pull_request" ]; then
             RANGE="$BASE_SHA..$HEAD_SHA"
-          elif [ "$EVENT_NAME" = "push" ] && [ -n "$BEFORE_SHA" ] && ! [[ "$BEFORE_SHA" =~ ^0+$ ]]; then
-            RANGE="$BEFORE_SHA..$HEAD_SHA"
+          elif [ "$EVENT_NAME" = "push" ]; then
+            if [ -n "$BEFORE_SHA" ] && ! [[ "$BEFORE_SHA" =~ ^0+$ ]]; then
+              RANGE="$BEFORE_SHA..$HEAD_SHA"
+            else
+              RANGE="$HEAD_SHA^..$HEAD_SHA"
+            fi
+            # Pull-request commits were checked individually; squash creates one aggregate push commit.
+            PATCH_JUMP_ARGS=(--allow-patch-jump)
           else
             RANGE="$HEAD_SHA^..$HEAD_SHA"
           fi
-          python3 scripts/check_commit_metadata.py --commits "$RANGE"
+          python3 scripts/check_commit_metadata.py --commits "$RANGE" "${PATCH_JUMP_ARGS[@]}"
 
   client:
     name: Client - type check, lint, test, build

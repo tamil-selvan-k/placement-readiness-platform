@@ -32,7 +32,7 @@ Read `CLAUDE.md` and `progress.md` before starting any task.
 - **Schema**: `docs/schema_v1_3.dbml` (61 tables — canonical, do not deviate)
 - **Platform version source of truth**: `VERSION`; mirror it in `version.json` and the `progress.md` header.
 - **Service version source of truth**: each service's `pyproject.toml` / `package.json`; mirror it in `version.json.services` and the matching `progress.md` heading.
-- **Server API version**: `server/app/main.py` `_VERSION` mirrors the platform version in `VERSION`.
+- **Server API version**: `server/app/version.py` reads the canonical root `VERSION`; FastAPI/OpenAPI and `/health` use that value.
 - **Transcription API version**: `transcription-service/app/main.py` FastAPI `version` mirrors its service package version.
 - **Commit metadata (mandatory on every commit)**: stage `progress.md`, `VERSION`, and `version.json`; increment the platform patch version by exactly one.
 

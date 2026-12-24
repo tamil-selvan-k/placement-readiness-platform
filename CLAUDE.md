@@ -317,11 +317,11 @@ Every normal (non-merge) commit must:
 - Increment the platform patch version by exactly one.
 - Keep the platform version identical in `VERSION`, `version.json`, and the progress header.
 - Keep SRS, schema, and phase metadata identical between `version.json` and the progress header.
-- Keep each service version identical across its progress heading, `version.json.services`, and its package manifest. The server API's `_VERSION` must match the platform version; the transcription API's FastAPI `version` must match the transcription service version.
+- Keep each service version identical across its progress heading, `version.json.services`, and its package manifest. The server API loads the platform version from root `VERSION` through `server/app/version.py`; FastAPI/OpenAPI and `/health` use the same value. The transcription API's FastAPI `version` must match the transcription service version.
 
-The validator checks the staged index before normal local commits. Merge commits skip the local metadata check because their constituent commits are validated individually. CI checks every non-merge commit in the push or pull-request range, validates each commit's complete metadata snapshot and patch increment, and validates the checked-out result.
+The validator checks the staged index before normal local commits. Merge commits skip the local metadata check because their constituent commits are validated individually. CI checks every non-merge commit in the pull-request range and validates each complete metadata snapshot and exact patch increment. A squash merge is represented by one commit on `main`; push CI permits a patch-only jump only for a one-commit push, after the individual PR commits have passed.
 
-Emergency bypass: `git commit --no-verify` (strongly discouraged).
+Emergency bypass: `git commit --no-verify` (strongly discouraged). The `Commit metadata - progress and version consistency` GitHub Actions check must be configured as a required status check in the `main` branch ruleset; a workflow failure alone does not prevent merging.
 
 ---
 
@@ -332,9 +332,9 @@ Emergency bypass: `git commit --no-verify` (strongly discouraged).
 - `server/pyproject.toml` and `transcription-service/pyproject.toml` — `[project].version`.
 - `client/package.json` — `version` field.
 
-The platform release version is owned by `VERSION`. The top-level `version` in `version.json` and the progress header are required mirrors.
+The platform release version is owned by `VERSION`. The top-level `version` in `version.json` and the progress header are required mirrors. The server API loads this value through `server/app/version.py`; FastAPI/OpenAPI and `/health` must use the same runtime value.
 
-Service versions are owned by their corresponding package manifests and mirrored in `version.json.services` and the service headings in `progress.md`. The server API's `_VERSION` mirrors the platform version in `VERSION`; the transcription service's FastAPI `version` mirrors its service package version.
+Service versions are owned by their corresponding package manifests and mirrored in `version.json.services` and the service headings in `progress.md`. The transcription service's FastAPI `version` mirrors its service package version.
 
 All metadata invariants are implemented once in `scripts/check_commit_metadata.py`. The local pre-commit hook validates the staged index; GitHub Actions runs the same validator against every non-merge commit in pushed or proposed history. CI is required because local hooks can be bypassed or absent.
 
