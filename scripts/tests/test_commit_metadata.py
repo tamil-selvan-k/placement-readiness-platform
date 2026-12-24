@@ -148,8 +148,6 @@ class CommitMetadataCliTests(unittest.TestCase):
         self.assertIn("progress.md platform version", result.stderr)
 
 
-if __name__ == "__main__":
-    unittest.main()
 
 class InstallHooksLauncherTests(unittest.TestCase):
     """Verify hook installation from the main checkout and linked worktrees."""
@@ -243,3 +241,6 @@ class InstallHooksLauncherTests(unittest.TestCase):
             [str(self.repository), str(self.repository)],
         )
 
+
+if __name__ == "__main__":
+    unittest.main()

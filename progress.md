@@ -1,8 +1,8 @@
 # Progress
  
-> **Last updated:** 2026-12-24T10:57:00Z
+> **Last updated:** 2026-12-24T11:02:00Z
 > **Updated by:** repository-maintenance
-> **Platform version:** 0.5.12 | **SRS:** 1.3 | **Schema:** 1.3.2 | **Phase:** 15
+> **Platform version:** 0.5.13 | **SRS:** 1.3 | **Schema:** 1.3.2 | **Phase:** 15
 
 ---
 
@@ -124,3 +124,4 @@ Mon Dec 14 13:56:35 UTC 2026
 | 2026-12-24 | test(git): verify each required metadata file is independently enforced by the staged validator. |
 | 2026-12-24 | fix(git): use a stable pre-commit launcher that resolves the active worktree instead of linking the shared hook to a removable worktree. |
 | 2026-12-24 | test(git): exercise hook launcher installation from normal and linked worktrees, including removal safety. |
+| 2026-12-24 | test(git): keep the unittest entry point after all regression test classes so direct and discovery runs include the launcher tests. |
