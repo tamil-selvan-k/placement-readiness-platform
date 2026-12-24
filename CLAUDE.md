@@ -308,7 +308,7 @@ The hook runs quality gates per staged service:
 - **server/**: `ruff check .`, `mypy .`, `python -m pytest tests/ -v`
 - **transcription-service/**: `ruff check .`, `mypy .`, `python -m pytest tests/ -v`
 
-No staged service files → hook passes silently. Any failure blocks the commit.
+No staged service files → service-specific quality gates are skipped; commit-metadata validation still runs. Any validation or quality-gate failure blocks the commit.
 
 The hook invokes `python3 scripts/check_commit_metadata.py --staged`. The same validator is used by CI, so local and remote enforcement cannot drift.
 
