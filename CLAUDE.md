@@ -300,7 +300,7 @@ The hook lives at `scripts/pre-commit` (tracked). Install once after cloning:
 bash scripts/install-hooks.sh
 ```
 
-This creates or refreshes a symlink from `scripts/pre-commit` to Git's active hooks directory and makes the target executable.
+This writes a small launcher into Git's active hooks directory. The launcher resolves the current worktree when a commit runs and delegates to that worktree's tracked `scripts/pre-commit`, so linked worktrees do not leave a stale hook target.
 
 The hook runs quality gates per staged service:
 
