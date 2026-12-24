@@ -86,6 +86,19 @@ class CommitMetadataCliTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("progress.md", result.stderr)
 
+    def test_staged_requires_each_metadata_file_independently(self) -> None:
+        required_files = ("progress.md", "VERSION", "version.json")
+        for missing_file in required_files:
+            with self.subTest(missing_file=missing_file):
+                git(self.repository, "reset", "--hard", "HEAD")
+                self.write_metadata("0.5.2", "0.5.2", "0.5.2")
+                staged_files = [path for path in required_files if path != missing_file]
+                git(self.repository, "add", *staged_files)
+
+                result = self.run_validator("--staged")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(missing_file, result.stderr)
+
     def test_staged_mismatch_between_version_files_is_rejected(self) -> None:
         self.stage_next_version("0.5.2", json_version="0.5.3")
         result = self.run_validator("--staged")
