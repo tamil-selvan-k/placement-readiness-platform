@@ -10,7 +10,6 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import get_settings
-from app.version import get_platform_version
 from app.exceptions import register_exception_handlers
 from app.middleware import (
     ErrorHandlerMiddleware,
@@ -20,6 +19,7 @@ from app.middleware import (
     SecurityHeadersMiddleware,
     TenantContextMiddleware,
 )
+from app.version import get_platform_version
 
 PLATFORM_VERSION = get_platform_version()
 
