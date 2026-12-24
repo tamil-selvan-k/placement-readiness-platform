@@ -1,8 +1,8 @@
 # Progress
  
-> **Last updated:** 2026-12-24T10:25:00Z
+> **Last updated:** 2026-12-24T10:31:00Z
 > **Updated by:** repository-maintenance
-> **Platform version:** 0.5.8 | **SRS:** 1.3 | **Schema:** 1.3.2 | **Phase:** 15
+> **Platform version:** 0.5.9 | **SRS:** 1.3 | **Schema:** 1.3.2 | **Phase:** 15
 
 ---
 
@@ -120,3 +120,4 @@ Mon Dec 14 13:56:35 UTC 2026
 | 2026-12-24 | fix(ci): correct GitHub Actions and shell variable interpolation in metadata validation. |
 | 2026-12-24 | docs(git): document the shared metadata validator, canonical runtime version source, exact per-commit patch increment, symlink installation, and CI branch-rule requirement. |
 | 2026-12-24 | fix(git): resolve the active Git hooks directory so hook installation also works in linked worktrees. |
+| 2026-12-24 | fix(git): force an absolute hooks path so installation works regardless of caller working directory. |

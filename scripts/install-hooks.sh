@@ -4,7 +4,7 @@
 set -euo pipefail
 
 REPO_ROOT="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
-HOOKS_DIR="$(git -C "$REPO_ROOT" rev-parse --git-path hooks)"
+HOOKS_DIR="$(git -C "$REPO_ROOT" rev-parse --path-format=absolute --git-path hooks)"
 SCRIPTS_DIR="$REPO_ROOT/scripts"
 
 mkdir -p "$HOOKS_DIR"
