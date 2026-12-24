@@ -150,3 +150,96 @@ class CommitMetadataCliTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class InstallHooksLauncherTests(unittest.TestCase):
+    """Verify hook installation from the main checkout and linked worktrees."""
+
+    def setUp(self) -> None:
+        self.temporary_directory = tempfile.TemporaryDirectory()
+        self.temporary_root = Path(self.temporary_directory.name)
+        self.repository = self.temporary_root / "repository"
+        self.worktree = self.temporary_root / "linked-worktree"
+        scripts = self.repository / "scripts"
+        scripts.mkdir(parents=True)
+
+        git(self.temporary_root, "init", "-q", str(self.repository))
+        git(self.repository, "config", "user.name", "Install Hook Tests")
+        git(self.repository, "config", "user.email", "install-hooks@example.invalid")
+
+        installer_source = Path(__file__).resolve().parents[1] / "install-hooks.sh"
+        (scripts / "install-hooks.sh").write_text(
+            installer_source.read_text(encoding="utf-8"), encoding="utf-8"
+        )
+        (scripts / "pre-commit").write_text(
+            "#!/usr/bin/env bash\n"
+            "set -euo pipefail\n"
+            'REPO_ROOT="$(git rev-parse --show-toplevel)"\n'
+            'printf "%s\\n" "$REPO_ROOT" >> "$REPO_ROOT/hook-invocations.log"\n',
+            encoding="utf-8",
+        )
+        git(self.repository, "add", ".")
+        git(self.repository, "commit", "-qm", "initial hook scripts")
+
+    def tearDown(self) -> None:
+        self.temporary_directory.cleanup()
+
+    def install_hook_from(self, worktree: Path) -> Path:
+        subprocess.run(
+            ["bash", str(worktree / "scripts" / "install-hooks.sh")],
+            cwd=self.temporary_root,
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        hooks_directory = git(
+            worktree, "rev-parse", "--path-format=absolute", "--git-path", "hooks"
+        )
+        return Path(hooks_directory) / "pre-commit"
+
+    def run_hook_from(self, worktree: Path, hook_path: Path) -> None:
+        subprocess.run(
+            [str(hook_path)],
+            cwd=worktree,
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+
+    def test_launcher_survives_linked_worktree_removal(self) -> None:
+        main_hook = self.install_hook_from(self.repository)
+        self.assertTrue(main_hook.is_file())
+        self.assertTrue(main_hook.stat().st_mode & 0o111)
+        self.assertFalse(main_hook.is_symlink())
+
+        self.run_hook_from(self.repository, main_hook)
+        main_log = self.repository / "hook-invocations.log"
+        self.assertEqual(main_log.read_text(encoding="utf-8").splitlines(), [str(self.repository)])
+
+        git(
+            self.repository,
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "linked-worktree",
+            str(self.worktree),
+        )
+        worktree_hook = self.install_hook_from(self.worktree)
+        self.assertEqual(main_hook, worktree_hook)
+        self.assertFalse(worktree_hook.is_symlink())
+
+        self.run_hook_from(self.worktree, worktree_hook)
+        worktree_log = self.worktree / "hook-invocations.log"
+        self.assertEqual(
+            worktree_log.read_text(encoding="utf-8").splitlines(), [str(self.worktree)]
+        )
+
+        git(self.repository, "worktree", "remove", "-f", str(self.worktree))
+        self.assertFalse(self.worktree.exists())
+
+        self.run_hook_from(self.repository, main_hook)
+        self.assertEqual(
+            main_log.read_text(encoding="utf-8").splitlines(),
+            [str(self.repository), str(self.repository)],
+        )
+
