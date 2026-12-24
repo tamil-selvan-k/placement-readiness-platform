@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   commit-metadata:
-    name: Commit metadata - progress and version files
+    name: Commit metadata
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -25,50 +25,28 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Require metadata files in every commit
+      - name: Test commit metadata validator
+        run: python3 -m unittest discover -s scripts/tests -p 'test_commit_metadata.py' -v
+
+      - name: Validate commit metadata history
         env:
-          EVENT_NAME: ${{ github.event_name }}
-          BEFORE_SHA: ${{ github.event.before || '' }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha || '' }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          EVENT_NAME: \${{ github.event_name }}
+          BEFORE_SHA: \${{ github.event.before || '' }}
+          BASE_SHA: \${{ github.event.pull_request.base.sha || '' }}
+          HEAD_SHA: \${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           set -euo pipefail
           if [ "$EVENT_NAME" = "pull_request" ]; then
             RANGE="$BASE_SHA..$HEAD_SHA"
+            PATCH_JUMP_ARGS=()
           elif [ -n "$BEFORE_SHA" ] && ! [[ "$BEFORE_SHA" =~ ^0+$ ]]; then
             RANGE="$BEFORE_SHA..$HEAD_SHA"
+            PATCH_JUMP_ARGS=(--allow-patch-jump)
           else
             RANGE="$HEAD_SHA^..$HEAD_SHA"
+            PATCH_JUMP_ARGS=(--allow-patch-jump)
           fi
-
-          mapfile -t COMMITS < <(git rev-list --reverse --no-merges "$RANGE")
-          if [ "${#COMMITS[@]}" -eq 0 ]; then
-            COMMITS=("$HEAD_SHA")
-          fi
-
-          for commit in "${COMMITS[@]}"; do
-            git diff-tree --root --no-commit-id --name-only -r "$commit" > changed-files.txt
-            for required in progress.md VERSION version.json; do
-              if ! grep -Fxq "$required" changed-files.txt; then
-                echo "::error::Commit $commit is missing required file: $required"
-                exit 1
-              fi
-            done
-          done
-
-      - name: Verify platform version files match
-        run: |
-          python3 - <<'PY'
-          import json
-          from pathlib import Path
-
-          plain_version = Path("VERSION").read_text().strip()
-          json_version = json.loads(Path("version.json").read_text())["version"]
-          if plain_version != json_version:
-              raise SystemExit(
-                  f"VERSION ({plain_version}) does not match version.json ({json_version})"
-              )
-          PY
+          python3 scripts/check_commit_metadata.py --range "$RANGE" "\${PATCH_JUMP_ARGS[@]}"
 
   client:
     name: Client - type check, lint, test, build

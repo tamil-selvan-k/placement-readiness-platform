@@ -1,8 +1,8 @@
 # Progress
  
-> **Last updated:** 2026-12-24T09:45:00Z
+> **Last updated:** 2026-12-24T10:00:00Z
 > **Updated by:** repository-maintenance
-> **Platform version:** 0.5.4 | **SRS:** 1.3 | **Schema:** 1.3.2 | **Phase:** 15
+> **Platform version:** 0.5.5 | **SRS:** 1.3 | **Schema:** 1.3.2 | **Phase:** 15
 
 ---
 
@@ -116,3 +116,4 @@ Mon Dec 14 13:56:35 UTC 2026
 | 2026-12-24 | fix(version): align platform metadata and make the API health/OpenAPI version read the canonical root VERSION file. |
 | 2026-12-24 | style(server): sort app imports after introducing the canonical platform-version loader. |
 | 2026-12-24 | fix(git): add a shared metadata validator for staged commits and commit-history CI; add regression tests for mismatches, missing files, patch progression, and squash merges. |
+| 2026-12-24 | ci(git): run the shared commit metadata validator and its regression tests in CI for pull requests and pushes. |
