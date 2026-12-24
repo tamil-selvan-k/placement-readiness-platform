@@ -46,7 +46,7 @@ def create_app() -> FastAPI:
     app = FastAPI(
         title="Placement Readiness Transcription Service",
         description="Whisper-powered speech-to-text for interview audio",
-        version="0.1.0",
+        version="0.3.0",
         lifespan=lifespan,
     )
 

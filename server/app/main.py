@@ -20,8 +20,8 @@ from app.middleware import (
     TenantContextMiddleware,
 )
 
-# Platform version — must stay in sync with VERSION / version.json
-_VERSION = "0.5.0"
+# Platform version — kept in sync with VERSION and version.json's top-level version
+_VERSION = "0.5.2"
 
 
 @asynccontextmanager
