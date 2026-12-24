@@ -21,7 +21,7 @@ from app.middleware import (
 )
 
 # Platform version — kept in sync with VERSION and version.json's top-level version
-_VERSION = "0.5.4"
+_VERSION = "0.5.5"
 
 
 @asynccontextmanager

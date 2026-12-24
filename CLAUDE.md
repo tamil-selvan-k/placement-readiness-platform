@@ -300,7 +300,7 @@ The hook lives at `scripts/pre-commit` (tracked). Install once after cloning:
 bash scripts/install-hooks.sh
 ```
 
-This symlinks `scripts/pre-commit` into `.git/hooks/pre-commit` so Git runs the tracked hook locally.
+This writes a stable launcher into Git's active hooks directory. At commit time, the launcher resolves the active worktree and executes that worktree's tracked `scripts/pre-commit` file. This keeps the hook working when linked worktrees are added or removed.
 
 The hook runs quality gates per staged service:
 
@@ -312,14 +312,14 @@ No staged service files → service-specific quality gates are skipped; commit-m
 
 The hook invokes `python3 scripts/check_commit_metadata.py --staged`. The same validator is used by CI, so local and remote enforcement cannot drift.
 
-Every commit must:
+Every normal (non-merge) commit must:
 - Stage `progress.md`, `VERSION`, and `version.json`.
 - Increment the platform patch version by exactly one.
 - Keep the platform version identical in `VERSION`, `version.json`, and the progress header.
 - Keep SRS, schema, and phase metadata identical between `version.json` and the progress header.
 - Keep each service version identical across its progress heading, `version.json.services`, and its package manifest. The server API's `_VERSION` must match the platform version; the transcription API's FastAPI `version` must match the transcription service version.
 
-The validator checks the staged index before local commits. CI checks every non-merge commit in the push or pull-request range, validates each commit's complete metadata snapshot and patch increment, and validates the checked-out result.
+The validator checks the staged index before normal local commits. Merge commits skip the local metadata check because their constituent commits are validated individually. CI checks every non-merge commit in the push or pull-request range, validates each commit's complete metadata snapshot and patch increment, and validates the checked-out result.
 
 Emergency bypass: `git commit --no-verify` (strongly discouraged).
 

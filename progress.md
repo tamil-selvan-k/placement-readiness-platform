@@ -1,8 +1,8 @@
 # Progress
  
-> **Last updated:** 2026-12-24T14:22:00+05:30
+> **Last updated:** 2026-12-24T15:27:00+05:30
 > **Updated by:** repository-maintenance
-> **Platform version:** 0.5.4 | **SRS:** 1.3 | **Schema:** 1.3.2 | **Phase:** 15
+> **Platform version:** 0.5.5 | **SRS:** 1.3 | **Schema:** 1.3.2 | **Phase:** 15
 
 ---
 
@@ -117,3 +117,4 @@ Mon Dec 14 13:56:35 UTC 2026
 | 2026-12-24 | Added one shared commit-metadata validator for pre-commit and CI; validates all platform/service mirrors and exact patch increments, with unit tests. |
 | 2026-12-24 | Clarified hook documentation: service quality gates may be skipped when no service files are staged, but metadata validation always runs. |
 | 2026-12-24 | Confirmed API version ownership: server OpenAPI and `/health` expose the platform version; transcription API exposes its service version. |
+| 2026-12-24 | Hook installation now writes a stable worktree-aware launcher; regression coverage verifies the main checkout remains usable after a linked worktree is removed. Merge commits skip the local metadata gate while CI continues validating non-merge commits. |

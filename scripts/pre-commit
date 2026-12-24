@@ -14,8 +14,12 @@ echo "$STAGED" | grep -q "^transcription-service/" && TRANSCRIPTION_CHANGED=true
 
 REPO_ROOT="$(git rev-parse --show-toplevel)"
 
-# Validate staged metadata with the same checker used by GitHub Actions.
-python3 "$REPO_ROOT/scripts/check_commit_metadata.py" --staged
+# Merge commits are structural; CI validates the constituent non-merge commits.
+if git rev-parse -q --verify MERGE_HEAD >/dev/null 2>&1; then
+  echo "Skipping staged metadata validation for merge commit; CI validates its constituent commits."
+else
+  python3 "$REPO_ROOT/scripts/check_commit_metadata.py" --staged
+fi
 
 if [ "$CLIENT_CHANGED" = true ]; then
   echo "==> client: type check"
