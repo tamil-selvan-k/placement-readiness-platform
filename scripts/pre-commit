@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Detect which services have staged changes
-STAGED=$(git diff --cached --name-only)
+REPO_ROOT="$(git rev-parse --show-toplevel)"
+
+# Detect which services have staged changes.
+STAGED="$(git diff --cached --name-only)"
 
 CLIENT_CHANGED=false
 SERVER_CHANGED=false
@@ -12,23 +14,12 @@ echo "$STAGED" | grep -q "^client/" && CLIENT_CHANGED=true || true
 echo "$STAGED" | grep -q "^server/" && SERVER_CHANGED=true || true
 echo "$STAGED" | grep -q "^transcription-service/" && TRANSCRIPTION_CHANGED=true || true
 
-# Enforce all commit metadata files are staged with every commit.
-for required in "progress.md" "VERSION" "version.json"; do
-  if ! echo "$STAGED" | grep -Fxq "$required"; then
-    echo "ERROR: $required must be staged with every commit."
-    exit 1
-  fi
-done
-
-# The staged overall versions must agree.
-STAGED_VERSION="$(git show :VERSION | tr -d '[:space:]')"
-JSON_VERSION="$(git show :version.json | python3 -c 'import json, sys; print(json.load(sys.stdin)["version"])')"
-if [ "$STAGED_VERSION" != "$JSON_VERSION" ]; then
-  echo "ERROR: VERSION ($STAGED_VERSION) must match version.json version ($JSON_VERSION)."
-  exit 1
+# Merge commits are structural; their non-merge commits are checked by CI.
+if git rev-parse -q --verify MERGE_HEAD >/dev/null 2>&1; then
+  echo "Skipping staged metadata validation for merge commit; CI validates its constituent commits."
+else
+  python3 "$REPO_ROOT/scripts/check_commit_metadata.py" --staged
 fi
-
-REPO_ROOT="$(git rev-parse --show-toplevel)"
 
 if [ "$CLIENT_CHANGED" = true ]; then
   echo "==> client: type check"
