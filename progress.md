@@ -1,29 +1,29 @@
 # Progress
  
-> **Last updated:** 2026-12-23T16:56:00Z
+> **Last updated:** 2026-12-24T15:34:00+05:30
 > **Updated by:** repository-maintenance
-> **Platform version:** 0.15.8 | **SRS:** 1.3 | **Schema:** 1.3.2 | **Phase:** 15
+> **Platform version:** 0.5.6 | **SRS:** 1.3 | **Schema:** 1.3.2 | **Phase:** 15
 
 ---
 
 ## Services
 
-### client — `0.15.8` — report pipeline UI + transcription timeout fix
+### client — `0.1.0` — report pipeline UI + transcription timeout fix
 **Tech:** React 19 + TypeScript + Vite + Tailwind v4 + React Router v6 + TanStack Query v5 + Zustand
 **Last change:** Report pipeline UI: StudentInterviews shows EVALUATING badge (blue pill with hover tooltip "Your report will be ready shortly") for PENDING/GENERATING reports; hides View Report button until READY. ReportPage shows preparation spinner instead of "Report not found" for PENDING/GENERATING. useReports adds placeholderData: keepPreviousData to prevent UI flicker on each poll. Transcription fix: added onclose handler + 15s safety timeout to InterviewPage so "Transcribing…" spinner never hangs if the WS drops silently. 59 client tests passing, 0 TS errors.
 
 **Pending:**
 - Move transcription audio path through platform server (architecture compliance)
 
-### server — `0.15.9` — pipeline reliability: ARQ retry, rate-limit backoff, recovery worker
+### server — `0.5.0` — pipeline reliability: ARQ retry, rate-limit backoff, recovery worker
 **Tech:** Python FastAPI + SQLAlchemy 2.0 + Alembic + PyJWT + Redis + ARQ + httpx + boto3
-**Last change:** Pipeline reliability fixes: (1) PAUSED→COMPLETED state machine transition added to _VALID_TRANSITIONS; (2) ARQ retry fixed — bare raise replaced with arq.Retry(defer=30s/60s) so non-final failures actually retry instead of permanent failure; (3) AgentRunner._complete_with_tools_retry increased to 8 attempts with Retry-After header compliance and 2s floor, handling Groq 429 rate limits gracefully; (4) RoadmapAndFeedbackAgent max_turns raised to 20; (5) Recovery worker resets FAILED reports within 24h and deletes stale arq:result key before re-enqueue; (6) GET /reports/{attempt_id} lazily creates PENDING stub and enqueues pipeline for old COMPLETED attempts with no report row; (7) GET /interviews/ returns report_status per attempt in a single IN query; AttemptResponse gains report_status field. 428 tests passing, ruff+mypy clean.
+**Last change:** Pipeline reliability fixes: (1) PAUSED→COMPLETED state machine transition added to _VALID_TRANSITIONS; (2) ARQ retry fixed — bare raise replaced with arq.Retry(defer=30s/60s) so non-final failures actually retry instead of permanent failure; (3) AgentRunner._complete_with_tools_retry increased to 8 attempts with Retry-After header compliance and 2s floor, handling Groq 429 rate limits gracefully; (4) RoadmapAndFeedbackAgent max_turns raised to 20; (5) Recovery worker resets FAILED reports within 24h and deletes stale arq:result key before re-enqueue; (6) GET /reports/{attempt_id} lazily creates PENDING stub and enqueues pipeline for old COMPLETED attempts with no report row; (7) GET /interviews/ returns report_status per attempt in a single IN query; AttemptResponse gains report_status field. 428 tests passing, ruff+mypy clean. FastAPI/OpenAPI and `/health` now load the canonical platform version from root `VERSION`.
 
 **Pending:**
 - GPU deployment config for transcription-service
 - Redis AOF persistence configuration for production
 
-### transcription-service — `0.3.2` — fix av.open metadata_errors incompatibility
+### transcription-service — `0.3.0` — fix av.open metadata_errors incompatibility
 **Tech:** Python FastAPI + faster-whisper (CTranslate2)
 **Last change:** Fixed TypeError: open() got an unexpected keyword argument 'metadata_errors'. Root cause: faster_whisper 1.2.1 calls av.open(..., metadata_errors="ignore") but PyAV 19.1.0 removed that kwarg. Fix: replaced faster_whisper.decode_audio call with inline av decoding (replicates same logic without the unsupported kwarg). 95 tests passing.
 
@@ -113,3 +113,10 @@ Mon Dec 14 13:56:35 UTC 2026
 | 2026-12-23 | fix(server): interview follow-up limits, question slots, repeat intent — max_followups_per_question default 2→5, max_followups_per_section 4→15; ai_generated_slots 2→3 (configurable via ai_generated_slots_per_section in config_snapshot); REPEAT_QUESTION WS message type added; passive repeat-intent detection in RESPONSE_SUBMIT (13 phrases: "can you repeat", "say again", etc.) re-delivers question without recording a response or consuming follow-up budget. 428 tests passing. |
 | 2026-12-23 | fix(server): follow-up questions now carry full conversation context — 4 bugs fixed: (1) token-budget truncation dropped recent_qa first (most critical context); fixed order to drop covered_topics → rolling_summary → recent_qa; (2) current_response not bounded before budget check — capped at 2000 chars; (3) REST submit_response endpoint never called record_qa_pair so REST-path follow-ups had no episodic memory; (4) current_question showed root question text instead of the actually-delivered question during chained follow-ups — added delivered_question_text param. 428 tests passing, ruff+mypy clean. |
 | 2026-12-23 | Repository governance: every commit now requires progress.md, VERSION, and version.json; local pre-commit and GitHub Actions enforce the rule. Platform patch version advanced to 0.5.1. |
+| 2026-12-24 | Version metadata reconciled: platform version is 0.5.2; progress service versions now match version.json and package manifests; schema version and release phase synced. |
+| 2026-12-24 | Added one shared commit-metadata validator for pre-commit and CI; validates all platform/service mirrors and exact patch increments, with unit tests. |
+| 2026-12-24 | Clarified hook documentation: service quality gates may be skipped when no service files are staged, but metadata validation always runs. |
+| 2026-12-24 | Confirmed API version ownership: server OpenAPI and `/health` expose the platform version; transcription API exposes its service version. |
+| 2026-12-24 | Hook installation now writes a stable worktree-aware launcher; regression coverage verifies the main checkout remains usable after a linked worktree is removed. Merge commits skip the local metadata gate while CI continues validating non-merge commits. |
+| 2026-12-24 | Removed the duplicate hard-coded server API version: FastAPI/OpenAPI and `/health` now use the canonical root `VERSION`; metadata validation checks the source binding and CI permits a patch jump only for a single-commit squash-merge push. |
+| 2026-12-24 | Consolidated hook documentation and clarified the required GitHub status-check gate plus the single-commit squash-merge patch-version exception. |

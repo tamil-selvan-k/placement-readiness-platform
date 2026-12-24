@@ -19,9 +19,9 @@ from app.middleware import (
     SecurityHeadersMiddleware,
     TenantContextMiddleware,
 )
+from app.version import get_platform_version
 
-# Platform version — must stay in sync with VERSION / version.json
-_VERSION = "0.5.0"
+PLATFORM_VERSION = get_platform_version()
 
 
 @asynccontextmanager
@@ -80,7 +80,7 @@ def create_app() -> FastAPI:
     application = FastAPI(
         title="AI Placement Readiness Platform API",
         description="Backend API for the AI Placement Readiness & Interview Platform",
-        version=_VERSION,
+        version=PLATFORM_VERSION,
         lifespan=lifespan,
     )
 
@@ -157,4 +157,4 @@ async def root() -> dict[str, Any]:
 
 @app.get("/health")
 async def health() -> dict[str, Any]:
-    return {"status": "ok", "version": _VERSION}
+    return {"status": "ok", "version": PLATFORM_VERSION}

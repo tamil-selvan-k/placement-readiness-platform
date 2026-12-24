@@ -300,7 +300,7 @@ The hook lives at `scripts/pre-commit` (tracked). Install once after cloning:
 bash scripts/install-hooks.sh
 ```
 
-This copies `scripts/pre-commit` → `.git/hooks/pre-commit` and makes it executable.
+This writes a stable launcher into Git's active hooks directory. At commit time, the launcher resolves the active worktree and executes that worktree's tracked `scripts/pre-commit` file. This keeps the hook working when linked worktrees are added or removed.
 
 The hook runs quality gates per staged service:
 
@@ -308,16 +308,20 @@ The hook runs quality gates per staged service:
 - **server/**: `ruff check .`, `mypy .`, `python -m pytest tests/ -v`
 - **transcription-service/**: `ruff check .`, `mypy .`, `python -m pytest tests/ -v`
 
-No staged service files → hook passes silently. Any failure blocks the commit.
+No staged service files → service-specific quality gates are skipped; commit-metadata validation still runs. Any validation or quality-gate failure blocks the commit.
 
-Also enforces that all three commit-metadata files are staged with every commit:
-- `progress.md`
-- `VERSION`
-- `version.json`
+The hook invokes `python3 scripts/check_commit_metadata.py --staged`. The same validator is used by CI, so local and remote enforcement cannot drift.
 
-The overall platform version must be incremented by one patch version in both version files for every commit. `VERSION` and `version.json`'s top-level `version` must always match. Service-specific versions change only when that service's version changes. CI independently verifies the required files on every non-merge commit in a push or pull request.
+Every normal (non-merge) commit must:
+- Stage `progress.md`, `VERSION`, and `version.json`.
+- Increment the platform patch version by exactly one.
+- Keep the platform version identical in `VERSION`, `version.json`, and the progress header.
+- Keep SRS, schema, and phase metadata identical between `version.json` and the progress header.
+- Keep each service version identical across its progress heading, `version.json.services`, and its package manifest. The server API loads the platform version from root `VERSION` through `server/app/version.py`; FastAPI/OpenAPI and `/health` use the same value. The transcription API's FastAPI `version` must match the transcription service version.
 
-Emergency bypass: `git commit --no-verify` (strongly discouraged).
+The validator checks the staged index before normal local commits. Merge commits skip the local metadata check because their constituent commits are validated individually. CI checks every non-merge commit in the pull-request range and validates each complete metadata snapshot and exact patch increment. A squash merge is represented by one commit on `main`; push CI permits a patch-only jump only for a one-commit push, after the individual PR commits have passed.
+
+Emergency bypass: `git commit --no-verify` (strongly discouraged). The `Commit metadata - progress and version consistency` GitHub Actions check must be configured as a required status check in the `main` branch ruleset; a workflow failure alone does not prevent merging.
 
 ---
 
@@ -328,13 +332,11 @@ Emergency bypass: `git commit --no-verify` (strongly discouraged).
 - `server/pyproject.toml` and `transcription-service/pyproject.toml` — `[project].version`.
 - `client/package.json` — `version` field.
 
-Commit-level requirement (mandatory):
-1. Increment the overall platform patch version for every commit (for example, `0.5.0` → `0.5.1`).
-2. Set `VERSION` and `version.json`'s top-level `version` to exactly the same value.
-3. Include both version files in every commit, even when service-specific versions do not change.
-4. Update a service's `pyproject.toml` or `client/package.json` only when that service's own version changes.
+The platform release version is owned by `VERSION`. The top-level `version` in `version.json` and the progress header are required mirrors. The server API loads this value through `server/app/version.py`; FastAPI/OpenAPI and `/health` must use the same runtime value.
 
-The local pre-commit hook and GitHub Actions CI both enforce the required commit metadata. Do not bypass these checks.
+Service versions are owned by their corresponding package manifests and mirrored in `version.json.services` and the service headings in `progress.md`. The transcription service's FastAPI `version` mirrors its service package version.
+
+All metadata invariants are implemented once in `scripts/check_commit_metadata.py`. The local pre-commit hook validates the staged index; GitHub Actions runs the same validator against every non-merge commit in pushed or proposed history. CI is required because local hooks can be bypassed or absent.
 
 ---
 
@@ -343,7 +345,8 @@ The local pre-commit hook and GitHub Actions CI both enforce the required commit
 `progress.md` tracks all activity. Update before every commit — the pre-commit hook enforces this.
 
 Fields to update:
-- `last_updated` — ISO 8601 timestamp
-- `last_updated_by` — who made the change
-- Relevant service's `last_change` and `pending`
+- `Last updated` — ISO 8601 timestamp
+- `Updated by` — contributor or automation identity
+- Platform version, SRS, schema, and phase metadata from `version.json`
+- Relevant service's version, `last_change`, and `pending`
 - `activity_log` — append new entry with date and short description
