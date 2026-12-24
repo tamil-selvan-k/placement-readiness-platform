@@ -2,7 +2,7 @@
  
 > **Last updated:** 2026-12-24T14:22:00+05:30
 > **Updated by:** repository-maintenance
-> **Platform version:** 0.5.2 | **SRS:** 1.3 | **Schema:** 1.3.2 | **Phase:** 15
+> **Platform version:** 0.5.3 | **SRS:** 1.3 | **Schema:** 1.3.2 | **Phase:** 15
 
 ---
 
@@ -114,3 +114,4 @@ Mon Dec 14 13:56:35 UTC 2026
 | 2026-12-23 | fix(server): follow-up questions now carry full conversation context — 4 bugs fixed: (1) token-budget truncation dropped recent_qa first (most critical context); fixed order to drop covered_topics → rolling_summary → recent_qa; (2) current_response not bounded before budget check — capped at 2000 chars; (3) REST submit_response endpoint never called record_qa_pair so REST-path follow-ups had no episodic memory; (4) current_question showed root question text instead of the actually-delivered question during chained follow-ups — added delivered_question_text param. 428 tests passing, ruff+mypy clean. |
 | 2026-12-23 | Repository governance: every commit now requires progress.md, VERSION, and version.json; local pre-commit and GitHub Actions enforce the rule. Platform patch version advanced to 0.5.1. |
 | 2026-12-24 | Version metadata reconciled: platform version is 0.5.2; progress service versions now match version.json and package manifests; schema version and release phase synced. |
+| 2026-12-24 | Added one shared commit-metadata validator for pre-commit and CI; validates platform/service package and runtime API version mirrors plus exact patch increments, with unit tests. |

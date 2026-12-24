@@ -30,9 +30,11 @@ Read `CLAUDE.md` and `progress.md` before starting any task.
 
 - **Requirements**: `docs/SRS_v1.3.md`
 - **Schema**: `docs/schema_v1_3.dbml` (61 tables — canonical, do not deviate)
-- **Versioning**: `VERSION`, `version.json`, per-service `pyproject.toml` / `package.json`
-- **Commit metadata (mandatory on every commit)**: `progress.md`, `VERSION`, and `version.json`
-- **Versioning**: increment the platform patch version in both version files on every commit; their values must match.
+- **Platform version source of truth**: `VERSION`; mirror it in `version.json` and the `progress.md` header.
+- **Service version source of truth**: each service's `pyproject.toml` / `package.json`; mirror it in `version.json.services` and the matching `progress.md` heading.
+- **Server API version**: `server/app/main.py` `_VERSION` mirrors the platform version in `VERSION`.
+- **Transcription API version**: `transcription-service/app/main.py` FastAPI `version` mirrors its service package version.
+- **Commit metadata (mandatory on every commit)**: stage `progress.md`, `VERSION`, and `version.json`; increment the platform patch version by exactly one.
 
 ## Non-Negotiable Rules
 
@@ -95,13 +97,14 @@ Extensions: new model types extend `BaseModelManager[T]`; new endpoints in `app/
 4. Run quality gate for affected services:
    - **Python**: `ruff check .` → `mypy .` → `pytest tests/ -v`
    - **TypeScript**: `npx tsc --noEmit` → `npx eslint src/` → `npm test -- --watchAll=false`
-5. Update `progress.md`, increment `VERSION`, and update the matching top-level version in `version.json`
-6. Stage all three metadata files with the implementation changes
-7. Report what changed and what's next
+5. Update `progress.md`, increment `VERSION` by one patch, and mirror the platform version in `version.json` and the progress header
+6. If a service version changes, update its package manifest, `version.json.services`, and matching progress service heading together
+7. Stage all required metadata files with the implementation changes
+8. Let the shared validator verify metadata before committing; then report what changed and what's next
 
 ## Pre-Commit Hook
 
-`.git/hooks/pre-commit` runs lint/typecheck/tests per staged service and enforces `progress.md`, `VERSION`, and `version.json` are all staged with matching overall versions. All checks must pass. GitHub Actions independently checks every non-merge commit in a push or pull request.
+`.git/hooks/pre-commit` runs `scripts/check_commit_metadata.py --staged` plus quality gates for staged services. GitHub Actions runs the same validator against every non-merge commit in the push or pull-request range. Both paths check the platform version increment and all platform/service version mirrors.
 
 ## When Unsure
 
