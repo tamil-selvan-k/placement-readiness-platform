@@ -308,7 +308,7 @@ The hook runs quality gates per staged service:
 - **server/**: `ruff check .`, `mypy .`, `python -m pytest tests/ -v`
 - **transcription-service/**: `ruff check .`, `mypy .`, `python -m pytest tests/ -v`
 
-No staged service files → hook passes silently. Any failure blocks the commit.
+No staged service files → service quality gates are skipped; commit-metadata validation still runs for every normal commit. Any validation or service-check failure blocks the commit.
 
 Also runs `scripts/check_commit_metadata.py` for every normal commit. The validator requires all three metadata files to be staged, checks that `VERSION`, `version.json`'s top-level `version`, and `progress.md`'s Platform version agree, and requires exactly one patch-version increment from the parent commit. Merge commits skip the local metadata check; CI checks each non-merge commit in the pull-request or push range.
 
