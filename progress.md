@@ -1,8 +1,8 @@
 # Progress
  
-> **Last updated:** 2026-12-23T16:56:00Z
+> **Last updated:** 2026-12-24T09:25:00Z
 > **Updated by:** repository-maintenance
-> **Platform version:** 0.15.8 | **SRS:** 1.3 | **Schema:** 1.3.2 | **Phase:** 15
+> **Platform version:** 0.5.2 | **SRS:** 1.3 | **Schema:** 1.3.2 | **Phase:** 15
 
 ---
 
@@ -113,3 +113,4 @@ Mon Dec 14 13:56:35 UTC 2026
 | 2026-12-23 | fix(server): interview follow-up limits, question slots, repeat intent — max_followups_per_question default 2→5, max_followups_per_section 4→15; ai_generated_slots 2→3 (configurable via ai_generated_slots_per_section in config_snapshot); REPEAT_QUESTION WS message type added; passive repeat-intent detection in RESPONSE_SUBMIT (13 phrases: "can you repeat", "say again", etc.) re-delivers question without recording a response or consuming follow-up budget. 428 tests passing. |
 | 2026-12-23 | fix(server): follow-up questions now carry full conversation context — 4 bugs fixed: (1) token-budget truncation dropped recent_qa first (most critical context); fixed order to drop covered_topics → rolling_summary → recent_qa; (2) current_response not bounded before budget check — capped at 2000 chars; (3) REST submit_response endpoint never called record_qa_pair so REST-path follow-ups had no episodic memory; (4) current_question showed root question text instead of the actually-delivered question during chained follow-ups — added delivered_question_text param. 428 tests passing, ruff+mypy clean. |
 | 2026-12-23 | Repository governance: every commit now requires progress.md, VERSION, and version.json; local pre-commit and GitHub Actions enforce the rule. Platform patch version advanced to 0.5.1. |
+| 2026-12-24 | fix(version): align platform metadata and make the API health/OpenAPI version read the canonical root VERSION file. |

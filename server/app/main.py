@@ -10,6 +10,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import get_settings
+from app.version import get_platform_version
 from app.exceptions import register_exception_handlers
 from app.middleware import (
     ErrorHandlerMiddleware,
@@ -20,8 +21,7 @@ from app.middleware import (
     TenantContextMiddleware,
 )
 
-# Platform version — must stay in sync with VERSION / version.json
-_VERSION = "0.5.0"
+PLATFORM_VERSION = get_platform_version()
 
 
 @asynccontextmanager
@@ -80,7 +80,7 @@ def create_app() -> FastAPI:
     application = FastAPI(
         title="AI Placement Readiness Platform API",
         description="Backend API for the AI Placement Readiness & Interview Platform",
-        version=_VERSION,
+        version=PLATFORM_VERSION,
         lifespan=lifespan,
     )
 
@@ -157,4 +157,4 @@ async def root() -> dict[str, Any]:
 
 @app.get("/health")
 async def health() -> dict[str, Any]:
-    return {"status": "ok", "version": _VERSION}
+    return {"status": "ok", "version": PLATFORM_VERSION}
