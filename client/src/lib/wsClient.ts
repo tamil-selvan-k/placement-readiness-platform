@@ -56,10 +56,10 @@ export class InterviewWsClient {
     useWsStore.getState().setAttemptId(null)
   }
 
-  send(type: string, data: Record<string, unknown> = {}): void {
-    if (this.ws?.readyState === WebSocket.OPEN) {
-      this.ws.send(JSON.stringify({ type, ...data }))
-    }
+  send(type: string, data: Record<string, unknown> = {}): boolean {
+    if (this.ws?.readyState !== WebSocket.OPEN) return false
+    this.ws.send(JSON.stringify({ type, ...data }))
+    return true
   }
 
   on(type: string, handler: MessageHandler): () => void {

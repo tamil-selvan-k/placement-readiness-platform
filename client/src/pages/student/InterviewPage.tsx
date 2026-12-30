@@ -179,6 +179,7 @@ export default function InterviewPage() {
   // Track the last delivered question_id to detect re-deliveries (reconnect)
   // and avoid wiping the user's draft response.
   const lastDeliveredQIdRef = useRef<string | null>(null)
+  const pendingSubmissionRef = useRef<{ questionId: string; question: string; answer: string } | null>(null)
 
   const speak = (text: string) => {
     if (!window.speechSynthesis) return
@@ -232,6 +233,9 @@ export default function InterviewPage() {
       const isRedelivery = lastDeliveredQIdRef.current === q.question_id
       lastDeliveredQIdRef.current = q.question_id
       setIsWaitingForLLM(false)
+      if (pendingSubmissionRef.current && pendingSubmissionRef.current.questionId !== q.question_id) {
+        pendingSubmissionRef.current = null
+      }
       setCurrentQuestion(q)
       setActiveQuestionId(q.question_id)
       if (!isRedelivery) {
@@ -255,6 +259,13 @@ export default function InterviewPage() {
     const offFollowUp = interviewWsClient.on('FOLLOW_UP', (data) => {
       const d = data as FollowUpData
       setIsWaitingForLLM(false)
+      const pending = pendingSubmissionRef.current
+      if (pending) {
+        setThread((prev) => [...prev, { question: pending.question, answer: pending.answer }])
+        pendingSubmissionRef.current = null
+        setResponse('')
+        setCodeResponse('')
+      }
       setFollowUps((prev) => [...prev, d])
       // Track the follow-up's question_id so the response is recorded against
       // the correct question, not the parent.
@@ -263,6 +274,7 @@ export default function InterviewPage() {
     })
     const offComplete = interviewWsClient.on('INTERVIEW_COMPLETE', () => {
       setIsWaitingForLLM(false)
+      pendingSubmissionRef.current = null
       setIsComplete(true)
     })
     const offTimer = interviewWsClient.on('TIMER_UPDATE', (data) => {
@@ -271,8 +283,9 @@ export default function InterviewPage() {
       setSectionRemaining(0) // server sends no per-section timer
     })
     const offError = interviewWsClient.on('ERROR', (data) => {
-      const d = data as { message: string }
+      const d = data as { code?: string; message: string }
       setIsWaitingForLLM(false)
+      if (d.code === 'RESPONSE_RECORD_FAILED') pendingSubmissionRef.current = null
       setErrorMsg(d.message)
     })
     const offReconnected = interviewWsClient.on('RECONNECTED', () => {
@@ -338,22 +351,30 @@ export default function InterviewPage() {
     const answer = isCoding ? codeResponse : response
     if (!answer.trim()) return
 
-    if (isCoding) {
-      interviewWsClient.send('CODE_SUBMIT', {
-        question_id: activeQuestionId,
-        code: codeResponse,
-        language: currentQuestion.language,
-      })
-    } else {
-      interviewWsClient.send('RESPONSE_SUBMIT', {
-        question_id: activeQuestionId,
-        response_text: answer,
-      })
+    const sent = isCoding
+      ? interviewWsClient.send('CODE_SUBMIT', {
+          question_id: activeQuestionId,
+          code: codeResponse,
+          language: currentQuestion.language,
+        })
+      : interviewWsClient.send('RESPONSE_SUBMIT', {
+          question_id: activeQuestionId,
+          response_text: answer,
+        })
+
+    if (!sent) {
+      setErrorMsg('Connection unavailable. Your answer is preserved; reconnect before submitting.')
+      setIsWaitingForLLM(false)
+      return
     }
 
-    setThread((prev) => [...prev, { question: currentQuestion.text, answer }])
-    setResponse('')
-    setCodeResponse('')
+    // Keep the draft until the server sends a follow-up, next question, or
+    // completion event. A dropped socket must never silently erase an answer.
+    pendingSubmissionRef.current = {
+      questionId: activeQuestionId,
+      question: currentQuestion.text,
+      answer,
+    }
     setIsWaitingForLLM(true)
   }, [currentQuestion, activeQuestionId, isCoding, response, codeResponse])
 
@@ -578,8 +599,11 @@ export default function InterviewPage() {
       {showEndConfirm && (
         <ConfirmEndDialog
           onConfirm={() => {
-            setShowEndConfirm(false)
-            interviewWsClient.send('INTERVIEW_COMPLETE_REQUEST', {})
+            if (interviewWsClient.send('INTERVIEW_COMPLETE_REQUEST', {})) {
+              setShowEndConfirm(false)
+            } else {
+              setErrorMsg('Connection unavailable. Reconnect before ending the interview.')
+            }
           }}
           onCancel={() => setShowEndConfirm(false)}
         />
@@ -851,7 +875,7 @@ export default function InterviewPage() {
                     size="md"
                     className="rounded-full"
                     onClick={handleSubmitResponse}
-                    disabled={isWaitingForLLM || (isCoding ? !codeResponse.trim() : !response.trim())}
+                    disabled={wsStatus !== 'connected' || isWaitingForLLM || (isCoding ? !codeResponse.trim() : !response.trim())}
                   >
                     <Send className="w-4 h-4" aria-hidden="true" />
                     Submit {isCoding ? 'code' : 'response'}
@@ -860,7 +884,7 @@ export default function InterviewPage() {
                     size="sm"
                     variant="ghost"
                     className={`rounded-full ${clarification && showClarification ? 'text-blue-700 bg-blue-50' : 'text-blue-500'}`}
-                    disabled={clarificationPending}
+                    disabled={wsStatus !== 'connected' || clarificationPending}
                     onClick={() => {
                       if (!activeQuestionId) return
                       if (clarification) {
