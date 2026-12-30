@@ -1,8 +1,8 @@
 # Progress
  
-> **Last updated:** 2026-12-30T20:56:00+05:30
+> **Last updated:** 2026-12-30T21:20:00+05:30
 > **Updated by:** repository-maintenance
-> **Platform version:** 0.5.7 | **SRS:** 1.3 | **Schema:** 1.3.2 | **Phase:** 15
+> **Platform version:** 0.5.8 | **SRS:** 1.3 | **Schema:** 1.3.2 | **Phase:** 15
 
 ---
 
@@ -121,3 +121,4 @@ Mon Dec 14 13:56:35 UTC 2026
 | 2026-12-24 | Removed the duplicate hard-coded server API version: FastAPI/OpenAPI and `/health` now use the canonical root `VERSION`; metadata validation checks the source binding and CI permits a patch jump only for a single-commit squash-merge push. |
 | 2026-12-24 | Consolidated hook documentation and clarified the required GitHub status-check gate plus the single-commit squash-merge patch-version exception. |
 | 2026-12-30 | fix(server): make AV scan callback delivery durable — persist scan outcomes in the outbox payload, retry failed callbacks without rescanning, and leave events unacknowledged until callback success; add regression coverage for CLEAN and terminal FAILED callback exhaustion. |
+| 2026-12-30 | fix(reliability): prevent partial interview reports from being finalized after failed Phase A agents; stop automatically re-queuing terminal FAILED reports forever; fail closed when WebSocket revocation/coordination checks are unavailable; consult the shared Redis connection owner before grace-period expiry to avoid expiring a cross-instance reconnect. |

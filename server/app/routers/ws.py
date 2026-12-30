@@ -31,7 +31,7 @@ from app.models.enums import (
     ReportStatus,
 )
 from app.models.identity import AppUser, StudentProfile
-from app.models.interview import InterviewAttempt, InterviewQuestion
+from app.models.interview import CandidateResponse, InterviewAttempt, InterviewQuestion
 from app.models.report import InterviewReport
 from app.services import interviews as svc
 from app.services.interview_state import InterviewStateManager
@@ -105,24 +105,24 @@ async def _authenticate_ws_token(
                 raise UnauthorizedError("Token has been revoked")
         except UnauthorizedError:
             raise
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception as exc:  # noqa: BLE001
+            raise UnauthorizedError("Session revocation check is unavailable") from exc
 
     # VULN-01 fix: Check token-generation timestamp (logout-all invalidation).
     iat = payload.get("iat")
     if iat is not None:
         try:
             gen_ts_raw = await redis.get(f"user:token_gen:{user_id}")
-        except Exception:  # noqa: BLE001
-            gen_ts_raw = None
+        except Exception as exc:  # noqa: BLE001
+            raise UnauthorizedError("Session generation check is unavailable") from exc
         if gen_ts_raw is not None:
             try:
                 if int(float(str(iat))) < int(str(gen_ts_raw)):
                     raise UnauthorizedError(
                         "Token has been superseded by a newer session"
                     )
-            except (ValueError, TypeError):
-                pass  # Corrupt key — allow through; JTI check above still applies
+            except (ValueError, TypeError) as exc:
+                raise UnauthorizedError("Invalid session generation state") from exc
 
     result = await db.execute(select(AppUser).where(AppUser.id == user_id))
     user = result.scalar_one_or_none()
@@ -923,7 +923,23 @@ async def _on_disconnect(
             """After 30 s, transition to EXPIRED if still PAUSED and not reconnected."""
             await asyncio.sleep(_GRACE_PERIOD)
             if _active_ws.get(attempt_id) is not None:
-                return  # Already reconnected
+                return  # Reconnected on this process.
+
+            # The in-process registry cannot see a reconnect handled by another
+            # API instance. Compare the shared Redis owner before expiring the attempt.
+            try:
+                current_owner = await redis.get(_lock_key(attempt_id))
+            except Exception as exc:  # noqa: BLE001
+                logger.warning(
+                    "Cannot verify WebSocket owner for grace-period attempt %s: %s",
+                    attempt_id,
+                    exc,
+                )
+                return  # Fail safe: never expire while ownership is unknown.
+
+            if current_owner is not None and str(current_owner) != conn_id:
+                return  # A different API instance owns the reconnected session.
+
             async with async_session_factory() as db2:
                 try:
                     attempt = await svc.get_attempt(db2, attempt_id)
@@ -1067,8 +1083,16 @@ async def interview_ws(
             _lock_key(attempt_id), conn_id, ex=_WS_LOCK_TTL, get=True
         )
         existing_lock_conn_id: str | None = str(_raw_old) if _raw_old else None
-    except Exception:  # noqa: BLE001
-        existing_lock_conn_id = None  # Redis unavailable — skip cross-instance kick
+    except Exception as exc:  # noqa: BLE001
+        logger.error("WebSocket coordination unavailable for attempt %s: %s", attempt_id, exc)
+        await _send_error(
+            websocket,
+            "SESSION_COORDINATION_UNAVAILABLE",
+            "Interview session coordination is temporarily unavailable. Please retry.",
+        )
+        with contextlib.suppress(Exception):
+            await websocket.close(code=1013, reason="Session coordination unavailable")
+        return
 
     # Claim the slot FIRST so that _on_disconnect of the kicked connection sees the
     # new conn_id and skips the pause/grace-period path.

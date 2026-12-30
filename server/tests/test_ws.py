@@ -1316,6 +1316,54 @@ async def test_grace_period_transitions_to_expired(
     assert len(expired_calls) == 1
 
 
+async def test_grace_period_skipped_when_reconnected_on_another_instance(
+    mock_ws: AsyncMock, mock_redis: AsyncMock, state_manager: InterviewStateManager
+) -> None:
+    """A Redis owner change means another API instance has reconnected."""
+    attempt_id = uuid.uuid4()
+    conn_id = str(uuid.uuid4())
+    new_conn_id = str(uuid.uuid4())
+    _active_ws.pop(attempt_id, None)
+    mock_redis.get.return_value = new_conn_id
+
+    in_progress_attempt = _make_attempt(status=AttemptStatus.IN_PROGRESS)
+    in_progress_attempt.id = attempt_id
+    paused_attempt = _make_attempt(status=AttemptStatus.PAUSED)
+    paused_attempt.id = attempt_id
+
+    mock_db1: AsyncMock = AsyncMock()
+    mock_db2: AsyncMock = AsyncMock()
+    contexts = []
+    for db in (mock_db1, mock_db2):
+        ctx = AsyncMock()
+        ctx.__aenter__ = AsyncMock(return_value=db)
+        ctx.__aexit__ = AsyncMock(return_value=False)
+        contexts.append(ctx)
+
+    transition_mock = AsyncMock()
+    get_attempt_mock = AsyncMock(side_effect=[in_progress_attempt, paused_attempt])
+    real_sleep = asyncio.sleep
+    try:
+        with (
+            patch("app.routers.ws.async_session_factory", MagicMock(side_effect=contexts)),
+            patch("app.routers.ws.svc.get_attempt", get_attempt_mock),
+            patch("app.routers.ws.svc.transition_attempt", transition_mock),
+            patch("app.routers.ws.svc.checkpoint_context", AsyncMock()),
+            patch("app.routers.ws.asyncio.sleep", AsyncMock()),
+        ):
+            await _on_disconnect(attempt_id, conn_id, state_manager, mock_redis)
+            for _ in range(3):
+                await real_sleep(0)
+    finally:
+        _active_ws.pop(attempt_id, None)
+
+    expired_calls = [
+        call for call in transition_mock.call_args_list
+        if len(call.args) > 2 and call.args[2] == AttemptStatus.EXPIRED
+    ]
+    assert expired_calls == []
+
+
 async def test_grace_period_skipped_when_reconnected(
     mock_ws: AsyncMock, mock_redis: AsyncMock, state_manager: InterviewStateManager
 ) -> None:

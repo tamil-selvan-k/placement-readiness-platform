@@ -52,11 +52,6 @@ async def _find_orphaned_attempt_ids(db: AsyncSession) -> list[str]:
                         ir.report_status IN ('PENDING', 'GENERATING')
                         AND ir.created_at < NOW() - (:stuck_minutes * INTERVAL '1 minute')
                     )
-                    -- FAILED within the last 24 hours — eligible for one more attempt
-                    OR (
-                        ir.report_status = 'FAILED'
-                        AND ir.created_at > NOW() - INTERVAL '24 hours'
-                    )
               )
             LIMIT :limit
             """
@@ -91,8 +86,8 @@ async def _ensure_stub_and_enqueue(attempt_id: str) -> None:
             )
             await db.commit()
             log.info("report_pipeline_worker: created stub for orphaned attempt %s", attempt_id)
-        elif existing.report_status in (ReportStatus.GENERATING, ReportStatus.FAILED):
-            # Stuck GENERATING or recoverable FAILED — the ARQ worker skip guard
+        elif existing.report_status == ReportStatus.GENERATING:
+            # Stuck GENERATING — the ARQ worker skip guard
             # would see these statuses and do nothing.  Reset to PENDING so the
             # re-enqueued job can proceed.
             existing.report_status = ReportStatus.PENDING

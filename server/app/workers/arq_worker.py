@@ -40,6 +40,19 @@ import arq
 logger = logging.getLogger(__name__)
 
 
+def _raise_for_phase_a_failures(results: list[Any], attempt_id: str) -> None:
+    """Prevent a partial Phase A result from being finalized as a successful report."""
+    failures = [
+        f"task {index}: {result}"
+        for index, result in enumerate(results)
+        if isinstance(result, BaseException)
+    ]
+    if failures:
+        raise RuntimeError(
+            f"Phase A analysis incomplete for attempt {attempt_id}: " + "; ".join(failures)
+        )
+
+
 async def run_post_interview_pipeline(ctx: dict[str, Any], attempt_id: str) -> str:
     """Execute the 4-agent pipeline for a completed interview attempt.
 
@@ -137,13 +150,8 @@ async def run_post_interview_pipeline(ctx: dict[str, Any], attempt_id: str) -> s
 
         if tasks:
             results = await asyncio.gather(*tasks, return_exceptions=True)
-            for i, result in enumerate(results):
-                if isinstance(result, BaseException):
-                    logger.error(
-                        "arq_worker: Phase A task %d failed for attempt %s: %s",
-                        i, attempt_id, result,
-                    )
-            # Continue to Phase B regardless — synthesis handles missing partial data
+            _raise_for_phase_a_failures(results, attempt_id)
+
 
         # ------------------------------------------------------------------ #
         # Phase B — synthesis (sequential, idempotent)                         #
