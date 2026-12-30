@@ -8,6 +8,7 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 
 from app.config import get_settings
+from app.dependencies import get_current_user, get_optional_user
 from app.models.enums import AccountStatus, UserRoleCode
 from app.services.auth import (
     create_access_token,
@@ -162,6 +163,54 @@ def _make_mock_role(user_id: uuid.UUID, role: UserRoleCode = UserRoleCode.STUDEN
 
 
 @pytest.mark.asyncio
+async def test_get_current_user_fails_closed_when_redis_is_unavailable() -> None:
+    """A Redis outage cannot bypass the access-token revocation list."""
+    db = AsyncMock()
+    redis = AsyncMock()
+    redis.exists.side_effect = RuntimeError("Redis unavailable")
+    token_payload = {
+        "sub": str(uuid.uuid4()),
+        "type": "access",
+        "jti": "revoked-token",
+    }
+
+    with (
+        patch("app.services.auth.decode_token", return_value=token_payload),
+        pytest.raises(Exception, match="Session revocation check is unavailable"),
+    ):
+        await get_current_user(
+            authorization="Bearer token",
+            access_token=None,
+            db=db,
+            redis=redis,
+        )
+
+    db.execute.assert_not_awaited()
+
+
+async def test_get_optional_user_fails_closed_when_redis_is_unavailable() -> None:
+    """Optional auth must not treat an unverifiable token as an authenticated user."""
+    db = AsyncMock()
+    redis = AsyncMock()
+    redis.exists.side_effect = RuntimeError("Redis unavailable")
+    token_payload = {
+        "sub": str(uuid.uuid4()),
+        "type": "access",
+        "jti": "revoked-token",
+    }
+
+    with patch("app.services.auth.decode_token", return_value=token_payload):
+        user = await get_optional_user(
+            authorization="Bearer token",
+            access_token=None,
+            db=db,
+            redis=redis,
+        )
+
+    assert user is None
+    db.execute.assert_not_awaited()
+
+
 async def test_register_user_creates_user(mock_db: AsyncMock) -> None:
     """register_user should create user, role, and profile."""
     from app.schemas.auth import RegisterRequest
