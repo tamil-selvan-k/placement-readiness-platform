@@ -237,9 +237,13 @@ class AudioBuffer:
         self._chunks.extend(chunk)
         return True
 
+    def peek(self) -> bytes:
+        """Return buffered bytes without clearing them, allowing safe retries."""
+        return bytes(self._chunks)
+
     def consume(self) -> bytes:
-        data = bytes(self._chunks)
-        self._chunks = bytearray()
+        data = self.peek()
+        self.clear()
         return data
 
     def clear(self) -> None:
