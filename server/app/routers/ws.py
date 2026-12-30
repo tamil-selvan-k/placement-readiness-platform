@@ -31,7 +31,7 @@ from app.models.enums import (
     ReportStatus,
 )
 from app.models.identity import AppUser, StudentProfile
-from app.models.interview import CandidateResponse, InterviewAttempt, InterviewQuestion
+from app.models.interview import InterviewAttempt, InterviewQuestion
 from app.models.report import InterviewReport
 from app.services import interviews as svc
 from app.services.interview_state import InterviewStateManager
@@ -96,7 +96,7 @@ async def _authenticate_ws_token(
     user_id: str = str(user_uuid)
 
     # VULN-01 fix: Check JTI revocation list (mirrors get_current_user).
-    # Fails open when Redis is unavailable — token is still signature-validated.
+    # Fail closed when Redis is unavailable; revocation state cannot be verified.
     jti = payload.get("jti")
     if jti:
         try:

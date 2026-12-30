@@ -215,6 +215,21 @@ async def test_authenticate_ws_token_invalid_jwt(mock_db: AsyncMock, mock_redis:
         await _authenticate_ws_token("bad_token", mock_db, mock_redis)
 
 
+async def test_authenticate_ws_token_fails_closed_when_redis_unavailable(
+    mock_db: AsyncMock, mock_redis: AsyncMock
+) -> None:
+    """A Redis outage must not bypass access-token revocation checks."""
+    mock_redis.exists.side_effect = RuntimeError("Redis unavailable")
+    with (
+        patch(
+            "app.services.auth.decode_token",
+            return_value={"sub": str(uuid.uuid4()), "type": "access", "jti": "revoked-jti"},
+        ),
+        pytest.raises(UnauthorizedError, match="revocation check is unavailable"),
+    ):
+        await _authenticate_ws_token("valid_token", mock_db, mock_redis)
+
+
 async def test_authenticate_ws_token_missing_sub(mock_db: AsyncMock, mock_redis: AsyncMock) -> None:
     """Token without 'sub' claim raises UnauthorizedError."""
     with (
@@ -1323,7 +1338,7 @@ async def test_grace_period_skipped_when_reconnected_on_another_instance(
     attempt_id = uuid.uuid4()
     conn_id = str(uuid.uuid4())
     new_conn_id = str(uuid.uuid4())
-    _active_ws.pop(attempt_id, None)
+    _active_ws[attempt_id] = (mock_ws, conn_id)
     mock_redis.get.return_value = new_conn_id
 
     in_progress_attempt = _make_attempt(status=AttemptStatus.IN_PROGRESS)
