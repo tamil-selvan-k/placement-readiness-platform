@@ -1,8 +1,8 @@
 # Progress
  
-> **Last updated:** 2026-12-30T22:45:00+05:30
+> **Last updated:** 2026-12-30T22:55:00+05:30
 > **Updated by:** repository-maintenance
-> **Platform version:** 0.5.15 | **SRS:** 1.3 | **Schema:** 1.3.2 | **Phase:** 15
+> **Platform version:** 0.5.16 | **SRS:** 1.3 | **Schema:** 1.3.2 | **Phase:** 15
 
 ---
 
@@ -129,3 +129,4 @@ Mon Dec 14 13:56:35 UTC 2026
 | 2026-12-30 | test(interview): fix the local mock patch import in the first-question atomicity regression test; CI had caught the missing test-only import before type checking or pytest could run. |
 | 2026-12-30 | test(auth): import the patch helper and assert the explicit UnauthorizedError type in Redis-outage authentication regressions; CI exposed the missing test import. |
 | 2026-12-30 | style(auth): sort new authentication test imports to satisfy the repository's Ruff/isort quality gate. |
+| 2026-12-30 | fix(interview): enforce follow-up budgets from persisted question rows instead of Redis counters, so Redis expiry/outages cannot reset per-question or per-section limits. Add recovery regression coverage. |

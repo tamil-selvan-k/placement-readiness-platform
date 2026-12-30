@@ -904,8 +904,30 @@ async def generate_follow_up(
     max_per_q = section.get("max_followups_per_question", 5)
     max_per_s = section.get("max_followups_per_section", 10)
 
-    used_q = fu_per_q.get(str(question_id), 0)
-    used_s = fu_per_s.get(question.section_code, 0)
+    # Redis is only a cache: its TTL or an outage must never reset hard
+    # follow-up limits. Derive authoritative counts from persisted questions.
+    from sqlalchemy import func
+
+    used_q_result = await db.execute(
+        select(func.count())
+        .select_from(InterviewQuestion)
+        .where(
+            InterviewQuestion.interview_attempt_id == attempt_id,
+            InterviewQuestion.parent_interview_question_id == question_id,
+        )
+    )
+    used_q = int(used_q_result.scalar_one() or 0)
+
+    used_s_result = await db.execute(
+        select(func.count())
+        .select_from(InterviewQuestion)
+        .where(
+            InterviewQuestion.interview_attempt_id == attempt_id,
+            InterviewQuestion.section_code == question.section_code,
+            InterviewQuestion.parent_interview_question_id.is_not(None),
+        )
+    )
+    used_s = int(used_s_result.scalar_one() or 0)
 
     hard_budget_hit = used_q >= max_per_q or used_s >= max_per_s
 

@@ -920,6 +920,8 @@ class TestFollowUpBudget:
         mock_db.execute.side_effect = [
             _found(attempt),          # get_attempt
             _found(question),         # find question by id
+            _scalar(0),               # persisted follow-ups for root question
+            _scalar(0),               # persisted follow-ups for section
             _scalars_all([]),         # get_recent_qa_pairs (memory — episodic)
             _found(None),             # get_structured_memory (memory — structured)
             _found(None),             # update_structured_memory SELECT (memory — upsert)
@@ -945,6 +947,40 @@ class TestFollowUpBudget:
         from app.models.interview import InterviewQuestion as _IQ
         added_types = [type(c.args[0]) for c in mock_db.add.call_args_list]
         assert _IQ in added_types, f"Expected InterviewQuestion among added objects, got: {added_types}"
+
+    @pytest.mark.asyncio
+    async def test_missing_redis_state_cannot_reset_follow_up_budget(
+        self,
+        mock_db: AsyncMock,
+        state_manager: InterviewStateManager,
+    ) -> None:
+        """Persisted follow-up rows enforce limits even after Redis state expires."""
+        attempt = _make_attempt(
+            status=AttemptStatus.IN_PROGRESS,
+            first_q_delivered=datetime.now(UTC),
+        )
+        question = _make_question(status=InterviewQuestionStatus.ANSWERED, sequence=1)
+        question.interview_attempt_id = attempt.id
+        next_q = _make_question(status=InterviewQuestionStatus.PLANNED, sequence=2)
+        next_q.interview_attempt_id = attempt.id
+        state_manager._redis.get.return_value = None
+        mock_db.execute.side_effect = [
+            _found(attempt),
+            _found(question),
+            _scalar(2),
+            _scalar(2),
+            _found(attempt),
+            _found(next_q),
+            _found(None),
+        ]
+
+        result = await svc.generate_follow_up(
+            mock_db, state_manager, uuid.UUID(attempt.id), uuid.UUID(question.id), None
+        )
+
+        assert result.id == next_q.id
+        assert result.question_status == InterviewQuestionStatus.DELIVERED
+
 
     @pytest.mark.asyncio
     async def test_exhausted_budget_advances_to_next(
@@ -979,6 +1015,8 @@ class TestFollowUpBudget:
         mock_db.execute.side_effect = [
             _found(attempt),    # get_attempt (generate_follow_up)
             _found(question),   # find parent question
+            _scalar(2),         # persisted follow-ups for root question
+            _scalar(2),         # persisted follow-ups for section
             _found(attempt),    # get_attempt (deliver_next_question inside)
             _found(next_q),     # find next PLANNED question
             _found(None),       # event idempotency check
