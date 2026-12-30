@@ -8,8 +8,8 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 
 from app.config import get_settings
-from app.exceptions import UnauthorizedError
 from app.dependencies import get_current_user, get_optional_user
+from app.exceptions import UnauthorizedError
 from app.models.enums import AccountStatus, UserRoleCode
 from app.services.auth import (
     create_access_token,
