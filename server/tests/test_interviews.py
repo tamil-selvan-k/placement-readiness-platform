@@ -813,6 +813,41 @@ class TestCreditDebitTiming:
         mock_db.add.assert_not_called()
 
     @pytest.mark.asyncio
+    @pytest.mark.asyncio
+    async def test_first_question_and_credit_debit_are_atomic(
+        self,
+        mock_db: AsyncMock,
+        state_manager: InterviewStateManager,
+    ) -> None:
+        """Insufficient credits must prevent the first question from being committed."""
+        from unittest.mock import patch
+
+        attempt = _make_attempt(
+            status=AttemptStatus.READY,
+            funding=FundingSource.SELF_SERVICE,
+            first_q_delivered=None,
+        )
+        question = _make_question(status=InterviewQuestionStatus.PLANNED, sequence=1)
+        question.interview_attempt_id = attempt.id
+        mock_db.execute.side_effect = [
+            _found(attempt),
+            _found(question),
+        ]
+
+        with (
+            patch(
+                "app.services.interviews.debit_credit_after_first_question",
+                AsyncMock(side_effect=ValidationError("Insufficient credit balance")),
+            ),
+            pytest.raises(ValidationError, match="Insufficient credit balance"),
+        ):
+            await svc.deliver_next_question(mock_db, state_manager, uuid.UUID(attempt.id))
+
+        mock_db.commit.assert_not_awaited()
+        assert question.question_status == InterviewQuestionStatus.DELIVERED
+        assert attempt.first_question_delivered_at is not None
+
+
     async def test_deliver_next_question_triggers_in_progress_transition(
         self,
         mock_db: AsyncMock,
@@ -828,7 +863,7 @@ class TestCreditDebitTiming:
         question = _make_question(status=InterviewQuestionStatus.PLANNED, sequence=1)
         question.interview_attempt_id = attempt.id
 
-        # deliver_next_question calls: get_attempt, get planned question, record_event
+        # The debit is part of the first-delivery transaction and is mocked here.
         mock_db.execute.side_effect = [
             _found(attempt),    # get_attempt
             _found(question),   # find PLANNED question
@@ -839,7 +874,8 @@ class TestCreditDebitTiming:
             "current_sequence": 1,
         })
 
-        result = await svc.deliver_next_question(mock_db, state_manager, uuid.UUID(attempt.id))
+        with patch("app.services.interviews.debit_credit_after_first_question", AsyncMock()):
+            result = await svc.deliver_next_question(mock_db, state_manager, uuid.UUID(attempt.id))
 
         assert result.question_status == InterviewQuestionStatus.DELIVERED
         assert attempt.first_question_delivered_at is not None

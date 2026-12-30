@@ -770,6 +770,11 @@ async def deliver_next_question(
         if attempt.started_at is None:
             attempt.started_at = now
 
+        # Atomically persist the first delivery and its self-service credit debit.
+        # If the debit fails, the question/status changes remain uncommitted and
+        # the client cannot resume an unpaid IN_PROGRESS attempt.
+        await debit_credit_after_first_question(db, attempt_id)
+
     await db.commit()
     await db.refresh(question)
 

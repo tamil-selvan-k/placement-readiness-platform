@@ -1,8 +1,8 @@
 # Progress
  
-> **Last updated:** 2026-12-30T21:45:00+05:30
+> **Last updated:** 2026-12-30T22:00:00+05:30
 > **Updated by:** repository-maintenance
-> **Platform version:** 0.5.10 | **SRS:** 1.3 | **Schema:** 1.3.2 | **Phase:** 15
+> **Platform version:** 0.5.11 | **SRS:** 1.3 | **Schema:** 1.3.2 | **Phase:** 15
 
 ---
 
@@ -124,3 +124,4 @@ Mon Dec 14 13:56:35 UTC 2026
 | 2026-12-30 | fix(reliability): prevent partial interview reports from being finalized after failed Phase A agents; stop automatically re-queuing terminal FAILED reports forever; fail closed when WebSocket revocation/coordination checks are unavailable; consult the shared Redis connection owner before grace-period expiry to avoid expiring a cross-instance reconnect. |
 | 2026-12-30 | test(reliability): add regression coverage proving Phase A agent failures abort report finalization and Redis outages fail closed for WebSocket revocation; cover cross-instance reconnect protection during disconnect grace expiry. |
 | 2026-12-30 | fix(interview): make duplicate WebSocket response/code submissions idempotent at the orchestration layer; retries now re-deliver the current active question instead of recording duplicate memory or advancing follow-up/question state again. |
+| 2026-12-30 | fix(credits): make first-question delivery and self-service credit debit one database transaction; failed debits now roll back the READY→IN_PROGRESS transition and cannot leave a resumable unpaid interview. |

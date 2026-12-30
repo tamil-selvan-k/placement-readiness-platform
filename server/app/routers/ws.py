@@ -1230,11 +1230,9 @@ async def interview_ws(
         # ValidationError from debit, etc.) still calls _on_disconnect which removes the
         # dead entry from _active_ws and prevents the attempt staying IN_PROGRESS forever.
         try:
+            # deliver_next_question commits the first question and self-service
+            # debit atomically; a failed debit leaves the attempt READY.
             question = await svc.deliver_next_question(db, state_manager, attempt_id)
-            await svc.debit_credit_after_first_question(db, attempt_id)
-            # Commit the credit debit immediately so the debit is durable even if
-            # the student disconnects before the next db.commit() (Fix 3).
-            await db.commit()
             await _send_question_deliver(websocket, question, state_manager, db)
             await db.refresh(attempt)
             started_at = attempt.started_at
