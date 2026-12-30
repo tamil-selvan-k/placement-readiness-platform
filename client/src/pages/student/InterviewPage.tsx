@@ -893,10 +893,14 @@ export default function InterviewPage() {
                       } else {
                         // First request — fetch from server
                         setClarificationPending(true)
-                        interviewWsClient.send('CLARIFICATION_REQUEST', {
+                        const sent = interviewWsClient.send('CLARIFICATION_REQUEST', {
                           question_id: activeQuestionId,
                           text: response.trim(),
                         })
+                        if (!sent) {
+                          setClarificationPending(false)
+                          setErrorMsg('Connection unavailable. Reconnect before requesting clarification.')
+                        }
                       }
                     }}
                     title="Ask the interviewer to rephrase or clarify the question"

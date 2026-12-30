@@ -1,8 +1,8 @@
 # Progress
  
-> **Last updated:** 2026-12-30T23:45:00+05:30
+> **Last updated:** 2026-12-30T23:50:00+05:30
 > **Updated by:** repository-maintenance
-> **Platform version:** 0.5.20 | **SRS:** 1.3 | **Schema:** 1.3.2 | **Phase:** 15
+> **Platform version:** 0.5.21 | **SRS:** 1.3 | **Schema:** 1.3.2 | **Phase:** 15
 
 ---
 
@@ -134,3 +134,4 @@ Mon Dec 14 13:56:35 UTC 2026
 | 2026-12-30 | fix(transcription): retain WebSocket audio after inference-capacity/model failures so clients can retry without re-uploading; add buffer-peek and END/STREAM_END retry regression tests. |
 | 2026-12-30 | fix(transcription): cap multipart upload reads at the configured audio size limit and return 413 before inference; add oversized-upload regression coverage. |
 | 2026-12-30 | fix(client): prevent WebSocket submit calls from silently dropping answers while disconnected; preserve drafts until server acknowledgement/progression, disable submit while offline, and add send-state regression tests. |
+| 2026-12-30 | fix(client): handle a clarification-request send failure without leaving the UI stuck in the pending state. |
