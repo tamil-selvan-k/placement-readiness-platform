@@ -609,11 +609,52 @@ async def _handle_response_submit(
     input_mode = "TEXT" if response_type == "text" else "VOICE"
     idem_key = f"resp-{attempt_id}-{question_id}-ws"
 
-    existing_response = await db.execute(
-        select(CandidateResponse).where(CandidateResponse.idempotency_key == idem_key)
+    # --- Idempotency / race-condition guard ---
+    # Check the question state BEFORE recording so we can detect replays.
+    # If the question is already ANSWERED, this is a duplicate RESPONSE_SUBMIT
+    # (e.g. client retransmitting after a network glitch or reconnect).  In that
+    # case we must NOT regenerate follow-ups or advance the interview again — we
+    # re-deliver the current active question so the client stays in sync.
+    pre_q_result = await db.execute(
+        select(InterviewQuestion).where(
+            InterviewQuestion.id == question_id,
+            InterviewQuestion.interview_attempt_id == attempt_id,
+        )
     )
-    if existing_response.scalar_one_or_none() is not None:
-        await _resend_active_question(ws, db, state_manager, attempt_id)
+    pre_question = pre_q_result.scalar_one_or_none()
+    if pre_question is None:
+        await _send_error(ws, "QUESTION_NOT_FOUND", f"Question {question_id} not found")
+        return
+    is_replay = pre_question.question_status == InterviewQuestionStatus.ANSWERED
+
+    if is_replay:
+        # Re-deliver the most recently DELIVERED question so the client stays in
+        # sync.  If none is DELIVERED, the interview has fully advanced (or the
+        # attempt is COMPLETED) — send a neutral ack.
+        delivered_q_result = await db.execute(
+            select(InterviewQuestion)
+            .where(
+                InterviewQuestion.interview_attempt_id == attempt_id,
+                InterviewQuestion.question_status == InterviewQuestionStatus.DELIVERED,
+            )
+            .order_by(InterviewQuestion.sequence_number.desc())
+            .limit(1)
+        )
+        active_q = delivered_q_result.scalar_one_or_none()
+        if active_q is not None:
+            await _send_question_deliver(ws, active_q, state_manager, db)
+        else:
+            # No DELIVERED question — the interview has advanced past this point
+            # (or is COMPLETED).  Send a neutral acknowledgement so the client
+            # knows the response was received and does not block.
+            await _send_json(
+                ws,
+                {
+                    "type": "RESPONSE_ALREADY_RECORDED",
+                    "question_id": str(question_id),
+                    "message": "Response already recorded; interview state is current",
+                },
+            )
         return
 
     try:
@@ -635,7 +676,8 @@ async def _handle_response_submit(
         await _send_error(ws, "RESPONSE_RECORD_FAILED", _detail)
         return
 
-    # Look up the question to determine section and follow-up eligibility
+    # Re-fetch the question to get its current state after record_response committed.
+    # (pre_question was fetched before the update; this ensures we see ANSWERED status.)
     q_result = await db.execute(
         select(InterviewQuestion).where(
             InterviewQuestion.id == question_id,

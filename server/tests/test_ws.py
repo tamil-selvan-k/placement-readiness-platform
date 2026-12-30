@@ -745,10 +745,14 @@ async def test_handle_response_submit_within_budget_sends_follow_up(
         ]
     }
 
-    # DB execute calls: load question for section info, record_qa_pair max seq, then get_attempt for budget check
+    # DB execute calls:
+    # 1. Pre-check: idempotency guard queries the question before record_response
+    # 2. Post-record: re-fetch question for section/follow-up info
+    # 3. record_qa_pair max sequence lookup (memory — episodic)
+    # 4. svc.get_attempt for plan/budget check
     mock_db.execute.side_effect = [
-        _found(None),      # no existing idempotent response
-        _found(question),  # load question for section info
+        _found(question),  # pre-check: question is PLANNED (not replay)
+        _found(question),  # post-record: load question for section info
         _found(None),      # record_qa_pair max sequence lookup (memory — episodic)
         _found(attempt),   # svc.get_attempt for plan/budget check
     ]
@@ -792,16 +796,23 @@ async def test_duplicate_response_submit_does_not_generate_another_follow_up(
 ) -> None:
     """A retry after a lost acknowledgement must not consume another follow-up slot."""
     attempt_id = uuid.uuid4()
-    question = _make_question(
-        status=InterviewQuestionStatus.DELIVERED,
+    # The question the client already answered (pre-check returns ANSWERED → is_replay=True)
+    answered_question = _make_question(
+        status=InterviewQuestionStatus.ANSWERED,
         sequence=2,
         section="INTRODUCTION",
         attempt_id=attempt_id,
     )
-    existing_response = MagicMock()
+    # The currently active question that gets re-delivered to sync the client
+    question = _make_question(
+        status=InterviewQuestionStatus.DELIVERED,
+        sequence=3,
+        section="INTRODUCTION",
+        attempt_id=attempt_id,
+    )
     mock_db.execute.side_effect = [
-        _found(existing_response),
-        _found(question),
+        _found(answered_question),  # pre-check: question is ANSWERED → is_replay=True
+        _found(question),           # find currently DELIVERED question to re-deliver
     ]
     sent: list[dict[str, Any]] = []
 
@@ -868,12 +879,13 @@ async def test_handle_response_submit_budget_exhausted_advances(
 
     # record_response is patched, so its DB calls don't reach mock_db.
     # Calls that DO reach mock_db:
-    # 1. Load question by id
-    # 2. record_qa_pair max sequence lookup (memory — episodic, fail-open)
-    # 3. get_next_planned_question in _deliver_next_or_transition
+    # 1. Pre-check: idempotency guard queries the question before record_response
+    # 2. Post-record: re-fetch question for section/follow-up info
+    # 3. record_qa_pair max sequence lookup (memory — episodic, fail-open)
+    # 4. get_next_planned_question in _deliver_next_or_transition
     mock_db.execute.side_effect = [
-        _found(None),       # no existing idempotent response
-        _found(question),   # load question for section info
+        _found(question),   # pre-check: question is PLANNED (not replay)
+        _found(question),   # post-record: load question for section info
         _found(None),       # record_qa_pair max sequence lookup (memory — episodic)
         _found(next_q),     # get_next_planned_question in _deliver_next_or_transition
     ]

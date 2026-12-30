@@ -170,6 +170,9 @@ async def get_optional_user(
         return None
 
     # Reject tokens whose JTI has been added to the revocation list (e.g. on logout).
+    # Fails CLOSED: if Redis is unavailable and we cannot verify the JTI has not
+    # been revoked (e.g. the user logged out), return None rather than allowing a
+    # potentially revoked token through on optional-auth routes.
     jti = payload.get("jti")
     if jti:
         try:

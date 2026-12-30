@@ -9,7 +9,7 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import and_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy import text as sa_text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -24,6 +24,7 @@ from app.models.enums import (
     InterviewQuestionStatus,
     MembershipStatus,
     QuestionBankScope,
+    ResponseInputMode,
 )
 from app.models.interview import (
     CandidateResponse,
@@ -292,8 +293,6 @@ async def generate_interview_plan(
     # Batch-load question banks and items in two queries instead of N+1.
     bank_items_by_section: dict[str, list[str]] = {s: [] for s in enabled_sections}
     if job_role_id is not None:
-        from sqlalchemy import or_
-
         scope_filter = or_(
             QuestionBank.scope_type == QuestionBankScope.GLOBAL,
             QuestionBank.institution_id == institution_id,
@@ -619,8 +618,6 @@ async def _next_attempt_number(
     assignment_id: uuid.UUID | None,
     student_profile_id: uuid.UUID,
 ) -> int:
-    from sqlalchemy import func
-
     if assignment_id is not None:
         result = await db.execute(
             select(func.max(InterviewAttempt.attempt_number)).where(
@@ -839,16 +836,12 @@ async def record_response(
         raise NotFoundError("InterviewQuestion", str(question_id))
 
     # Count revisions
-    from sqlalchemy import func
-
     rev_result = await db.execute(
         select(func.count()).where(
             CandidateResponse.interview_question_id == question_id
         )
     )
     revision_number = (rev_result.scalar_one() or 0) + 1
-
-    from app.models.enums import ResponseInputMode
 
     response = CandidateResponse(
         interview_question_id=question_id,
