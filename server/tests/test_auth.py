@@ -2,12 +2,13 @@
 
 import uuid
 from datetime import UTC, datetime, timedelta
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from httpx import ASGITransport, AsyncClient
 
 from app.config import get_settings
+from app.exceptions import UnauthorizedError
 from app.dependencies import get_current_user, get_optional_user
 from app.models.enums import AccountStatus, UserRoleCode
 from app.services.auth import (
@@ -176,7 +177,7 @@ async def test_get_current_user_fails_closed_when_redis_is_unavailable() -> None
 
     with (
         patch("app.services.auth.decode_token", return_value=token_payload),
-        pytest.raises(Exception, match="Session revocation check is unavailable"),
+        pytest.raises(UnauthorizedError, match="Session revocation check is unavailable"),
     ):
         await get_current_user(
             authorization="Bearer token",
