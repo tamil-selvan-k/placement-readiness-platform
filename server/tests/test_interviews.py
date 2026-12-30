@@ -855,6 +855,7 @@ class TestCreditDebitTiming:
         mock_redis: AsyncMock,
     ) -> None:
         import json
+        from unittest.mock import patch
 
         attempt = _make_attempt(
             status=AttemptStatus.READY,
