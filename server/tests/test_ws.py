@@ -786,6 +786,47 @@ async def test_handle_response_submit_within_budget_sends_follow_up(
     assert follow_up_msgs[0]["parent_question_id"] == str(q_id)
 
 
+async def test_duplicate_response_submit_does_not_generate_another_follow_up(
+    mock_ws: AsyncMock, mock_db: AsyncMock, state_manager: InterviewStateManager
+) -> None:
+    """A retry after a lost acknowledgement must not consume another follow-up slot."""
+    attempt_id = uuid.uuid4()
+    question = _make_question(
+        status=InterviewQuestionStatus.DELIVERED,
+        sequence=2,
+        section="INTRODUCTION",
+        attempt_id=attempt_id,
+    )
+    existing_response = MagicMock()
+    mock_db.execute.side_effect = [
+        _found(existing_response),
+        _found(question),
+    ]
+    sent: list[dict[str, Any]] = []
+
+    async def capture(raw: str) -> None:
+        sent.append(json.loads(raw))
+
+    mock_ws.send_text = capture
+    msg = {
+        "type": "RESPONSE_SUBMIT",
+        "question_id": str(uuid.uuid4()),
+        "response_text": "Already submitted answer",
+        "response_type": "text",
+    }
+    with (
+        patch("app.services.interviews.record_response", AsyncMock()) as record,
+        patch("app.services.interviews.generate_follow_up", AsyncMock()) as follow_up,
+    ):
+        await _handle_response_submit(
+            mock_ws, mock_db, state_manager, attempt_id, uuid.uuid4(), msg
+        )
+
+    record.assert_not_awaited()
+    follow_up.assert_not_awaited()
+    assert any(message["type"] == "QUESTION_DELIVER" for message in sent)
+
+
 async def test_handle_response_submit_budget_exhausted_advances(
     mock_ws: AsyncMock, mock_db: AsyncMock, state_manager: InterviewStateManager
 ) -> None:

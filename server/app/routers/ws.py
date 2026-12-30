@@ -31,7 +31,7 @@ from app.models.enums import (
     ReportStatus,
 )
 from app.models.identity import AppUser, StudentProfile
-from app.models.interview import InterviewAttempt, InterviewQuestion
+from app.models.interview import CandidateResponse, InterviewAttempt, InterviewQuestion
 from app.models.report import InterviewReport
 from app.services import interviews as svc
 from app.services.interview_state import InterviewStateManager
@@ -540,6 +540,47 @@ async def _timer_loop(
 # ---------------------------------------------------------------------------
 
 
+async def _resend_active_question(
+    ws: WebSocket,
+    db: AsyncSession,
+    state_manager: InterviewStateManager,
+    attempt_id: uuid.UUID,
+) -> None:
+    """Recover the current prompt when a client retries an already-recorded submission."""
+    result = await db.execute(
+        select(InterviewQuestion)
+        .where(
+            InterviewQuestion.interview_attempt_id == attempt_id,
+            InterviewQuestion.question_status == InterviewQuestionStatus.DELIVERED,
+        )
+        .order_by(InterviewQuestion.sequence_number.desc())
+        .limit(1)
+    )
+    active_question = result.scalar_one_or_none()
+    if active_question is not None:
+        await _send_question_deliver(ws, active_question, state_manager, db)
+        return
+
+    attempt = await svc.get_attempt(db, attempt_id)
+    if attempt.attempt_status == AttemptStatus.COMPLETED:
+        await _send_json(
+            ws,
+            {
+                "type": "INTERVIEW_COMPLETE",
+                "attempt_id": str(attempt_id),
+                "completed_at": attempt.completed_at.isoformat() if attempt.completed_at else None,
+                "message": "Interview completed successfully",
+            },
+        )
+        return
+
+    await _send_error(
+        ws,
+        "RESPONSE_ALREADY_RECORDED",
+        "This response was already recorded; reconnect to resume the interview.",
+    )
+
+
 async def _handle_response_submit(
     ws: WebSocket,
     db: AsyncSession,
@@ -567,6 +608,13 @@ async def _handle_response_submit(
 
     input_mode = "TEXT" if response_type == "text" else "VOICE"
     idem_key = f"resp-{attempt_id}-{question_id}-ws"
+
+    existing_response = await db.execute(
+        select(CandidateResponse).where(CandidateResponse.idempotency_key == idem_key)
+    )
+    if existing_response.scalar_one_or_none() is not None:
+        await _resend_active_question(ws, db, state_manager, attempt_id)
+        return
 
     try:
         await svc.record_response(
@@ -717,6 +765,13 @@ async def _handle_code_submit(
 
     response_text = f"[CODE:{language}]\n{code}"
     idem_key = f"code-{attempt_id}-{question_id}-ws"
+
+    existing_response = await db.execute(
+        select(CandidateResponse).where(CandidateResponse.idempotency_key == idem_key)
+    )
+    if existing_response.scalar_one_or_none() is not None:
+        await _resend_active_question(ws, db, state_manager, attempt_id)
+        return
 
     try:
         await svc.record_response(
