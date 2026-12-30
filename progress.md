@@ -1,8 +1,8 @@
 # Progress
  
-> **Last updated:** 2026-12-30T23:20:00+05:30
+> **Last updated:** 2026-12-30T23:30:00+05:30
 > **Updated by:** repository-maintenance
-> **Platform version:** 0.5.18 | **SRS:** 1.3 | **Schema:** 1.3.2 | **Phase:** 15
+> **Platform version:** 0.5.19 | **SRS:** 1.3 | **Schema:** 1.3.2 | **Phase:** 15
 
 ---
 
@@ -132,3 +132,4 @@ Mon Dec 14 13:56:35 UTC 2026
 | 2026-12-30 | fix(interview): enforce follow-up budgets from persisted question rows instead of Redis counters, so Redis expiry/outages cannot reset per-question or per-section limits. Add recovery regression coverage. |
 | 2026-12-30 | test(interview): update response-submit tests for the new idempotency lookup so their mocked DB query order matches production. |
 | 2026-12-30 | fix(transcription): retain WebSocket audio after inference-capacity/model failures so clients can retry without re-uploading; add buffer-peek and END/STREAM_END retry regression tests. |
+| 2026-12-30 | fix(transcription): cap multipart upload reads at the configured audio size limit and return 413 before inference; add oversized-upload regression coverage. |

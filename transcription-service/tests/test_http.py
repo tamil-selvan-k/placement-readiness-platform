@@ -53,6 +53,20 @@ async def test_transcribe_returns_result(
     mock_transcription_service.transcribe_audio_async.assert_called_once()
 
 
+async def test_transcribe_rejects_oversized_upload_before_inference(
+    client: AsyncClient,
+) -> None:
+    """The upload read is capped at max bytes plus one before inference."""
+    config = MagicMock()
+    config.ws_max_audio_bytes = 8
+    with patch("app.routers.http.get_config", return_value=config):
+        response = await client.post(
+            "/transcribe",
+            files={"file": ("large.wav", b"x" * 32, "audio/wav")},
+        )
+    assert response.status_code == 413
+
+
 async def test_transcribe_empty_file(client: AsyncClient) -> None:
     response = await client.post(
         "/transcribe",
@@ -120,6 +134,7 @@ async def test_transcribe_unsupported_format(client: AsyncClient) -> None:
     mock_config = MagicMock()
     mock_config.audio_accepted_formats = ["wav", "webm", "ogg", "mp3", "flac"]
     mock_config.model_id = "large-v3"
+    mock_config.ws_max_audio_bytes = 50 * 1024 * 1024
     with patch("app.routers.http.get_config", return_value=mock_config):
         response = await client.post(
             "/transcribe",
