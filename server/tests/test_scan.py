@@ -306,7 +306,7 @@ async def test_scan_worker_s3_download_failure_raises() -> None:
 
 @pytest.mark.asyncio
 async def test_scan_worker_processes_pending_outbox_event() -> None:
-    """_process_batch_in_session sets scan_processed_at and calls the endpoint on success."""
+    """A successful scan result is delivered before scan_processed_at is set."""
     from app.models.audit import OutboxEvent
     from app.workers.scan_worker import _process_batch_in_session
 
@@ -328,11 +328,16 @@ async def test_scan_worker_processes_pending_outbox_event() -> None:
 
     callback_calls: list[dict[str, Any]] = []
 
-    async def mock_scan_asset(aid: str, key: str) -> None:
-        # Simulate a successful scan by calling _post_scan_result
-        callback_calls.append({"asset_id": aid, "object_key": key})
+    from types import SimpleNamespace
 
-    with patch("app.workers.scan_worker._scan_asset", side_effect=mock_scan_asset):
+    async def mock_scan_asset(aid: str, key: str) -> Any:
+        callback_calls.append({"asset_id": aid, "object_key": key})
+        return SimpleNamespace(status="CLEAN", reason=None)
+
+    with (
+        patch("app.workers.scan_worker._scan_asset", side_effect=mock_scan_asset),
+        patch("app.workers.scan_worker._post_scan_result", new=AsyncMock()),
+    ):
         await _process_batch_in_session(mock_db)
 
     assert event.scan_processed_at is not None
@@ -364,7 +369,10 @@ async def test_scan_worker_skips_already_processed() -> None:
     async def mock_scan_asset(asset_id: str, object_key: str) -> None:
         scan_called.append(asset_id)
 
-    with patch("app.workers.scan_worker._scan_asset", side_effect=mock_scan_asset):
+    with (
+        patch("app.workers.scan_worker._scan_asset", side_effect=mock_scan_asset),
+        patch("app.workers.scan_worker._post_scan_result", new=AsyncMock()),
+    ):
         await _process_batch_in_session(mock_db)
 
     assert scan_called == []
@@ -873,8 +881,7 @@ async def test_scan_result_endpoint_failed_then_clean(_no_internal_secret: None)
 
 @pytest.mark.asyncio
 async def test_worker_restart_recovery() -> None:
-    """After a worker crash, an unprocessed outbox row is re-picked, endpoint called
-    idempotently (200), and scan_processed_at is set so the row is not retried again.
+    """After a worker crash, an unprocessed outbox row is re-picked and delivered.
 
     Scenario: worker called endpoint, endpoint set scan_status=CLEAN, but worker
     crashed before setting scan_processed_at.  On restart:
@@ -903,11 +910,16 @@ async def test_worker_restart_recovery() -> None:
 
     scan_calls: list[str] = []
 
-    async def mock_scan_asset(aid: str, key: str) -> None:
-        # Endpoint returns 200 (idempotent — scan_status already CLEAN in DB)
-        scan_calls.append(aid)
+    from types import SimpleNamespace
 
-    with patch("app.workers.scan_worker._scan_asset", side_effect=mock_scan_asset):
+    async def mock_scan_asset(aid: str, key: str) -> Any:
+        scan_calls.append(aid)
+        return SimpleNamespace(status="CLEAN", reason=None)
+
+    with (
+        patch("app.workers.scan_worker._scan_asset", side_effect=mock_scan_asset),
+        patch("app.workers.scan_worker._post_scan_result", new=AsyncMock()),
+    ):
         await _process_batch_in_session(mock_db)
 
     # scan_processed_at must be set so the row is not reprocessed again
@@ -916,3 +928,118 @@ async def test_worker_restart_recovery() -> None:
     assert len(scan_calls) == 1
     assert scan_calls[0] == asset_id
     mock_db.commit.assert_called_once()
+
+
+
+# ---------------------------------------------------------------------------
+# 25. Callback exhaustion: retain scan result and retry delivery without rescanning
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_callback_failure_keeps_outbox_pending_and_reuses_scan_result() -> None:
+    """A failed callback must not acknowledge the outbox event or rescan the file."""
+    from types import SimpleNamespace
+
+    from app.models.audit import OutboxEvent
+    from app.workers.scan_worker import _process_batch_in_session
+
+    asset_id = str(uuid.uuid4())
+    event = MagicMock(spec=OutboxEvent)
+    event.id = str(uuid.uuid4())
+    event.payload = {"asset_id": asset_id, "object_key": "uploads/test.pdf"}
+    event.attempt_count = 0
+    event.scan_processed_at = None
+    event.next_attempt_at = None
+    event.last_error = None
+
+    mock_result = MagicMock()
+    mock_result.scalars.return_value = [event]
+    mock_db = AsyncMock()
+    mock_db.execute = AsyncMock(return_value=mock_result)
+    mock_db.commit = AsyncMock()
+
+    scan_result = SimpleNamespace(status="CLEAN", reason=None)
+    with (
+        patch("app.workers.scan_worker._scan_asset", new=AsyncMock(return_value=scan_result)) as scan,
+        patch(
+            "app.workers.scan_worker._post_scan_result",
+            new=AsyncMock(side_effect=RuntimeError("callback retries exhausted")),
+        ),
+    ):
+        await _process_batch_in_session(mock_db)
+
+    assert event.scan_processed_at is None
+    assert event.payload["_av_scan_result"]["status"] == "CLEAN"
+    assert event.next_attempt_at is not None
+    assert event.last_error.startswith("callback delivery failed:")
+    assert event.attempt_count == 1
+    scan.assert_awaited_once()
+
+    with (
+        patch("app.workers.scan_worker._scan_asset", new=AsyncMock()) as retry_scan,
+        patch("app.workers.scan_worker._post_scan_result", new=AsyncMock()) as callback,
+    ):
+        event.next_attempt_at = None
+        await _process_batch_in_session(mock_db)
+
+    retry_scan.assert_not_awaited()
+    callback.assert_awaited_once_with(asset_id, "CLEAN", None)
+    assert event.scan_processed_at is not None
+    assert event.next_attempt_at is None
+    assert event.last_error is None
+
+
+# ---------------------------------------------------------------------------
+# 26. Max scan attempts: FAILED callback also remains retryable
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_failed_scan_callback_exhaustion_does_not_acknowledge_event() -> None:
+    """Even the terminal FAILED result stays pending until callback delivery succeeds."""
+    from app.models.audit import OutboxEvent
+    from app.workers.scan_worker import _MAX_SCAN_ATTEMPTS, _process_batch_in_session
+
+    asset_id = str(uuid.uuid4())
+    event = MagicMock(spec=OutboxEvent)
+    event.id = str(uuid.uuid4())
+    event.payload = {"asset_id": asset_id, "object_key": "uploads/test.pdf"}
+    event.attempt_count = _MAX_SCAN_ATTEMPTS - 1
+    event.scan_processed_at = None
+    event.next_attempt_at = None
+    event.last_error = None
+
+    mock_result = MagicMock()
+    mock_result.scalars.return_value = [event]
+    mock_db = AsyncMock()
+    mock_db.execute = AsyncMock(return_value=mock_result)
+    mock_db.commit = AsyncMock()
+
+    with (
+        patch(
+            "app.workers.scan_worker._scan_asset",
+            new=AsyncMock(side_effect=RuntimeError("S3 unavailable")),
+        ),
+        patch(
+            "app.workers.scan_worker._post_scan_result",
+            new=AsyncMock(side_effect=RuntimeError("callback retries exhausted")),
+        ),
+    ):
+        await _process_batch_in_session(mock_db)
+
+    assert event.attempt_count == _MAX_SCAN_ATTEMPTS
+    assert event.scan_processed_at is None
+    assert event.payload["_av_scan_result"]["status"] == "FAILED"
+    assert event.next_attempt_at is not None
+
+    with (
+        patch("app.workers.scan_worker._scan_asset", new=AsyncMock()) as retry_scan,
+        patch("app.workers.scan_worker._post_scan_result", new=AsyncMock()) as callback,
+    ):
+        event.next_attempt_at = None
+        await _process_batch_in_session(mock_db)
+
+    retry_scan.assert_not_awaited()
+    callback.assert_awaited_once_with(asset_id, "FAILED", "Scan failed after max retries")
+    assert event.scan_processed_at is not None

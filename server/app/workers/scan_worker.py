@@ -63,9 +63,10 @@ async def _post_scan_result(
     status: str,
     reason: str | None,
 ) -> None:
-    """POST the scan result to the internal endpoint with exponential-backoff retries.
+    """POST the scan result, raising when all in-process retries fail.
 
-    If all retries fail, logs ERROR and returns — never raises.
+    The caller persists the scan result in the outbox payload before delivery.
+    A failed callback therefore remains retryable without rescanning the object.
     """
     settings = get_settings()
     base_url = settings.AV_INTERNAL_BASE_URL
@@ -83,14 +84,8 @@ async def _post_scan_result(
         try:
             async with httpx.AsyncClient(timeout=10.0) as client:
                 resp = await client.post(url, json=body, headers=headers)
-                if resp.status_code == 200:
-                    return
-                # 404 means the asset is gone — stop retrying
-                if resp.status_code == 404:
-                    log.warning(
-                        "scan_worker: asset %s not found (404) — skipping callback",
-                        asset_id,
-                    )
+                if resp.status_code in (200, 404):
+                    # 404 means the asset was deleted; no state remains to update.
                     return
                 log.warning(
                     "scan_worker: callback attempt %d returned %d for asset_id=%s",
@@ -106,10 +101,9 @@ async def _post_scan_result(
                 exc,
             )
 
-    log.error(
-        "scan_worker: all %d callback attempts exhausted for asset_id=%s — moving on",
-        len(_CALLBACK_RETRY_DELAYS) + 1,
-        asset_id,
+    raise RuntimeError(
+        f"scan-result callback failed after {len(_CALLBACK_RETRY_DELAYS) + 1} attempts "
+        f"for asset_id={asset_id}"
     )
 
 
@@ -118,27 +112,18 @@ async def _post_scan_result(
 # ---------------------------------------------------------------------------
 
 
-async def _scan_asset(asset_id: str, object_key: str) -> None:
-    """Download from S3, scan bytes, report result via internal HTTP.
+async def _scan_asset(asset_id: str, object_key: str) -> Any:
+    """Download and scan an object, returning the result without delivering it.
 
-    S3 download and CPU-bound scan run inside asyncio.to_thread to avoid
-    blocking the event loop.
-
-    Raises on S3 download or scan failure — the batch loop handles retry and
-    max-attempts reporting.
+    S3 download and CPU-bound scanning run outside the event loop. Callback
+    delivery is deliberately separate so its failure cannot trigger a rescan.
     """
+    del asset_id  # The callback is handled by the outbox processor.
     filename = object_key.rsplit("/", 1)[-1]
     backend = get_storage_backend()
-
-    # S3 download: the storage backend wraps boto3 in asyncio.to_thread internally.
     data: bytes = await backend.download(object_key)
-
-    # CPU-bound scan runs in a thread to avoid blocking the event loop.
     scanner = MagicBytesScanner()
-    result = await asyncio.to_thread(scanner.scan, data, filename)
-
-    await _post_scan_result(asset_id, result.status, result.reason)
-
+    return await asyncio.to_thread(scanner.scan, data, filename)
 
 # ---------------------------------------------------------------------------
 # Batch polling
@@ -146,11 +131,12 @@ async def _scan_asset(asset_id: str, object_key: str) -> None:
 
 
 async def _process_batch_in_session(db: AsyncSession) -> None:
-    """Inner batch logic — runs inside a managed DB session.
+    """Process pending scan events and durably retry callback delivery.
 
-    Uses ``WITH FOR UPDATE SKIP LOCKED`` so concurrent worker instances never
-    process the same row: each worker locks the rows it claims and other workers
-    skip past them.
+    The scan result is stored in the outbox payload before the HTTP callback.
+    If callback delivery fails, later polls retry the cached result instead of
+    rescanning the object. scan_processed_at is set only after the callback
+    succeeds (or the asset is confirmed gone with HTTP 404).
     """
     now = datetime.now(UTC)
     result = await db.execute(
@@ -160,7 +146,6 @@ async def _process_batch_in_session(db: AsyncSession) -> None:
             OutboxEvent.scan_processed_at.is_(None),
             (OutboxEvent.next_attempt_at.is_(None))
             | (OutboxEvent.next_attempt_at <= now),
-            OutboxEvent.attempt_count < _MAX_SCAN_ATTEMPTS,
         )
         .limit(_BATCH_SIZE)
         .with_for_update(skip_locked=True)
@@ -171,11 +156,10 @@ async def _process_batch_in_session(db: AsyncSession) -> None:
         return
 
     for event in events:
-        payload = event.payload or {}
+        payload = dict(event.payload or {})
         asset_id = payload.get("asset_id")
         object_key = payload.get("object_key")
 
-        # Skip malformed events (missing required fields)
         if not asset_id or not object_key:
             log.warning(
                 "scan_worker: missing asset_id or object_key in event %s — marking processed",
@@ -185,10 +169,9 @@ async def _process_batch_in_session(db: AsyncSession) -> None:
             event.attempt_count += 1
             continue
 
-        # Validate asset_id is a UUID to guard against injection
         try:
             uuid.UUID(str(asset_id))
-        except ValueError:
+        except (ValueError, TypeError, AttributeError):
             log.warning(
                 "scan_worker: invalid UUID asset_id=%r in event %s — marking processed",
                 asset_id,
@@ -198,43 +181,87 @@ async def _process_batch_in_session(db: AsyncSession) -> None:
             event.attempt_count += 1
             continue
 
-        try:
-            await _scan_asset(str(asset_id), str(object_key))
-            # Success: mark this outbox row as processed by the scan worker.
-            event.scan_processed_at = now
-            event.attempt_count += 1
-            log.info("scan_worker: scan complete for asset_id=%s", asset_id)
+        cached_result = payload.get("_av_scan_result")
+        if not (
+            isinstance(cached_result, dict)
+            and cached_result.get("status") in {"CLEAN", "QUARANTINED", "FAILED"}
+        ):
+            if event.attempt_count >= _MAX_SCAN_ATTEMPTS:
+                cached_result = {
+                    "status": "FAILED",
+                    "reason": "Scan failed after max retries",
+                    "callback_attempt_count": 0,
+                }
+            else:
+                try:
+                    scan_result = await _scan_asset(str(asset_id), str(object_key))
+                    cached_result = {
+                        "status": scan_result.status,
+                        "reason": scan_result.reason,
+                        "callback_attempt_count": 0,
+                    }
+                    event.attempt_count += 1
+                except Exception as exc:  # noqa: BLE001
+                    event.attempt_count += 1
+                    event.last_error = str(exc)
+                    delay = _BASE_DELAY_SECONDS * (2 ** event.attempt_count)
+                    event.next_attempt_at = now + timedelta(seconds=delay)
+                    log.warning(
+                        "scan_worker: scan failed for asset_id=%s (attempt %d/%d): %s",
+                        asset_id,
+                        event.attempt_count,
+                        _MAX_SCAN_ATTEMPTS,
+                        exc,
+                    )
+                    if event.attempt_count < _MAX_SCAN_ATTEMPTS:
+                        continue
+                    log.error(
+                        "scan_worker: max scan attempts (%d) reached for asset_id=%s",
+                        _MAX_SCAN_ATTEMPTS,
+                        asset_id,
+                    )
+                    cached_result = {
+                        "status": "FAILED",
+                        "reason": "Scan failed after max retries",
+                        "callback_attempt_count": 0,
+                    }
 
+            # Persist the result in JSONB before attempting the external callback.
+            payload["_av_scan_result"] = cached_result
+            event.payload = payload
+
+        try:
+            await _post_scan_result(
+                str(asset_id),
+                str(cached_result["status"]),
+                cached_result.get("reason"),
+            )
         except Exception as exc:  # noqa: BLE001
-            log.warning(
-                "scan_worker: scan failed for asset_id=%s (attempt %d/%d): %s",
+            callback_attempt_count = int(cached_result.get("callback_attempt_count", 0)) + 1
+            cached_result["callback_attempt_count"] = callback_attempt_count
+            payload["_av_scan_result"] = cached_result
+            event.payload = payload
+            event.last_error = f"callback delivery failed: {exc}"
+            delay = _BASE_DELAY_SECONDS * (2 ** min(callback_attempt_count, 8))
+            event.next_attempt_at = now + timedelta(seconds=delay)
+            log.error(
+                "scan_worker: callback remains pending for asset_id=%s; retry %d scheduled: %s",
                 asset_id,
-                event.attempt_count + 1,
-                _MAX_SCAN_ATTEMPTS,
+                callback_attempt_count,
                 exc,
             )
-            event.attempt_count += 1
-            event.last_error = str(exc)
-            delay = _BASE_DELAY_SECONDS * (2 ** event.attempt_count)
-            event.next_attempt_at = now + timedelta(seconds=delay)
+            continue
 
-            if event.attempt_count >= _MAX_SCAN_ATTEMPTS:
-                log.error(
-                    "scan_worker: max attempts (%d) reached for asset_id=%s — marking FAILED",
-                    _MAX_SCAN_ATTEMPTS,
-                    asset_id,
-                )
-                # Notify the endpoint of permanent failure.  _post_scan_result
-                # never raises; if it fails we still commit so the row is not
-                # retried past MAX_SCAN_ATTEMPTS.
-                await _post_scan_result(str(asset_id), "FAILED", "Scan failed after max retries")
-                # Always close the outbox row regardless of callback success so
-                # it is never re-selected (attempt_count >= _MAX_SCAN_ATTEMPTS
-                # would already exclude it, but marking processed is cleaner).
-                event.scan_processed_at = now
+        event.scan_processed_at = now
+        event.next_attempt_at = None
+        event.last_error = None
+        log.info(
+            "scan_worker: scan result delivered for asset_id=%s status=%s",
+            asset_id,
+            cached_result["status"],
+        )
 
     await db.commit()
-
 
 async def _process_batch() -> None:
     """Fetch and process one batch of pending scan events."""
