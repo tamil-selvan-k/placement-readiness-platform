@@ -4,6 +4,7 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 
 from app.main import app
+from app.version import get_platform_version
 
 
 @pytest.fixture
@@ -25,7 +26,11 @@ async def test_health(client: AsyncClient) -> None:
     assert response.status_code == 200
     data = response.json()
     assert data["status"] == "ok"
-    assert "version" in data  # 15.9: health must return version
+    assert data["version"] == get_platform_version()
+
+
+async def test_openapi_version_matches_platform_version() -> None:
+    assert app.openapi()["info"]["version"] == get_platform_version()
 
 
 async def test_security_headers_present(client: AsyncClient) -> None:

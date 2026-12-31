@@ -80,6 +80,13 @@ class TestAudioBuffer:
         assert buf.is_empty
         assert buf.size == 0
 
+    def test_peek_preserves_buffer_for_retry(self) -> None:
+        buf = AudioBuffer(max_bytes=1024)
+        assert buf.append(b"retry-me")
+        assert buf.peek() == b"retry-me"
+        assert not buf.is_empty
+        assert buf.size == 8
+
     def test_append_and_consume(self) -> None:
         buf = AudioBuffer(max_bytes=1024)
         assert buf.append(b"hello")

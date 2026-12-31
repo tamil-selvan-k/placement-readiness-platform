@@ -215,6 +215,21 @@ async def test_authenticate_ws_token_invalid_jwt(mock_db: AsyncMock, mock_redis:
         await _authenticate_ws_token("bad_token", mock_db, mock_redis)
 
 
+async def test_authenticate_ws_token_fails_closed_when_redis_unavailable(
+    mock_db: AsyncMock, mock_redis: AsyncMock
+) -> None:
+    """A Redis outage must not bypass access-token revocation checks."""
+    mock_redis.exists.side_effect = RuntimeError("Redis unavailable")
+    with (
+        patch(
+            "app.services.auth.decode_token",
+            return_value={"sub": str(uuid.uuid4()), "type": "access", "jti": "revoked-jti"},
+        ),
+        pytest.raises(UnauthorizedError, match="revocation check is unavailable"),
+    ):
+        await _authenticate_ws_token("valid_token", mock_db, mock_redis)
+
+
 async def test_authenticate_ws_token_missing_sub(mock_db: AsyncMock, mock_redis: AsyncMock) -> None:
     """Token without 'sub' claim raises UnauthorizedError."""
     with (
@@ -730,9 +745,14 @@ async def test_handle_response_submit_within_budget_sends_follow_up(
         ]
     }
 
-    # DB execute calls: load question for section info, record_qa_pair max seq, then get_attempt for budget check
+    # DB execute calls:
+    # 1. Pre-check: idempotency guard queries the question before record_response
+    # 2. Post-record: re-fetch question for section/follow-up info
+    # 3. record_qa_pair max sequence lookup (memory — episodic)
+    # 4. svc.get_attempt for plan/budget check
     mock_db.execute.side_effect = [
-        _found(question),  # load question for section info
+        _found(question),  # pre-check: question is PLANNED (not replay)
+        _found(question),  # post-record: load question for section info
         _found(None),      # record_qa_pair max sequence lookup (memory — episodic)
         _found(attempt),   # svc.get_attempt for plan/budget check
     ]
@@ -769,6 +789,54 @@ async def test_handle_response_submit_within_budget_sends_follow_up(
     assert len(follow_up_msgs) == 1
     assert follow_up_msgs[0]["text"] == follow_up_q.question_text_snapshot
     assert follow_up_msgs[0]["parent_question_id"] == str(q_id)
+
+
+async def test_duplicate_response_submit_does_not_generate_another_follow_up(
+    mock_ws: AsyncMock, mock_db: AsyncMock, state_manager: InterviewStateManager
+) -> None:
+    """A retry after a lost acknowledgement must not consume another follow-up slot."""
+    attempt_id = uuid.uuid4()
+    # The question the client already answered (pre-check returns ANSWERED → is_replay=True)
+    answered_question = _make_question(
+        status=InterviewQuestionStatus.ANSWERED,
+        sequence=2,
+        section="INTRODUCTION",
+        attempt_id=attempt_id,
+    )
+    # The currently active question that gets re-delivered to sync the client
+    question = _make_question(
+        status=InterviewQuestionStatus.DELIVERED,
+        sequence=3,
+        section="INTRODUCTION",
+        attempt_id=attempt_id,
+    )
+    mock_db.execute.side_effect = [
+        _found(answered_question),  # pre-check: question is ANSWERED → is_replay=True
+        _found(question),           # find currently DELIVERED question to re-deliver
+    ]
+    sent: list[dict[str, Any]] = []
+
+    async def capture(raw: str) -> None:
+        sent.append(json.loads(raw))
+
+    mock_ws.send_text = capture
+    msg = {
+        "type": "RESPONSE_SUBMIT",
+        "question_id": str(uuid.uuid4()),
+        "response_text": "Already submitted answer",
+        "response_type": "text",
+    }
+    with (
+        patch("app.services.interviews.record_response", AsyncMock()) as record,
+        patch("app.services.interviews.generate_follow_up", AsyncMock()) as follow_up,
+    ):
+        await _handle_response_submit(
+            mock_ws, mock_db, state_manager, attempt_id, uuid.uuid4(), msg
+        )
+
+    record.assert_not_awaited()
+    follow_up.assert_not_awaited()
+    assert any(message["type"] == "QUESTION_DELIVER" for message in sent)
 
 
 async def test_handle_response_submit_budget_exhausted_advances(
@@ -811,11 +879,13 @@ async def test_handle_response_submit_budget_exhausted_advances(
 
     # record_response is patched, so its DB calls don't reach mock_db.
     # Calls that DO reach mock_db:
-    # 1. Load question by id
-    # 2. record_qa_pair max sequence lookup (memory — episodic, fail-open)
-    # 3. get_next_planned_question in _deliver_next_or_transition
+    # 1. Pre-check: idempotency guard queries the question before record_response
+    # 2. Post-record: re-fetch question for section/follow-up info
+    # 3. record_qa_pair max sequence lookup (memory — episodic, fail-open)
+    # 4. get_next_planned_question in _deliver_next_or_transition
     mock_db.execute.side_effect = [
-        _found(question),   # load question for section info
+        _found(question),   # pre-check: question is PLANNED (not replay)
+        _found(question),   # post-record: load question for section info
         _found(None),       # record_qa_pair max sequence lookup (memory — episodic)
         _found(next_q),     # get_next_planned_question in _deliver_next_or_transition
     ]
@@ -1314,6 +1384,54 @@ async def test_grace_period_transitions_to_expired(
         c for c in transition_mock.call_args_list if c.args[2] == AttemptStatus.EXPIRED
     ]
     assert len(expired_calls) == 1
+
+
+async def test_grace_period_skipped_when_reconnected_on_another_instance(
+    mock_ws: AsyncMock, mock_redis: AsyncMock, state_manager: InterviewStateManager
+) -> None:
+    """A Redis owner change means another API instance has reconnected."""
+    attempt_id = uuid.uuid4()
+    conn_id = str(uuid.uuid4())
+    new_conn_id = str(uuid.uuid4())
+    _active_ws[attempt_id] = (mock_ws, conn_id)
+    mock_redis.get.return_value = new_conn_id
+
+    in_progress_attempt = _make_attempt(status=AttemptStatus.IN_PROGRESS)
+    in_progress_attempt.id = attempt_id
+    paused_attempt = _make_attempt(status=AttemptStatus.PAUSED)
+    paused_attempt.id = attempt_id
+
+    mock_db1: AsyncMock = AsyncMock()
+    mock_db2: AsyncMock = AsyncMock()
+    contexts = []
+    for db in (mock_db1, mock_db2):
+        ctx = AsyncMock()
+        ctx.__aenter__ = AsyncMock(return_value=db)
+        ctx.__aexit__ = AsyncMock(return_value=False)
+        contexts.append(ctx)
+
+    transition_mock = AsyncMock()
+    get_attempt_mock = AsyncMock(side_effect=[in_progress_attempt, paused_attempt])
+    real_sleep = asyncio.sleep
+    try:
+        with (
+            patch("app.routers.ws.async_session_factory", MagicMock(side_effect=contexts)),
+            patch("app.routers.ws.svc.get_attempt", get_attempt_mock),
+            patch("app.routers.ws.svc.transition_attempt", transition_mock),
+            patch("app.routers.ws.svc.checkpoint_context", AsyncMock()),
+            patch("app.routers.ws.asyncio.sleep", AsyncMock()),
+        ):
+            await _on_disconnect(attempt_id, conn_id, state_manager, mock_redis)
+            for _ in range(3):
+                await real_sleep(0)
+    finally:
+        _active_ws.pop(attempt_id, None)
+
+    expired_calls = [
+        call for call in transition_mock.call_args_list
+        if len(call.args) > 2 and call.args[2] == AttemptStatus.EXPIRED
+    ]
+    assert expired_calls == []
 
 
 async def test_grace_period_skipped_when_reconnected(

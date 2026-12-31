@@ -31,7 +31,7 @@ from app.models.enums import (
     ReportStatus,
 )
 from app.models.identity import AppUser, StudentProfile
-from app.models.interview import InterviewAttempt, InterviewQuestion
+from app.models.interview import CandidateResponse, InterviewAttempt, InterviewQuestion
 from app.models.report import InterviewReport
 from app.services import interviews as svc
 from app.services.interview_state import InterviewStateManager
@@ -96,7 +96,7 @@ async def _authenticate_ws_token(
     user_id: str = str(user_uuid)
 
     # VULN-01 fix: Check JTI revocation list (mirrors get_current_user).
-    # Fails open when Redis is unavailable — token is still signature-validated.
+    # Fail closed when Redis is unavailable; revocation state cannot be verified.
     jti = payload.get("jti")
     if jti:
         try:
@@ -105,24 +105,24 @@ async def _authenticate_ws_token(
                 raise UnauthorizedError("Token has been revoked")
         except UnauthorizedError:
             raise
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception as exc:  # noqa: BLE001
+            raise UnauthorizedError("Session revocation check is unavailable") from exc
 
     # VULN-01 fix: Check token-generation timestamp (logout-all invalidation).
     iat = payload.get("iat")
     if iat is not None:
         try:
             gen_ts_raw = await redis.get(f"user:token_gen:{user_id}")
-        except Exception:  # noqa: BLE001
-            gen_ts_raw = None
+        except Exception as exc:  # noqa: BLE001
+            raise UnauthorizedError("Session generation check is unavailable") from exc
         if gen_ts_raw is not None:
             try:
                 if int(float(str(iat))) < int(str(gen_ts_raw)):
                     raise UnauthorizedError(
                         "Token has been superseded by a newer session"
                     )
-            except (ValueError, TypeError):
-                pass  # Corrupt key — allow through; JTI check above still applies
+            except (ValueError, TypeError) as exc:
+                raise UnauthorizedError("Invalid session generation state") from exc
 
     result = await db.execute(select(AppUser).where(AppUser.id == user_id))
     user = result.scalar_one_or_none()
@@ -540,6 +540,47 @@ async def _timer_loop(
 # ---------------------------------------------------------------------------
 
 
+async def _resend_active_question(
+    ws: WebSocket,
+    db: AsyncSession,
+    state_manager: InterviewStateManager,
+    attempt_id: uuid.UUID,
+) -> None:
+    """Recover the current prompt when a client retries an already-recorded submission."""
+    result = await db.execute(
+        select(InterviewQuestion)
+        .where(
+            InterviewQuestion.interview_attempt_id == attempt_id,
+            InterviewQuestion.question_status == InterviewQuestionStatus.DELIVERED,
+        )
+        .order_by(InterviewQuestion.sequence_number.desc())
+        .limit(1)
+    )
+    active_question = result.scalar_one_or_none()
+    if active_question is not None:
+        await _send_question_deliver(ws, active_question, state_manager, db)
+        return
+
+    attempt = await svc.get_attempt(db, attempt_id)
+    if attempt.attempt_status == AttemptStatus.COMPLETED:
+        await _send_json(
+            ws,
+            {
+                "type": "INTERVIEW_COMPLETE",
+                "attempt_id": str(attempt_id),
+                "completed_at": attempt.completed_at.isoformat() if attempt.completed_at else None,
+                "message": "Interview completed successfully",
+            },
+        )
+        return
+
+    await _send_error(
+        ws,
+        "RESPONSE_ALREADY_RECORDED",
+        "This response was already recorded; reconnect to resume the interview.",
+    )
+
+
 async def _handle_response_submit(
     ws: WebSocket,
     db: AsyncSession,
@@ -568,6 +609,54 @@ async def _handle_response_submit(
     input_mode = "TEXT" if response_type == "text" else "VOICE"
     idem_key = f"resp-{attempt_id}-{question_id}-ws"
 
+    # --- Idempotency / race-condition guard ---
+    # Check the question state BEFORE recording so we can detect replays.
+    # If the question is already ANSWERED, this is a duplicate RESPONSE_SUBMIT
+    # (e.g. client retransmitting after a network glitch or reconnect).  In that
+    # case we must NOT regenerate follow-ups or advance the interview again — we
+    # re-deliver the current active question so the client stays in sync.
+    pre_q_result = await db.execute(
+        select(InterviewQuestion).where(
+            InterviewQuestion.id == question_id,
+            InterviewQuestion.interview_attempt_id == attempt_id,
+        )
+    )
+    pre_question = pre_q_result.scalar_one_or_none()
+    if pre_question is None:
+        await _send_error(ws, "QUESTION_NOT_FOUND", f"Question {question_id} not found")
+        return
+    is_replay = pre_question.question_status == InterviewQuestionStatus.ANSWERED
+
+    if is_replay:
+        # Re-deliver the most recently DELIVERED question so the client stays in
+        # sync.  If none is DELIVERED, the interview has fully advanced (or the
+        # attempt is COMPLETED) — send a neutral ack.
+        delivered_q_result = await db.execute(
+            select(InterviewQuestion)
+            .where(
+                InterviewQuestion.interview_attempt_id == attempt_id,
+                InterviewQuestion.question_status == InterviewQuestionStatus.DELIVERED,
+            )
+            .order_by(InterviewQuestion.sequence_number.desc())
+            .limit(1)
+        )
+        active_q = delivered_q_result.scalar_one_or_none()
+        if active_q is not None:
+            await _send_question_deliver(ws, active_q, state_manager, db)
+        else:
+            # No DELIVERED question — the interview has advanced past this point
+            # (or is COMPLETED).  Send a neutral acknowledgement so the client
+            # knows the response was received and does not block.
+            await _send_json(
+                ws,
+                {
+                    "type": "RESPONSE_ALREADY_RECORDED",
+                    "question_id": str(question_id),
+                    "message": "Response already recorded; interview state is current",
+                },
+            )
+        return
+
     try:
         await svc.record_response(
             db,
@@ -587,7 +676,8 @@ async def _handle_response_submit(
         await _send_error(ws, "RESPONSE_RECORD_FAILED", _detail)
         return
 
-    # Look up the question to determine section and follow-up eligibility
+    # Re-fetch the question to get its current state after record_response committed.
+    # (pre_question was fetched before the update; this ensures we see ANSWERED status.)
     q_result = await db.execute(
         select(InterviewQuestion).where(
             InterviewQuestion.id == question_id,
@@ -717,6 +807,13 @@ async def _handle_code_submit(
 
     response_text = f"[CODE:{language}]\n{code}"
     idem_key = f"code-{attempt_id}-{question_id}-ws"
+
+    existing_response = await db.execute(
+        select(CandidateResponse).where(CandidateResponse.idempotency_key == idem_key)
+    )
+    if existing_response.scalar_one_or_none() is not None:
+        await _resend_active_question(ws, db, state_manager, attempt_id)
+        return
 
     try:
         await svc.record_response(
@@ -923,7 +1020,23 @@ async def _on_disconnect(
             """After 30 s, transition to EXPIRED if still PAUSED and not reconnected."""
             await asyncio.sleep(_GRACE_PERIOD)
             if _active_ws.get(attempt_id) is not None:
-                return  # Already reconnected
+                return  # Reconnected on this process.
+
+            # The in-process registry cannot see a reconnect handled by another
+            # API instance. Compare the shared Redis owner before expiring the attempt.
+            try:
+                current_owner = await redis.get(_lock_key(attempt_id))
+            except Exception as exc:  # noqa: BLE001
+                logger.warning(
+                    "Cannot verify WebSocket owner for grace-period attempt %s: %s",
+                    attempt_id,
+                    exc,
+                )
+                return  # Fail safe: never expire while ownership is unknown.
+
+            if current_owner is not None and str(current_owner) != conn_id:
+                return  # A different API instance owns the reconnected session.
+
             async with async_session_factory() as db2:
                 try:
                     attempt = await svc.get_attempt(db2, attempt_id)
@@ -1067,8 +1180,16 @@ async def interview_ws(
             _lock_key(attempt_id), conn_id, ex=_WS_LOCK_TTL, get=True
         )
         existing_lock_conn_id: str | None = str(_raw_old) if _raw_old else None
-    except Exception:  # noqa: BLE001
-        existing_lock_conn_id = None  # Redis unavailable — skip cross-instance kick
+    except Exception as exc:  # noqa: BLE001
+        logger.error("WebSocket coordination unavailable for attempt %s: %s", attempt_id, exc)
+        await _send_error(
+            websocket,
+            "SESSION_COORDINATION_UNAVAILABLE",
+            "Interview session coordination is temporarily unavailable. Please retry.",
+        )
+        with contextlib.suppress(Exception):
+            await websocket.close(code=1013, reason="Session coordination unavailable")
+        return
 
     # Claim the slot FIRST so that _on_disconnect of the kicked connection sees the
     # new conn_id and skips the pause/grace-period path.
@@ -1151,11 +1272,9 @@ async def interview_ws(
         # ValidationError from debit, etc.) still calls _on_disconnect which removes the
         # dead entry from _active_ws and prevents the attempt staying IN_PROGRESS forever.
         try:
+            # deliver_next_question commits the first question and self-service
+            # debit atomically; a failed debit leaves the attempt READY.
             question = await svc.deliver_next_question(db, state_manager, attempt_id)
-            await svc.debit_credit_after_first_question(db, attempt_id)
-            # Commit the credit debit immediately so the debit is durable even if
-            # the student disconnects before the next db.commit() (Fix 3).
-            await db.commit()
             await _send_question_deliver(websocket, question, state_manager, db)
             await db.refresh(attempt)
             started_at = attempt.started_at

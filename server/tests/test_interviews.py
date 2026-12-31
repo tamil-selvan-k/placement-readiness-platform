@@ -16,7 +16,7 @@ Covers (all from Plan.md §7.9 + task spec):
 import uuid
 from datetime import UTC, datetime
 from typing import Any
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
@@ -813,6 +813,40 @@ class TestCreditDebitTiming:
         mock_db.add.assert_not_called()
 
     @pytest.mark.asyncio
+    async def test_first_question_and_credit_debit_are_atomic(
+        self,
+        mock_db: AsyncMock,
+        state_manager: InterviewStateManager,
+    ) -> None:
+        """Insufficient credits must prevent the first question from being committed."""
+        from unittest.mock import patch
+
+        attempt = _make_attempt(
+            status=AttemptStatus.READY,
+            funding=FundingSource.SELF_SERVICE,
+            first_q_delivered=None,
+        )
+        question = _make_question(status=InterviewQuestionStatus.PLANNED, sequence=1)
+        question.interview_attempt_id = attempt.id
+        mock_db.execute.side_effect = [
+            _found(attempt),
+            _found(question),
+        ]
+
+        with (
+            patch(
+                "app.services.interviews.debit_credit_after_first_question",
+                AsyncMock(side_effect=ValidationError("Insufficient credit balance")),
+            ),
+            pytest.raises(ValidationError, match="Insufficient credit balance"),
+        ):
+            await svc.deliver_next_question(mock_db, state_manager, uuid.UUID(attempt.id))
+
+        mock_db.commit.assert_not_awaited()
+        assert question.question_status == InterviewQuestionStatus.DELIVERED
+        assert attempt.first_question_delivered_at is not None
+
+
     async def test_deliver_next_question_triggers_in_progress_transition(
         self,
         mock_db: AsyncMock,
@@ -820,6 +854,7 @@ class TestCreditDebitTiming:
         mock_redis: AsyncMock,
     ) -> None:
         import json
+        from unittest.mock import patch
 
         attempt = _make_attempt(
             status=AttemptStatus.READY,
@@ -828,7 +863,7 @@ class TestCreditDebitTiming:
         question = _make_question(status=InterviewQuestionStatus.PLANNED, sequence=1)
         question.interview_attempt_id = attempt.id
 
-        # deliver_next_question calls: get_attempt, get planned question, record_event
+        # The debit is part of the first-delivery transaction and is mocked here.
         mock_db.execute.side_effect = [
             _found(attempt),    # get_attempt
             _found(question),   # find PLANNED question
@@ -839,7 +874,8 @@ class TestCreditDebitTiming:
             "current_sequence": 1,
         })
 
-        result = await svc.deliver_next_question(mock_db, state_manager, uuid.UUID(attempt.id))
+        with patch("app.services.interviews.debit_credit_after_first_question", AsyncMock()):
+            result = await svc.deliver_next_question(mock_db, state_manager, uuid.UUID(attempt.id))
 
         assert result.question_status == InterviewQuestionStatus.DELIVERED
         assert attempt.first_question_delivered_at is not None
@@ -883,6 +919,8 @@ class TestFollowUpBudget:
         mock_db.execute.side_effect = [
             _found(attempt),          # get_attempt
             _found(question),         # find question by id
+            _scalar(0),               # persisted follow-ups for root question
+            _scalar(0),               # persisted follow-ups for section
             _scalars_all([]),         # get_recent_qa_pairs (memory — episodic)
             _found(None),             # get_structured_memory (memory — structured)
             _found(None),             # update_structured_memory SELECT (memory — upsert)
@@ -908,6 +946,40 @@ class TestFollowUpBudget:
         from app.models.interview import InterviewQuestion as _IQ
         added_types = [type(c.args[0]) for c in mock_db.add.call_args_list]
         assert _IQ in added_types, f"Expected InterviewQuestion among added objects, got: {added_types}"
+
+    @pytest.mark.asyncio
+    async def test_missing_redis_state_cannot_reset_follow_up_budget(
+        self,
+        mock_db: AsyncMock,
+        state_manager: InterviewStateManager,
+    ) -> None:
+        """Persisted follow-up rows enforce limits even after Redis state expires."""
+        attempt = _make_attempt(
+            status=AttemptStatus.IN_PROGRESS,
+            first_q_delivered=datetime.now(UTC),
+        )
+        question = _make_question(status=InterviewQuestionStatus.ANSWERED, sequence=1)
+        question.interview_attempt_id = attempt.id
+        next_q = _make_question(status=InterviewQuestionStatus.PLANNED, sequence=2)
+        next_q.interview_attempt_id = attempt.id
+        state_manager._redis.get.return_value = None
+        mock_db.execute.side_effect = [
+            _found(attempt),
+            _found(question),
+            _scalar(2),
+            _scalar(2),
+            _found(attempt),
+            _found(next_q),
+            _found(None),
+        ]
+
+        result = await svc.generate_follow_up(
+            mock_db, state_manager, uuid.UUID(attempt.id), uuid.UUID(question.id), None
+        )
+
+        assert result.id == next_q.id
+        assert result.question_status == InterviewQuestionStatus.DELIVERED
+
 
     @pytest.mark.asyncio
     async def test_exhausted_budget_advances_to_next(
@@ -942,6 +1014,8 @@ class TestFollowUpBudget:
         mock_db.execute.side_effect = [
             _found(attempt),    # get_attempt (generate_follow_up)
             _found(question),   # find parent question
+            _scalar(2),         # persisted follow-ups for root question
+            _scalar(2),         # persisted follow-ups for section
             _found(attempt),    # get_attempt (deliver_next_question inside)
             _found(next_q),     # find next PLANNED question
             _found(None),       # event idempotency check
@@ -1222,3 +1296,70 @@ class TestAuthzBypasses:
 
         assert result is attempt
         assert mock_db.execute.call_count == 1
+
+
+# ---------------------------------------------------------------------------
+# Credit debit atomicity tests
+# ---------------------------------------------------------------------------
+
+
+class TestCreditDebitAtomicity:
+    """The credit debit and first_question_delivered_at must be set atomically."""
+
+    @pytest.mark.asyncio
+    async def test_first_question_and_credit_debit_are_atomic(
+        self,
+        mock_db: AsyncMock,
+        state_manager: InterviewStateManager,
+        mock_redis: AsyncMock,
+    ) -> None:
+        """deliver_next_question sets first_question_delivered_at AND the credit debit
+        can only be executed after that timestamp is set — both must succeed together
+        or the caller must commit them in one transaction.
+
+        Regression guard: having two @pytest.mark.asyncio stacked above would silently
+        disable this test on some pytest-asyncio versions.  One decorator is correct.
+        """
+        import json
+
+        attempt = _make_attempt(
+            status=AttemptStatus.READY,
+            funding=FundingSource.SELF_SERVICE,
+            first_q_delivered=None,
+        )
+        question = _make_question(status=InterviewQuestionStatus.PLANNED, sequence=1)
+        question.interview_attempt_id = attempt.id
+
+        mock_db.execute.side_effect = [
+            _found(attempt),    # get_attempt inside deliver_next_question
+            _found(question),   # find PLANNED question
+            _found(None),       # event idempotency check
+        ]
+        mock_redis.get.return_value = json.dumps({
+            "current_section": "INTRODUCTION",
+            "current_sequence": 1,
+        })
+
+        # Patch debit so deliver_next_question doesn't exhaust the mock DB calls.
+        # The debit path is verified independently below.
+        with patch(
+            "app.services.interviews.debit_credit_after_first_question",
+            AsyncMock(),
+        ):
+            result = await svc.deliver_next_question(mock_db, state_manager, uuid.UUID(attempt.id))
+
+        assert result.question_status == InterviewQuestionStatus.DELIVERED
+        assert attempt.first_question_delivered_at is not None, (
+            "first_question_delivered_at must be set after first question delivery"
+        )
+        assert attempt.attempt_status == AttemptStatus.IN_PROGRESS
+
+        # Credit debit must only succeed AFTER first_question_delivered_at is set.
+        # If we reset it, debit_credit_after_first_question must raise.
+        attempt.first_question_delivered_at = None
+        # Clear the exhausted side_effect list so return_value is used instead.
+        mock_db.execute.side_effect = None
+        mock_db.execute.return_value = _found(attempt)
+
+        with pytest.raises(ValidationError):
+            await svc.debit_credit_after_first_question(mock_db, uuid.UUID(attempt.id))

@@ -11,7 +11,7 @@ from starlette.testclient import TestClient
 
 from app.dependencies import get_config, get_model_manager, get_transcription_service
 from app.protocol import PartialTranscriptEvent, SegmentResult, TranscriptionResult
-from app.transcriber import TranscriptionService
+from app.transcriber import InferenceCapacityError, TranscriptionService
 
 if TYPE_CHECKING:
     from collections.abc import Generator
@@ -238,6 +238,44 @@ def test_ws_end_transcription_error(ws_client: TestClient, ws_service: MagicMock
         ws.send_text("PING")
         pong = ws.receive_json()
         assert pong["type"] == "pong"
+
+
+def test_ws_end_capacity_error_preserves_audio_for_retry(
+    ws_client: TestClient, ws_service: MagicMock
+) -> None:
+    """Capacity failures retain audio so the client can retry END without re-upload."""
+    ws_service.transcribe_audio_async = AsyncMock(
+        side_effect=[InferenceCapacityError("busy"), _mock_result("retried successfully")]
+    )
+    with ws_client.websocket_connect("/ws/transcribe") as ws:
+        ws.send_bytes(_make_wav_bytes())
+        ws.send_text("END")
+        assert ws.receive_json()["type"] == "error"
+        ws.send_text("END")
+        result = ws.receive_json()
+        assert result["type"] == "transcription"
+        assert result["text"] == "retried successfully"
+    assert ws_service.transcribe_audio_async.call_count == 2
+
+
+def test_ws_stream_capacity_error_preserves_audio_for_retry(
+    ws_client: TestClient, ws_service: MagicMock
+) -> None:
+    """STREAM_END retries use the original buffered audio after capacity rejection."""
+    ws_service.transcribe_stream.side_effect = [
+        InferenceCapacityError("busy"),
+        [PartialTranscriptEvent(text="recovered", is_final=True, segment_id=0)],
+    ]
+    with ws_client.websocket_connect("/ws/transcribe") as ws:
+        ws.send_bytes(_make_wav_bytes())
+        ws.send_text("STREAM_END")
+        assert ws.receive_json()["type"] == "error"
+        ws.send_text("STREAM_END")
+        partial = ws.receive_json()
+        assert partial["type"] == "partial"
+        assert partial["text"] == "recovered"
+        assert ws.receive_json()["type"] == "transcription"
+    assert ws_service.transcribe_stream.call_count == 2
 
 
 def test_ws_stream_end_transcription_error(ws_client: TestClient, ws_service: MagicMock) -> None:

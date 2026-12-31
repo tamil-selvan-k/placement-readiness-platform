@@ -1,29 +1,29 @@
 # Progress
  
-> **Last updated:** 2026-12-23T16:56:00Z
+> **Last updated:** 2026-12-31T08:53:00+05:30
 > **Updated by:** repository-maintenance
-> **Platform version:** 0.15.8 | **SRS:** 1.3 | **Schema:** 1.3.2 | **Phase:** 15
+> **Platform version:** 0.5.23 | **SRS:** 1.3 | **Schema:** 1.3.2 | **Phase:** 15
 
 ---
 
 ## Services
 
-### client — `0.15.8` — report pipeline UI + transcription timeout fix
+### client — `0.1.0` — report pipeline UI + transcription timeout fix
 **Tech:** React 19 + TypeScript + Vite + Tailwind v4 + React Router v6 + TanStack Query v5 + Zustand
 **Last change:** Report pipeline UI: StudentInterviews shows EVALUATING badge (blue pill with hover tooltip "Your report will be ready shortly") for PENDING/GENERATING reports; hides View Report button until READY. ReportPage shows preparation spinner instead of "Report not found" for PENDING/GENERATING. useReports adds placeholderData: keepPreviousData to prevent UI flicker on each poll. Transcription fix: added onclose handler + 15s safety timeout to InterviewPage so "Transcribing…" spinner never hangs if the WS drops silently. 59 client tests passing, 0 TS errors.
 
 **Pending:**
 - Move transcription audio path through platform server (architecture compliance)
 
-### server — `0.15.9` — pipeline reliability: ARQ retry, rate-limit backoff, recovery worker
+### server — `0.5.0` — pipeline reliability: ARQ retry, rate-limit backoff, recovery worker
 **Tech:** Python FastAPI + SQLAlchemy 2.0 + Alembic + PyJWT + Redis + ARQ + httpx + boto3
-**Last change:** Pipeline reliability fixes: (1) PAUSED→COMPLETED state machine transition added to _VALID_TRANSITIONS; (2) ARQ retry fixed — bare raise replaced with arq.Retry(defer=30s/60s) so non-final failures actually retry instead of permanent failure; (3) AgentRunner._complete_with_tools_retry increased to 8 attempts with Retry-After header compliance and 2s floor, handling Groq 429 rate limits gracefully; (4) RoadmapAndFeedbackAgent max_turns raised to 20; (5) Recovery worker resets FAILED reports within 24h and deletes stale arq:result key before re-enqueue; (6) GET /reports/{attempt_id} lazily creates PENDING stub and enqueues pipeline for old COMPLETED attempts with no report row; (7) GET /interviews/ returns report_status per attempt in a single IN query; AttemptResponse gains report_status field. 428 tests passing, ruff+mypy clean.
+**Last change:** Pipeline reliability fixes: (1) PAUSED→COMPLETED state machine transition added to _VALID_TRANSITIONS; (2) ARQ retry fixed — bare raise replaced with arq.Retry(defer=30s/60s) so non-final failures actually retry instead of permanent failure; (3) AgentRunner._complete_with_tools_retry increased to 8 attempts with Retry-After header compliance and 2s floor, handling Groq 429 rate limits gracefully; (4) RoadmapAndFeedbackAgent max_turns raised to 20; (5) Recovery worker resets FAILED reports within 24h and deletes stale arq:result key before re-enqueue; (6) GET /reports/{attempt_id} lazily creates PENDING stub and enqueues pipeline for old COMPLETED attempts with no report row; (7) GET /interviews/ returns report_status per attempt in a single IN query; AttemptResponse gains report_status field. 428 tests passing, ruff+mypy clean. FastAPI/OpenAPI and `/health` now load the canonical platform version from root `VERSION`. AV scan outbox processing now persists scan results before callback delivery, retries failed callbacks without rescanning, and only acknowledges events after callback success.
 
 **Pending:**
 - GPU deployment config for transcription-service
 - Redis AOF persistence configuration for production
 
-### transcription-service — `0.3.2` — fix av.open metadata_errors incompatibility
+### transcription-service — `0.3.0` — fix av.open metadata_errors incompatibility
 **Tech:** Python FastAPI + faster-whisper (CTranslate2)
 **Last change:** Fixed TypeError: open() got an unexpected keyword argument 'metadata_errors'. Root cause: faster_whisper 1.2.1 calls av.open(..., metadata_errors="ignore") but PyAV 19.1.0 removed that kwarg. Fix: replaced faster_whisper.decode_audio call with inline av decoding (replicates same logic without the unsupported kwarg). 95 tests passing.
 
@@ -113,3 +113,27 @@ Mon Dec 14 13:56:35 UTC 2026
 | 2026-12-23 | fix(server): interview follow-up limits, question slots, repeat intent — max_followups_per_question default 2→5, max_followups_per_section 4→15; ai_generated_slots 2→3 (configurable via ai_generated_slots_per_section in config_snapshot); REPEAT_QUESTION WS message type added; passive repeat-intent detection in RESPONSE_SUBMIT (13 phrases: "can you repeat", "say again", etc.) re-delivers question without recording a response or consuming follow-up budget. 428 tests passing. |
 | 2026-12-23 | fix(server): follow-up questions now carry full conversation context — 4 bugs fixed: (1) token-budget truncation dropped recent_qa first (most critical context); fixed order to drop covered_topics → rolling_summary → recent_qa; (2) current_response not bounded before budget check — capped at 2000 chars; (3) REST submit_response endpoint never called record_qa_pair so REST-path follow-ups had no episodic memory; (4) current_question showed root question text instead of the actually-delivered question during chained follow-ups — added delivered_question_text param. 428 tests passing, ruff+mypy clean. |
 | 2026-12-23 | Repository governance: every commit now requires progress.md, VERSION, and version.json; local pre-commit and GitHub Actions enforce the rule. Platform patch version advanced to 0.5.1. |
+| 2026-12-24 | Version metadata reconciled: platform version is 0.5.2; progress service versions now match version.json and package manifests; schema version and release phase synced. |
+| 2026-12-24 | Added one shared commit-metadata validator for pre-commit and CI; validates all platform/service mirrors and exact patch increments, with unit tests. |
+| 2026-12-24 | Clarified hook documentation: service quality gates may be skipped when no service files are staged, but metadata validation always runs. |
+| 2026-12-24 | Confirmed API version ownership: server OpenAPI and `/health` expose the platform version; transcription API exposes its service version. |
+| 2026-12-24 | Hook installation now writes a stable worktree-aware launcher; regression coverage verifies the main checkout remains usable after a linked worktree is removed. Merge commits skip the local metadata gate while CI continues validating non-merge commits. |
+| 2026-12-24 | Removed the duplicate hard-coded server API version: FastAPI/OpenAPI and `/health` now use the canonical root `VERSION`; metadata validation checks the source binding and CI permits a patch jump only for a single-commit squash-merge push. |
+| 2026-12-24 | Consolidated hook documentation and clarified the required GitHub status-check gate plus the single-commit squash-merge patch-version exception. |
+| 2026-12-30 | fix(server): make AV scan callback delivery durable — persist scan outcomes in the outbox payload, retry failed callbacks without rescanning, and leave events unacknowledged until callback success; add regression coverage for CLEAN and terminal FAILED callback exhaustion. |
+| 2026-12-30 | fix(reliability): prevent partial interview reports from being finalized after failed Phase A agents; stop automatically re-queuing terminal FAILED reports forever; fail closed when WebSocket revocation/coordination checks are unavailable; consult the shared Redis connection owner before grace-period expiry to avoid expiring a cross-instance reconnect. |
+| 2026-12-30 | test(reliability): add regression coverage proving Phase A agent failures abort report finalization and Redis outages fail closed for WebSocket revocation; cover cross-instance reconnect protection during disconnect grace expiry. |
+| 2026-12-30 | fix(interview): make duplicate WebSocket response/code submissions idempotent at the orchestration layer; retries now re-deliver the current active question instead of recording duplicate memory or advancing follow-up/question state again. |
+| 2026-12-30 | fix(credits): make first-question delivery and self-service credit debit one database transaction; failed debits now roll back the READY→IN_PROGRESS transition and cannot leave a resumable unpaid interview. |
+| 2026-12-30 | fix(auth): fail closed across required and optional HTTP authentication when Redis revocation checks are unavailable, matching the WebSocket session-validation policy. |
+| 2026-12-30 | test(interview): fix the local mock patch import in the first-question atomicity regression test; CI had caught the missing test-only import before type checking or pytest could run. |
+| 2026-12-30 | test(auth): import the patch helper and assert the explicit UnauthorizedError type in Redis-outage authentication regressions; CI exposed the missing test import. |
+| 2026-12-30 | style(auth): sort new authentication test imports to satisfy the repository's Ruff/isort quality gate. |
+| 2026-12-30 | fix(interview): enforce follow-up budgets from persisted question rows instead of Redis counters, so Redis expiry/outages cannot reset per-question or per-section limits. Add recovery regression coverage. |
+| 2026-12-30 | test(interview): update response-submit tests for the new idempotency lookup so their mocked DB query order matches production. |
+| 2026-12-30 | fix(transcription): retain WebSocket audio after inference-capacity/model failures so clients can retry without re-uploading; add buffer-peek and END/STREAM_END retry regression tests. |
+| 2026-12-30 | fix(transcription): cap multipart upload reads at the configured audio size limit and return 413 before inference; add oversized-upload regression coverage. |
+| 2026-12-30 | fix(client): prevent WebSocket submit calls from silently dropping answers while disconnected; preserve drafts until server acknowledgement/progression, disable submit while offline, and add send-state regression tests. |
+| 2026-12-30 | fix(client): handle a clarification-request send failure without leaving the UI stuck in the pending state. |
+| 2026-12-31 | fix(ci): make the optional-auth integration test type-safe by reading the optional user ID with getattr, resolving mypy attr-defined/unused-ignore errors. |
+| 2026-12-30 | fix(server): resolve 4 bugs from PR #7 review — remove duplicate @pytest.mark.asyncio on credit-debit atomicity test; add missing @pytest.mark.asyncio + rename integration duplicate on optional-auth fail-closed test; move inline sqlalchemy imports (func, or_, ResponseInputMode) to module level in interviews.py; add pre-check idempotency guard in _handle_response_submit to detect ANSWERED replays before recording, preventing duplicate follow-up generation and question advancement on network retransmits. All 133 server tests pass. |

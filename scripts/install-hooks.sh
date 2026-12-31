@@ -1,18 +1,20 @@
 #!/usr/bin/env bash
-# install-hooks.sh — Install git hooks from scripts/ into .git/hooks/.
+# install-hooks.sh — Install the stable Git hook launcher.
 # Run once after cloning: bash scripts/install-hooks.sh
 set -euo pipefail
 
 REPO_ROOT="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
-HOOKS_DIR="$REPO_ROOT/.git/hooks"
-SCRIPTS_DIR="$REPO_ROOT/scripts"
+HOOKS_DIR="$(git -C "$REPO_ROOT" rev-parse --path-format=absolute --git-path hooks)"
 
-install_hook() {
-  local name="$1"
-  ln -sf "$SCRIPTS_DIR/$name" "$HOOKS_DIR/$name"
-  echo "Installed $name"
-}
+mkdir -p "$HOOKS_DIR"
 
-install_hook pre-commit
+cat > "$HOOKS_DIR/pre-commit" <<'HOOK'
+#!/usr/bin/env bash
+set -euo pipefail
 
-echo "All hooks installed."
+REPO_ROOT="$(git rev-parse --show-toplevel)"
+exec bash "$REPO_ROOT/scripts/pre-commit" "$@"
+HOOK
+
+chmod +x "$HOOKS_DIR/pre-commit"
+echo "Installed pre-commit launcher"

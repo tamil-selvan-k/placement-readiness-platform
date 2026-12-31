@@ -2,12 +2,14 @@
 
 import uuid
 from datetime import UTC, datetime, timedelta
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from httpx import ASGITransport, AsyncClient
 
 from app.config import get_settings
+from app.dependencies import get_current_user, get_optional_user
+from app.exceptions import UnauthorizedError
 from app.models.enums import AccountStatus, UserRoleCode
 from app.services.auth import (
     create_access_token,
@@ -162,6 +164,55 @@ def _make_mock_role(user_id: uuid.UUID, role: UserRoleCode = UserRoleCode.STUDEN
 
 
 @pytest.mark.asyncio
+async def test_get_current_user_fails_closed_when_redis_is_unavailable() -> None:
+    """A Redis outage cannot bypass the access-token revocation list."""
+    db = AsyncMock()
+    redis = AsyncMock()
+    redis.exists.side_effect = RuntimeError("Redis unavailable")
+    token_payload = {
+        "sub": str(uuid.uuid4()),
+        "type": "access",
+        "jti": "revoked-token",
+    }
+
+    with (
+        patch("app.services.auth.decode_token", return_value=token_payload),
+        pytest.raises(UnauthorizedError, match="Session revocation check is unavailable"),
+    ):
+        await get_current_user(
+            authorization="Bearer token",
+            access_token=None,
+            db=db,
+            redis=redis,
+        )
+
+    db.execute.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_get_optional_user_fails_closed_when_redis_is_unavailable() -> None:
+    """Optional auth must not treat an unverifiable token as an authenticated user."""
+    db = AsyncMock()
+    redis = AsyncMock()
+    redis.exists.side_effect = RuntimeError("Redis unavailable")
+    token_payload = {
+        "sub": str(uuid.uuid4()),
+        "type": "access",
+        "jti": "revoked-token",
+    }
+
+    with patch("app.services.auth.decode_token", return_value=token_payload):
+        user = await get_optional_user(
+            authorization="Bearer token",
+            access_token=None,
+            db=db,
+            redis=redis,
+        )
+
+    assert user is None
+    db.execute.assert_not_awaited()
+
+
 async def test_register_user_creates_user(mock_db: AsyncMock) -> None:
     """register_user should create user, role, and profile."""
     from app.schemas.auth import RegisterRequest
@@ -661,3 +712,79 @@ async def test_cookie_auth_works_without_bearer_header() -> None:
         app.routes[:] = [r for r in app.routes if getattr(r, "path", None) != "/test-cookie-auth"]
 
 
+# ---------------------------------------------------------------------------
+# get_optional_user Redis-unavailable behavior
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_get_optional_user_fails_closed_integration() -> None:
+    """Integration: get_optional_user returns anonymous through the full app stack when Redis is down.
+
+    Complements the unit test above. Exercises the full FastAPI dependency chain
+    to confirm fail-closed behaviour survives DI wiring and middleware.
+    """
+    from unittest.mock import AsyncMock, MagicMock
+
+    from fastapi import APIRouter, Depends
+    from httpx import ASGITransport, AsyncClient
+
+    from app.dependencies import get_db, get_optional_user, get_redis
+    from app.main import app
+    from app.models.enums import AccountStatus
+    from app.services.auth import create_access_token
+
+    user_id = uuid.uuid4()
+    mock_user = MagicMock()
+    mock_user.id = user_id
+    mock_user.account_status = AccountStatus.ACTIVE
+
+    # Wire a temporary route that returns the optional user (or None)
+    _optional_router = APIRouter()
+
+    @_optional_router.get("/test-optional-auth")
+    async def _optional_route(
+        user: object = Depends(get_optional_user),
+    ) -> dict[str, str]:
+        user_id = getattr(user, "id", None)
+        return {"user_id": str(user_id) if user_id is not None else "anonymous"}
+
+    app.include_router(_optional_router)
+
+    async def _mock_get_db():  # type: ignore[no-untyped-def]
+        db = AsyncMock()
+        user_result = MagicMock()
+        user_result.scalar_one_or_none.return_value = mock_user
+        db.execute = AsyncMock(return_value=user_result)
+        yield db
+
+    # Redis raises on every call — simulates total cache unavailability
+    broken_redis = AsyncMock()
+    broken_redis.exists = AsyncMock(side_effect=ConnectionError("Redis is down"))
+
+    async def _mock_get_redis() -> AsyncMock:
+        return broken_redis
+
+    app.dependency_overrides[get_db] = _mock_get_db
+    app.dependency_overrides[get_redis] = _mock_get_redis
+
+    try:
+        # Create a valid (not revoked) access token that DOES have a JTI so the
+        # revocation path is exercised (tokens without JTI skip the check entirely).
+        token = create_access_token(user_id, ["STUDENT"])
+
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            client.cookies.set("access_token", token)
+            resp = await client.get("/test-optional-auth")
+
+        assert resp.status_code == 200, f"Route failed: {resp.text}"
+        # Fails closed: when Redis is unavailable, the user must be treated as
+        # anonymous (None) rather than allowing a potentially revoked token through.
+        assert resp.json()["user_id"] == "anonymous", (
+            "get_optional_user must return None (fail closed) when Redis is unavailable"
+        )
+    finally:
+        app.dependency_overrides.clear()
+        app.routes[:] = [
+            r for r in app.routes if getattr(r, "path", None) != "/test-optional-auth"
+        ]

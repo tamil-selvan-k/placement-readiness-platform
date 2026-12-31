@@ -9,7 +9,7 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import and_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy import text as sa_text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -24,6 +24,7 @@ from app.models.enums import (
     InterviewQuestionStatus,
     MembershipStatus,
     QuestionBankScope,
+    ResponseInputMode,
 )
 from app.models.interview import (
     CandidateResponse,
@@ -292,8 +293,6 @@ async def generate_interview_plan(
     # Batch-load question banks and items in two queries instead of N+1.
     bank_items_by_section: dict[str, list[str]] = {s: [] for s in enabled_sections}
     if job_role_id is not None:
-        from sqlalchemy import or_
-
         scope_filter = or_(
             QuestionBank.scope_type == QuestionBankScope.GLOBAL,
             QuestionBank.institution_id == institution_id,
@@ -619,8 +618,6 @@ async def _next_attempt_number(
     assignment_id: uuid.UUID | None,
     student_profile_id: uuid.UUID,
 ) -> int:
-    from sqlalchemy import func
-
     if assignment_id is not None:
         result = await db.execute(
             select(func.max(InterviewAttempt.attempt_number)).where(
@@ -770,6 +767,11 @@ async def deliver_next_question(
         if attempt.started_at is None:
             attempt.started_at = now
 
+        # Atomically persist the first delivery and its self-service credit debit.
+        # If the debit fails, the question/status changes remain uncommitted and
+        # the client cannot resume an unpaid IN_PROGRESS attempt.
+        await debit_credit_after_first_question(db, attempt_id)
+
     await db.commit()
     await db.refresh(question)
 
@@ -834,16 +836,12 @@ async def record_response(
         raise NotFoundError("InterviewQuestion", str(question_id))
 
     # Count revisions
-    from sqlalchemy import func
-
     rev_result = await db.execute(
         select(func.count()).where(
             CandidateResponse.interview_question_id == question_id
         )
     )
     revision_number = (rev_result.scalar_one() or 0) + 1
-
-    from app.models.enums import ResponseInputMode
 
     response = CandidateResponse(
         interview_question_id=question_id,
@@ -899,8 +897,30 @@ async def generate_follow_up(
     max_per_q = section.get("max_followups_per_question", 5)
     max_per_s = section.get("max_followups_per_section", 10)
 
-    used_q = fu_per_q.get(str(question_id), 0)
-    used_s = fu_per_s.get(question.section_code, 0)
+    # Redis is only a cache: its TTL or an outage must never reset hard
+    # follow-up limits. Derive authoritative counts from persisted questions.
+    from sqlalchemy import func
+
+    used_q_result = await db.execute(
+        select(func.count())
+        .select_from(InterviewQuestion)
+        .where(
+            InterviewQuestion.interview_attempt_id == attempt_id,
+            InterviewQuestion.parent_interview_question_id == question_id,
+        )
+    )
+    used_q = int(used_q_result.scalar_one() or 0)
+
+    used_s_result = await db.execute(
+        select(func.count())
+        .select_from(InterviewQuestion)
+        .where(
+            InterviewQuestion.interview_attempt_id == attempt_id,
+            InterviewQuestion.section_code == question.section_code,
+            InterviewQuestion.parent_interview_question_id.is_not(None),
+        )
+    )
+    used_s = int(used_s_result.scalar_one() or 0)
 
     hard_budget_hit = used_q >= max_per_q or used_s >= max_per_s
 

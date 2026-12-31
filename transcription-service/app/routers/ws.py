@@ -98,11 +98,12 @@ async def ws_transcribe(websocket: WebSocket) -> None:
                         )
                         continue
 
-                    audio_bytes = buffer.consume()
+                    audio_bytes = buffer.peek()
 
                     # P0-1: Validate audio format
                     validation_error = _validate_audio_buffer(audio_bytes)
                     if validation_error:
+                        buffer.clear()
                         await _send_json(
                             websocket,
                             {"type": "error", "detail": validation_error},
@@ -127,6 +128,7 @@ async def ws_transcribe(websocket: WebSocket) -> None:
                         )
                         continue
 
+                    buffer.clear()
                     await _send_json(
                         websocket,
                         {
@@ -146,11 +148,12 @@ async def ws_transcribe(websocket: WebSocket) -> None:
                         )
                         continue
 
-                    audio_bytes = buffer.consume()
+                    audio_bytes = buffer.peek()
 
                     # P0-1: Validate audio format
                     validation_error = _validate_audio_buffer(audio_bytes)
                     if validation_error:
+                        buffer.clear()
                         await _send_json(
                             websocket,
                             {"type": "error", "detail": validation_error},
@@ -175,6 +178,7 @@ async def ws_transcribe(websocket: WebSocket) -> None:
                         )
                         continue
 
+                    buffer.clear()
                     for event in events:
                         await _send_json(
                             websocket,

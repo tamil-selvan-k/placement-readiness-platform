@@ -76,12 +76,16 @@ async def transcribe(
     vad_filter: bool = Form(default=True),
     initial_prompt: str | None = Form(default=None),
 ) -> Any:
-    content = await file.read()
+    config = get_config()
+    # Bound the read itself, not just the later inference step, so oversized
+    # multipart uploads cannot be fully buffered in application memory.
+    content = await file.read(config.ws_max_audio_bytes + 1)
+    if len(content) > config.ws_max_audio_bytes:
+        raise HTTPException(status_code=413, detail="Audio file exceeds the maximum allowed size")
     if not content:
         raise HTTPException(status_code=400, detail="Empty audio file")
 
     # P0-1: Validate audio format before transcription
-    config = get_config()
     try:
         fmt = AudioValidator.validate_format(content, config.audio_accepted_formats)
         if fmt not in config.audio_accepted_formats:
