@@ -746,7 +746,8 @@ async def test_get_optional_user_fails_closed_integration() -> None:
     async def _optional_route(
         user: object = Depends(get_optional_user),
     ) -> dict[str, str]:
-        return {"user_id": str(user.id) if user else "anonymous"}  # type: ignore[union-attr]
+        user_id = getattr(user, "id", None)
+        return {"user_id": str(user_id) if user_id is not None else "anonymous"}
 
     app.include_router(_optional_router)
 

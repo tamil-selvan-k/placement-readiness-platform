@@ -1,8 +1,8 @@
 # Progress
  
-> **Last updated:** 2026-12-30T18:45:00+00:00
+> **Last updated:** 2026-12-31T08:53:00+05:30
 > **Updated by:** repository-maintenance
-> **Platform version:** 0.5.22 | **SRS:** 1.3 | **Schema:** 1.3.2 | **Phase:** 15
+> **Platform version:** 0.5.23 | **SRS:** 1.3 | **Schema:** 1.3.2 | **Phase:** 15
 
 ---
 
@@ -135,4 +135,5 @@ Mon Dec 14 13:56:35 UTC 2026
 | 2026-12-30 | fix(transcription): cap multipart upload reads at the configured audio size limit and return 413 before inference; add oversized-upload regression coverage. |
 | 2026-12-30 | fix(client): prevent WebSocket submit calls from silently dropping answers while disconnected; preserve drafts until server acknowledgement/progression, disable submit while offline, and add send-state regression tests. |
 | 2026-12-30 | fix(client): handle a clarification-request send failure without leaving the UI stuck in the pending state. |
+| 2026-12-31 | fix(ci): make the optional-auth integration test type-safe by reading the optional user ID with getattr, resolving mypy attr-defined/unused-ignore errors. |
 | 2026-12-30 | fix(server): resolve 4 bugs from PR #7 review — remove duplicate @pytest.mark.asyncio on credit-debit atomicity test; add missing @pytest.mark.asyncio + rename integration duplicate on optional-auth fail-closed test; move inline sqlalchemy imports (func, or_, ResponseInputMode) to module level in interviews.py; add pre-check idempotency guard in _handle_response_submit to detect ANSWERED replays before recording, preventing duplicate follow-up generation and question advancement on network retransmits. All 133 server tests pass. |
